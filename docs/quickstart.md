@@ -136,15 +136,16 @@ HTTP API:
 
 ## Troubleshooting
 
-### Go SDK: `use of closed network connection` on large responses
+### Go SDK: `use of closed network connection` or `unexpected EOF reading trailer` on large responses
 
 ```text
 operation error DynamoDB: Scan, ... deserialization failed, read tcp 127.0.0.1:52132->127.0.0.1:8000: use of closed network connection
+operation error Kinesis: GetRecords, ... deserialization failed, http: unexpected EOF reading trailer
 ```
 
 It is intermittent. It shows up with large responses (about 1 MB or more) when the client CPU is busy, and it is far more likely against a loopback emulator than against AWS.
 
-The cause is in the client, not the server. The `smithy-go` request-body wrapper returns `io.EOF` from `WriteTo` once it is closed. `net/http` then fails its request write and closes the connection while the response body is still being read. It only happens when the server answers before the client's write goroutine is scheduled, which a fast loopback server does under CPU load. A plain `net/http` client with a `bytes.Reader` body is not affected.
+The cause is in the client, not the server. The `smithy-go` request-body wrapper returns `io.EOF` from `WriteTo` once it is closed. `net/http` then fails its request write and closes the connection while the response body is still being read. It only happens when the server answers before the client's write goroutine is scheduled, which a fast loopback server does under CPU load. The rarer `unexpected EOF reading trailer` on chunked responses comes from the same client-side close, landing just before the final chunk terminator. A plain `net/http` client with a `bytes.Reader` body is not affected.
 
 Fix it by buffering the request body into a `bytes.Reader`, which `net/http` writes in one piece:
 
