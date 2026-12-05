@@ -239,61 +239,71 @@ func TestDeleteStream_LeavesOtherStreamResourcePolicyIntact(t *testing.T) {
 	})
 }
 
-// TestRingBuffer_WrapAround checks that pushing more than maxRecordsPerShard records
-// into a shard evicts the oldest entries correctly (ring buffer semantics).
-func TestRingBuffer_WrapAround(t *testing.T) {
+// TestShardRecords_NoCountCap checks a shard retains every record within the
+// retention period and TRIM_HORIZON pages through all of them oldest first.
+func TestShardRecords_NoCountCap(t *testing.T) {
 	t.Parallel()
 
-	synctest.Test(t, func(t *testing.T) {
-		testRingBufferWrapAround(t)
-	})
-}
+	const total = 25000
 
-func testRingBufferWrapAround(t *testing.T) {
-	t.Helper()
-
-	const maxCap = 10000
-	bk := kinesis.NewInMemoryBackend()
-	require.NoError(t, bk.CreateStream(context.Background(), &kinesis.CreateStreamInput{StreamName: "ring-stream"}))
-	time.Sleep(streamSettleWait)
-
-	desc, err := bk.DescribeStream(context.Background(), &kinesis.DescribeStreamInput{StreamName: "ring-stream"})
-	require.NoError(t, err)
-	shardID := desc.Shards[0].ShardID
-
-	// Push maxCap+5 records; the first 5 should be evicted.
-	var lastSeq string
-
-	for range maxCap + 5 {
-		out, putErr := bk.PutRecord(context.Background(), &kinesis.PutRecordInput{
-			StreamName:   "ring-stream",
-			PartitionKey: "pk",
-			Data:         []byte("data"),
-		})
-		require.NoError(t, putErr)
-
-		lastSeq = out.SequenceNumber
+	tests := []struct {
+		name  string
+		limit int
+	}{
+		{name: "limit 10000", limit: 10000},
+		{name: "limit 5000", limit: 5000},
+		{name: "limit 1000", limit: 1000},
 	}
 
-	// The shard should hold exactly maxCap records.
-	assert.Equal(t, maxCap, bk.ShardRecordCountForTest("ring-stream", 0))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	// The last pushed record must be readable.
-	iterOut, err := bk.GetShardIterator(context.Background(), &kinesis.GetShardIteratorInput{
-		StreamName:             "ring-stream",
-		ShardID:                shardID,
-		ShardIteratorType:      "AT_SEQUENCE_NUMBER",
-		StartingSequenceNumber: lastSeq,
-	})
-	require.NoError(t, err)
+			synctest.Test(t, func(t *testing.T) {
+				ctx := context.Background()
+				bk := kinesis.NewInMemoryBackend()
+				require.NoError(t, bk.CreateStream(ctx, &kinesis.CreateStreamInput{StreamName: "big"}))
+				time.Sleep(streamSettleWait)
 
-	recs, err := bk.GetRecords(
-		context.Background(),
-		&kinesis.GetRecordsInput{ShardIterator: iterOut.ShardIterator, Limit: 1},
-	)
-	require.NoError(t, err)
-	require.Len(t, recs.Records, 1)
-	assert.Equal(t, lastSeq, recs.Records[0].SequenceNumber)
+				desc, err := bk.DescribeStream(ctx, &kinesis.DescribeStreamInput{StreamName: "big"})
+				require.NoError(t, err)
+
+				want := make([]string, 0, total)
+				for range total {
+					out, putErr := bk.PutRecord(ctx, &kinesis.PutRecordInput{
+						StreamName: "big", PartitionKey: "pk", Data: []byte("d"),
+					})
+					require.NoError(t, putErr)
+					want = append(want, out.SequenceNumber)
+				}
+
+				assert.Equal(t, total, bk.ShardRecordCountForTest("big", 0))
+
+				it, err := bk.GetShardIterator(ctx, &kinesis.GetShardIteratorInput{
+					StreamName:        "big",
+					ShardID:           desc.Shards[0].ShardID,
+					ShardIteratorType: "TRIM_HORIZON",
+				})
+				require.NoError(t, err)
+
+				got := make([]string, 0, total)
+				iter := it.ShardIterator
+				for iter != "" && len(got) < total {
+					recs, getErr := bk.GetRecords(ctx, &kinesis.GetRecordsInput{ShardIterator: iter, Limit: tt.limit})
+					require.NoError(t, getErr)
+					require.NotEmpty(t, recs.Records)
+
+					for _, r := range recs.Records {
+						got = append(got, r.SequenceNumber)
+					}
+
+					iter = recs.NextShardIterator
+				}
+
+				assert.Equal(t, want, got)
+			})
+		})
+	}
 }
 
 // TestBinarySearch_FindSequencePosition verifies that GetShardIterator correctly
