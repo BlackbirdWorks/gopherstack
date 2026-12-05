@@ -23,6 +23,7 @@ func TestLogicPersistenceRoundTrip(t *testing.T) {
 	oldURL := a.callback(t, "greeter")
 	code, _, _ := a.post(t, oldURL, `{"name":"bob"}`)
 	require.Equal(t, http.StatusOK, code)
+	a.waitRuns(t)
 
 	code, _, _ = a.post(t, a.callback(t, "waiter"), "{}")
 	require.Equal(t, http.StatusAccepted, code)

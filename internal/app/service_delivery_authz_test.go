@@ -834,9 +834,7 @@ func TestServiceRoleAuthzIoTRuleActions(t *testing.T) {
 			iotBk, ok := iotH.Backend.(*iotbackend.InMemoryBackend)
 			require.True(t, ok)
 
-			broker := iotbackend.NewBroker(iotBk, freeTCPPort(t))
-
-			go broker.Run(t.Context())
+			broker := startIoTBroker(t, iotBk)
 
 			_, err := iot.NewFromConfig(fx.cfg).CreateTopicRule(t.Context(), &iot.CreateTopicRuleInput{
 				RuleName: aws.String("authz_rule"),
