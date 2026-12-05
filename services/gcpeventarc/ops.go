@@ -111,29 +111,30 @@ func (b *InMemoryBackend) putDone(name string, meta *eventarcpb.OperationMetadat
 	return b.ops.Put(op), nil
 }
 
-func (b *InMemoryBackend) takePending(name string) *pendingOp {
-	b.opMu.Lock("takePending")
+// settle publishes a pending operation's final state and only then unregisters it, so a concurrent
+// WaitOperation never sees it neither pending nor done.
+func (b *InMemoryBackend) settle(name string, finalize func(p *pendingOp) error) {
+	b.opMu.Lock("settle")
 	defer b.opMu.Unlock()
 
 	p := b.pendingOps[name]
-	delete(b.pendingOps, name)
-
-	return p
-}
-
-func (b *InMemoryBackend) completeOp(name string) {
-	p := b.takePending(name)
 	if p == nil {
 		return
 	}
 
-	p.meta.EndTime = b.ts()
+	_ = finalize(p)
 
-	if _, err := b.putDone(name, p.meta, p.resp); err != nil {
-		return
-	}
-
+	delete(b.pendingOps, name)
 	close(p.done)
+}
+
+func (b *InMemoryBackend) completeOp(name string) {
+	b.settle(name, func(p *pendingOp) error {
+		p.meta.EndTime = b.ts()
+		_, err := b.putDone(name, p.meta, p.resp)
+
+		return err
+	})
 }
 
 // cancelOp finishes a not-done operation as CANCELLED; the change it describes is not rolled back.
@@ -142,32 +143,34 @@ func (b *InMemoryBackend) cancelOp(name string) error {
 		return errNotFound("Operation %q not found.", name)
 	}
 
-	p := b.takePending(name)
-	if p == nil {
+	var cancelErr error
+
+	b.settle(name, func(p *pendingOp) error {
+		if p.stop != nil {
+			p.stop()
+		}
+
+		p.meta.RequestedCancellation = true
+		p.meta.EndTime = b.ts()
+
+		m, err := anypb.New(p.meta)
+		if err != nil {
+			cancelErr = fmt.Errorf("record operation: %w", err)
+
+			return cancelErr
+		}
+
+		b.ops.Put(&longrunningpb.Operation{
+			Name: name, Metadata: m, Done: true,
+			Result: &longrunningpb.Operation_Error{Error: &rpcstatus.Status{
+				Code: int32(codes.Canceled), Message: "Operation was cancelled.",
+			}},
+		})
+
 		return nil
-	}
-
-	if p.stop != nil {
-		p.stop()
-	}
-
-	p.meta.RequestedCancellation = true
-	p.meta.EndTime = b.ts()
-
-	m, err := anypb.New(p.meta)
-	if err != nil {
-		return fmt.Errorf("record operation: %w", err)
-	}
-
-	b.ops.Put(&longrunningpb.Operation{
-		Name: name, Metadata: m, Done: true,
-		Result: &longrunningpb.Operation_Error{Error: &rpcstatus.Status{
-			Code: int32(codes.Canceled), Message: "Operation was cancelled.",
-		}},
 	})
-	close(p.done)
 
-	return nil
+	return cancelErr
 }
 
 // stopOps cancels every timer and abandons not-done operations.
