@@ -8,64 +8,45 @@ import (
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 )
 
-// shardRecords is a bounded ring buffer for Kinesis shard records.
-//
-// Backing store is lazily allocated on first push, so empty shards have
-// zero heap cost. Once allocated it is never grown beyond maxRecordsPerShard,
-// giving O(1) push with no further allocations.
+// shardRecords holds a shard's records in arrival order. Retention is
+// time-based (trimBefore); there is no record-count cap.
 //
 // The zero value is ready to use and serialises as `[]` (not `null`).
 type shardRecords struct {
-	buf  []*Record // lazily allocated; len(buf) == maxRecordsPerShard once created
-	head int       // logical index 0 maps to buf[head]
-	n    int       // number of valid elements (0 ≤ n ≤ maxRecordsPerShard)
+	buf  []*Record
+	head int // logical index 0 maps to buf[head]
 }
 
-// push appends rec to the ring buffer.
-// If the buffer is already at capacity the oldest record is silently evicted.
-func (r *shardRecords) push(rec *Record) {
-	if r.buf == nil {
-		r.buf = make([]*Record, maxRecordsPerShard)
-	}
+func (r *shardRecords) push(rec *Record) { r.buf = append(r.buf, rec) }
 
-	if r.n < maxRecordsPerShard {
-		r.buf[(r.head+r.n)%maxRecordsPerShard] = rec
-		r.n++
-	} else {
-		// Full: overwrite the oldest slot and advance head.
-		r.buf[r.head] = rec
-		r.head = (r.head + 1) % maxRecordsPerShard
-	}
-}
-
-// len returns the number of records currently held in the buffer.
-func (r *shardRecords) len() int { return r.n }
+func (r *shardRecords) len() int { return len(r.buf) - r.head }
 
 // at returns the ith logical record (0 = oldest).
-func (r *shardRecords) at(i int) *Record {
-	return r.buf[(r.head+i)%maxRecordsPerShard]
-}
+func (r *shardRecords) at(i int) *Record { return r.buf[r.head+i] }
 
-// last returns the most recently pushed record, or nil if the buffer is empty.
+// last returns the most recently pushed record, or nil if empty.
 func (r *shardRecords) last() *Record {
-	if r.n == 0 {
+	if r.len() == 0 {
 		return nil
 	}
 
-	return r.at(r.n - 1)
+	return r.buf[len(r.buf)-1]
 }
 
-// trimBefore removes all records whose ApproximateArrivalTimestamp is before
-// cutoff. Because records are always appended in chronological order, trimming
-// is a simple advance of the head pointer.
+// trimBefore drops records arrived before cutoff; they are appended in
+// chronological order so this is a prefix removal.
 func (r *shardRecords) trimBefore(cutoff time.Time) int {
 	trimmed := 0
 
-	for r.n > 0 && r.at(0).ApproximateArrivalTimestamp.Before(cutoff) {
-		r.buf[r.head] = nil // release the pointer for GC
-		r.head = (r.head + 1) % maxRecordsPerShard
-		r.n--
+	for r.len() > 0 && r.at(0).ApproximateArrivalTimestamp.Before(cutoff) {
+		r.buf[r.head] = nil
+		r.head++
 		trimmed++
+	}
+
+	if r.head > 0 && r.head >= r.len() {
+		r.buf = append([]*Record(nil), r.buf[r.head:]...)
+		r.head = 0
 	}
 
 	return trimmed
@@ -74,41 +55,22 @@ func (r *shardRecords) trimBefore(cutoff time.Time) int {
 // MarshalJSON serialises the ring buffer as an ordered JSON array.
 // Always emits [] (not null) when empty to keep the persistence format stable.
 func (r *shardRecords) MarshalJSON() ([]byte, error) {
-	if r.n == 0 {
+	if r.len() == 0 {
 		return []byte("[]"), nil
 	}
 
-	// Materialise in logical order without allocating an intermediate slice.
-	out := make([]*Record, r.n)
-	for i := range r.n {
-		out[i] = r.at(i)
-	}
-
-	return json.Marshal(out, jsonx.V1())
+	return json.Marshal(r.buf[r.head:], jsonx.V1())
 }
 
-// UnmarshalJSON restores the ring buffer from a JSON array.
-// After restore head = 0 and records occupy buf[0..n-1].
-// Any previously held pointers are cleared to allow GC.
+// UnmarshalJSON restores the records from a JSON array.
 func (r *shardRecords) UnmarshalJSON(data []byte) error {
 	var records []*Record
 	if err := json.Unmarshal(data, &records, jsonx.V1()); err != nil {
 		return err
 	}
 
-	// Clear any stale pointers from a previous incarnation.
-	if r.buf != nil {
-		for i := range r.buf {
-			r.buf[i] = nil
-		}
-	}
-
+	r.buf = records
 	r.head = 0
-	r.n = 0
-
-	for _, rec := range records {
-		r.push(rec)
-	}
 
 	return nil
 }

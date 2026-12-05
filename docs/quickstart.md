@@ -134,6 +134,59 @@ HTTP API:
 
 `POST /_gopherstack/snapshot` returns the raw per-service snapshot data.
 
+## Troubleshooting
+
+### Go SDK: `use of closed network connection` on large responses
+
+```text
+operation error DynamoDB: Scan, ... deserialization failed, read tcp 127.0.0.1:52132->127.0.0.1:8000: use of closed network connection
+```
+
+It is intermittent. It shows up with large responses (about 1 MB or more) when the client CPU is busy, and it is far more likely against a loopback emulator than against AWS.
+
+The cause is in the client, not the server. The `smithy-go` request-body wrapper returns `io.EOF` from `WriteTo` once it is closed. `net/http` then fails its request write and closes the connection while the response body is still being read. It only happens when the server answers before the client's write goroutine is scheduled, which a fast loopback server does under CPU load. A plain `net/http` client with a `bytes.Reader` body is not affected.
+
+Fix it by buffering the request body into a `bytes.Reader`, which `net/http` writes in one piece:
+
+```go
+package main
+
+import (
+	"bytes"
+	"io"
+	"net/http"
+)
+
+type bufferedBody struct{ next http.RoundTripper }
+
+func (b bufferedBody) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Body == nil || r.Body == http.NoBody {
+		return b.next.RoundTrip(r)
+	}
+
+	data, err := io.ReadAll(r.Body)
+	_ = r.Body.Close()
+
+	if err != nil {
+		return nil, err
+	}
+
+	r = r.Clone(r.Context())
+	r.Body = io.NopCloser(bytes.NewReader(data))
+	r.ContentLength = int64(len(data))
+	r.GetBody = func() (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(data)), nil
+	}
+
+	return b.next.RoundTrip(r)
+}
+
+// Pass as the SDK client's HTTPClient option, for example:
+//   dynamodb.Options{HTTPClient: &http.Client{Transport: bufferedBody{http.DefaultTransport}}}
+```
+
+A weaker mitigation is a higher `RetryMaxAttempts`. The SDK retries the failed call, but each retry can hit the same race.
+
 ## Next
 
 - [Docker](docker.md)
