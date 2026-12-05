@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/pkgs/sdktest"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	"github.com/blackbirdworks/gopherstack/pkgs/testclient"
 	"github.com/blackbirdworks/gopherstack/services/elasticache"
@@ -562,6 +563,7 @@ func TestCreateCacheCluster_CustomerAZUsesRegion(t *testing.T) {
 
 			client := elasticachesdk.NewFromConfig(cfg, func(o *elasticachesdk.Options) {
 				o.BaseEndpoint = aws.String(srv.URL)
+				o.HTTPClient = sdktest.PlainBodyHTTPClient()
 			})
 
 			out, err := client.CreateCacheCluster(context.Background(), &elasticachesdk.CreateCacheClusterInput{
@@ -1090,6 +1092,7 @@ func TestCreateCacheCluster_SubnetGroupFailure_StopsBeforeReplicationGroupAttach
 
 	client := elasticachesdk.NewFromConfig(cfg, func(o *elasticachesdk.Options) {
 		o.BaseEndpoint = aws.String(srv.URL)
+		o.HTTPClient = sdktest.PlainBodyHTTPClient()
 	})
 
 	_, err = client.CreateReplicationGroup(t.Context(), &elasticachesdk.CreateReplicationGroupInput{
@@ -1155,6 +1158,7 @@ func TestCreateCacheCluster_InvalidSnapshotRetentionLimit_StopsBeforeReplication
 
 	client := elasticachesdk.NewFromConfig(cfg, func(o *elasticachesdk.Options) {
 		o.BaseEndpoint = aws.String(srv.URL)
+		o.HTTPClient = sdktest.PlainBodyHTTPClient()
 	})
 
 	_, err = client.CreateReplicationGroup(t.Context(), &elasticachesdk.CreateReplicationGroupInput{
@@ -1230,6 +1234,7 @@ func TestModifyCacheCluster_InvalidSnapshotRetentionLimit_LeavesClusterUnchanged
 
 	client := elasticachesdk.NewFromConfig(cfg, func(o *elasticachesdk.Options) {
 		o.BaseEndpoint = aws.String(srv.URL)
+		o.HTTPClient = sdktest.PlainBodyHTTPClient()
 	})
 
 	_, err = client.CreateCacheCluster(t.Context(), &elasticachesdk.CreateCacheClusterInput{

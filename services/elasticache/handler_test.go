@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/pkgs/sdktest"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	"github.com/blackbirdworks/gopherstack/services/elasticache"
 )
@@ -44,6 +45,7 @@ func newTestStack(t *testing.T) *elasticachesdk.Client {
 
 	client := elasticachesdk.NewFromConfig(cfg, func(o *elasticachesdk.Options) {
 		o.BaseEndpoint = aws.String(srv.URL)
+		o.HTTPClient = sdktest.PlainBodyHTTPClient()
 	})
 
 	return client
@@ -82,6 +84,7 @@ func newTestStackWithBackend(t *testing.T) (*elasticache.InMemoryBackend, *elast
 
 	client := elasticachesdk.NewFromConfig(cfg, func(o *elasticachesdk.Options) {
 		o.BaseEndpoint = aws.String(srv.URL)
+		o.HTTPClient = sdktest.PlainBodyHTTPClient()
 	})
 
 	return backend, client
@@ -115,6 +118,7 @@ func newTestStackSeeded(t *testing.T, b *elasticache.InMemoryBackend) *elasticac
 
 	return elasticachesdk.NewFromConfig(cfg, func(o *elasticachesdk.Options) {
 		o.BaseEndpoint = aws.String(srv.URL)
+		o.HTTPClient = sdktest.PlainBodyHTTPClient()
 	})
 }
 
