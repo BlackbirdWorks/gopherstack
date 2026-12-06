@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
@@ -100,6 +101,14 @@ func goroutinesIn(marker string) int {
 	return n
 }
 
+// goneIn waits for the unit to leave the stack: Close returns once the unit is deregistered, a few frames
+// before its goroutine exits.
+func goneIn(t *testing.T, marker, msg string) {
+	t.Helper()
+
+	require.Eventually(t, func() bool { return goroutinesIn(marker) == 0 }, 30*time.Second, 10*time.Millisecond, msg)
+}
+
 //nolint:paralleltest // inspects the process's goroutines, so it must not overlap other APIM tests
 func TestAPIMGateway_CloseEndsWebSocketSessions(t *testing.T) {
 	e, be := newWSEnv(t)
@@ -128,8 +137,8 @@ func TestAPIMGateway_CloseEndsWebSocketSessions(t *testing.T) {
 	<-be.closed
 	<-be.closed
 
-	assert.Zero(t, goroutinesIn("(*gwState).proxyWebSocket"), "no session goroutine remains")
-	assert.Zero(t, goroutinesIn("handleUpgradeResponse"))
+	goneIn(t, "(*gwState).proxyWebSocket", "no session goroutine remains")
+	goneIn(t, "handleUpgradeResponse", "no upgrade goroutine remains")
 
 	_, resp, err := e.wsDial(t, "/ws", secret)
 	require.Error(t, err)
@@ -160,7 +169,7 @@ func TestAPIMGateway_CloseCancelsOneWayRequests(t *testing.T) {
 
 	<-ended
 
-	assert.Zero(t, goroutinesIn("(*gwState).sendOneWay"))
+	goneIn(t, "(*gwState).sendOneWay", "no one-way goroutine remains")
 }
 
 type wsSeen struct {
