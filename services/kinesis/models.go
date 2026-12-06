@@ -44,9 +44,6 @@ const (
 	// defaultRetentionHours is the default retention period for a stream in hours.
 	defaultRetentionHours = 24
 
-	// maxRecordsPerShard is the maximum number of records stored per shard.
-	maxRecordsPerShard = 10000
-
 	// defaultMaxRecordSizeBytes is the default per-record data size limit (1 MiB).
 	defaultMaxRecordSizeBytes = 1_048_576
 
