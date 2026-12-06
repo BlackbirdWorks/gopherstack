@@ -21663,7 +21663,6 @@
       "failedChannelRecordSnapshot.StreamARN string `json:\"streamARN\"`",
       "shardRecords.buf []*Record",
       "shardRecords.head int",
-      "shardRecords.n int",
       "shardRecords.{MarshalJSON}",
       "shardRecords.{UnmarshalJSON}"
     ],

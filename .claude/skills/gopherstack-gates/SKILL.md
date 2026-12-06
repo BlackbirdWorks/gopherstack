@@ -7,6 +7,8 @@ description: Pick the narrowest correct build/test/lint command for a gopherstac
 
 ## What changed → narrowest command
 
+Bare `go test` runs unpatched smithy-go (#719 flake under load); for SDK-driven tests use `task` or `GOFLAGS="$(go env GOFLAGS) -modfile=$(go run ./cmd/smithyshim)"` (root module only). Delete `cmd/smithyshim` when upstream fixes it.
+
 | change | command |
 |---|---|
 | One service's Go code | `go test -race ./services/<svc>/...` |
