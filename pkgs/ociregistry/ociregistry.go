@@ -46,11 +46,17 @@ func (injectedFactory) Create(_ context.Context, params map[string]any) (storage
 	return nil, errNoInjectedDriver
 }
 
-var registerInjected sync.Once //nolint:gochecknoglobals // the driver factory registry is process-wide
+var (
+	registerInjected sync.Once  //nolint:gochecknoglobals // the driver factory registry is process-wide
+	factoryMu        sync.Mutex //nolint:gochecknoglobals // serialises factory.Register against factory.Create in NewApp
+)
 
 // New builds a registry [http.Handler] with deletes enabled and no authentication. The result is a
 // *handlers.App, whose Shutdown() error releases the library's resources.
 func New(parent context.Context, opts Options) http.Handler {
+	factoryMu.Lock()
+	defer factoryMu.Unlock()
+
 	cfg := &configuration.Configuration{
 		Version: "0.1",
 		Storage: storageConfig(opts),
