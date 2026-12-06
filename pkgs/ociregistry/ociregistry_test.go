@@ -4,8 +4,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
+	inmemory "github.com/distribution/distribution/v3/registry/storage/driver/inmemory"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -171,4 +173,28 @@ func TestLimit(t *testing.T) {
 
 	assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
 	assert.LessOrEqual(t, read, 8)
+}
+
+func TestNewConcurrentWithInjectedDriver(t *testing.T) {
+	t.Parallel()
+
+	var wg sync.WaitGroup
+
+	start := make(chan struct{})
+
+	for i := range 256 {
+		wg.Go(func() {
+			<-start
+
+			opts := ociregistry.Options{InstanceID: "concurrent"}
+			if i%64 == 0 {
+				opts.Driver = inmemory.New()
+			}
+
+			ociregistry.Shutdown(ociregistry.New(t.Context(), opts))
+		})
+	}
+
+	close(start)
+	wg.Wait()
 }

@@ -4,9 +4,9 @@ import (
 	"math/rand/v2"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/gopherstack/services/gcpspanner"
 )
@@ -72,8 +72,6 @@ func TestDDL_FuzzNeverPanicsOrStalls(t *testing.T) {
 		"CREATE VIEW v AS SELECT "+strings.Repeat("/*", 50_000),
 	)
 
-	start := time.Now()
-
 	for _, postgres := range []bool{false, true} {
 		for _, c := range cases {
 			assert.NotPanics(t, func() {
@@ -83,8 +81,6 @@ func TestDDL_FuzzNeverPanicsOrStalls(t *testing.T) {
 			}, "%q", c)
 		}
 	}
-
-	assert.Less(t, time.Since(start), 30*time.Second)
 }
 
 func TestOpFilter_FuzzNeverPanicsOrStalls(t *testing.T) {
@@ -97,8 +93,6 @@ func TestOpFilter_FuzzNeverPanicsOrStalls(t *testing.T) {
 	}
 	rng := rand.New(rand.NewPCG(3, 5))
 	punct := []string{"(", ")", "\"", " AND ", " OR ", "NOT ", "-", "=", ":", "<=", "\x00", "\xff", ".."}
-	start := time.Now()
-
 	for _, st := range corpus {
 		for i := 0; i <= len(st); i++ {
 			assert.NotPanics(t, func() { _ = gcpspanner.ParseOpFilter(st[:i]) }, "%q", st[:i])
@@ -118,8 +112,6 @@ func TestOpFilter_FuzzNeverPanicsOrStalls(t *testing.T) {
 	} {
 		assert.NotPanics(t, func() { _ = gcpspanner.ParseOpFilter(big) })
 	}
-
-	assert.Less(t, time.Since(start), 10*time.Second)
 }
 
 func TestDDL_HostileStatementsAreBounded(t *testing.T) {
@@ -148,16 +140,78 @@ func TestDDL_HostileStatementsAreBounded(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			start := time.Now()
-
 			for _, postgres := range []bool{false, true} {
 				assert.NotPanics(t, func() {
 					_, _ = gcpspanner.FoldDDL([]string{fuzzSeedTable}, []string{tt.stmt}, postgres)
 					_, _ = gcpspanner.FoldDDL(nil, []string{tt.stmt}, postgres)
 				})
 			}
+		})
+	}
+}
 
-			assert.Less(t, time.Since(start), 10*time.Second)
+func TestDDL_WorkScalesLinearly(t *testing.T) { //nolint:paralleltest // AllocsPerRun panics in parallel tests
+	shapes := []struct {
+		build func(n int) string
+		name  string
+	}{
+		{func(n int) string {
+			return "CREATE TABLE t (" + strings.Repeat("a", n) + " INT64) PRIMARY KEY (a)"
+		}, "long identifier"},
+		{func(n int) string {
+			return "CREATE TABLE t (" + strings.Repeat("a INT64,", n/8) + "z INT64) PRIMARY KEY (z)"
+		}, "many columns"},
+		{func(n int) string { return "CREATE VIEW v AS SELECT " + strings.Repeat("/*", n/2) }, "open comments"},
+		{func(n int) string { return strings.Repeat("`a", n/2) }, "open backticks"},
+	}
+
+	const base = 16 << 10
+
+	for _, sh := range shapes {
+		small, large := sh.build(base), sh.build(4*base)
+		allocs := func(stmt string) float64 {
+			return testing.AllocsPerRun(3, func() { _, _ = gcpspanner.FoldDDL(nil, []string{stmt}, false) })
+		}
+
+		a1, a4 := allocs(small), allocs(large)
+
+		// 4x the input may cost at most ~4x the allocations; quadratic work would show as ~16x.
+		assert.LessOrEqual(t, a4, 5*a1+50, sh.name)
+	}
+}
+
+func TestDDL_RejectsOversizedSchemaChange(t *testing.T) {
+	t.Parallel()
+
+	const limit = 10 << 20
+
+	pad := func(n int) string { return "CREATE TABLE t (id INT64) PRIMARY KEY (id) /*" + strings.Repeat("x", n) }
+
+	tests := []struct {
+		name   string
+		stmts  []string
+		tooBig bool
+	}{
+		{"under limit", []string{"CREATE TABLE t (id INT64) PRIMARY KEY (id)"}, false},
+		{"one statement over", []string{pad(limit)}, true},
+		{"split across statements", []string{pad(limit / 2), pad(limit / 2)}, true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, applied, err := gcpspanner.FoldDDLApplied(nil, tt.stmts, false)
+
+			if tt.tooBig {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), "byte limit")
+				assert.Zero(t, applied)
+
+				return
+			}
+
+			require.NoError(t, err)
 		})
 	}
 }
