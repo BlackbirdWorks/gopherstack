@@ -211,6 +211,9 @@ func (s *ddlSchema) loadGrant(st string, toks []ddlTok) {
 	s.objs = append(s.objs, ddlObject{text: st})
 }
 
+// maxDDLBytes: documented 10 MiB "DDL statement size for a single schema change" (cloud.google.com/spanner/quotas).
+const maxDDLBytes = 10 << 20
+
 // foldDDL applies stmts to the stored DDL in order and returns the new DDL, how many statements were applied and
 // the status of the first failing statement; statements before it stay applied, as in a partially applied batch.
 func foldDDL(current, stmts []string, postgres bool) ([]string, int, error) {
@@ -223,6 +226,11 @@ func foldDDLFor(current, stmts []string, postgres bool, leaders []string, known 
 	s := loadSchema(current, postgres)
 	s.leaders, s.leadersKnown = leaders, known
 
+	if ddlBytes(stmts) > maxDDLBytes {
+		return s.texts(), 0, errInvalid(
+			"DDL statements exceed the %d byte limit for a single schema change.", maxDDLBytes)
+	}
+
 	for i, st := range stmts {
 		if err := s.apply(st); err != nil {
 			return s.texts(), i, err
@@ -230,6 +238,15 @@ func foldDDLFor(current, stmts []string, postgres bool, leaders []string, known 
 	}
 
 	return s.texts(), len(stmts), nil
+}
+
+func ddlBytes(stmts []string) int {
+	n := 0
+	for _, st := range stmts {
+		n += len(st)
+	}
+
+	return n
 }
 
 func (s *ddlSchema) apply(stmt string) error {

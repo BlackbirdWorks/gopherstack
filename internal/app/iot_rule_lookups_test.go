@@ -443,7 +443,7 @@ func iotSubscribe(t *testing.T, f *iotRuleFixture, filter string) <-chan string 
 
 	got := make(chan string, 8)
 	opts := pahomqtt.NewClientOptions().
-		AddBroker("tcp://127.0.0.1:" + strconv.Itoa(f.port)).
+		AddBroker(f.addr(t)).
 		SetClientID("sub-" + strconv.Itoa(len(filter))).
 		SetConnectTimeout(authzDeadline).
 		SetDefaultPublishHandler(func(_ pahomqtt.Client, m pahomqtt.Message) { got <- m.Topic() })
@@ -471,7 +471,7 @@ func TestIoTRuleConnectionFunctions(t *testing.T) {
 	url := f.lookupRule(t, "conn", "SELECT sourceip() AS ip, traceid() AS tid, clientid() AS cid FROM 'mq/#'")
 
 	opts := pahomqtt.NewClientOptions().
-		AddBroker("tcp://127.0.0.1:" + strconv.Itoa(f.port)).SetClientID("device-7").SetConnectTimeout(authzDeadline)
+		AddBroker(f.addr(t)).SetClientID("device-7").SetConnectTimeout(authzDeadline)
 	c := pahomqtt.NewClient(opts)
 
 	require.Eventually(t, func() bool {
