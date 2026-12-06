@@ -535,6 +535,8 @@ task pgo            # regenerate default.pgo (profile-guided optimization)
 
 Needs Go 1.27+. Docker or Podman only for container-backed features.
 
+Run tests through `task`: the test targets run against a patched smithy-go (aws/smithy-go#719, closed-body `WriteTo` returns `io.EOF`), which otherwise makes SDK-driven tests flake under load. For a bare `go test` in the root module, append `-modfile=$(go run ./cmd/smithyshim)` to `GOFLAGS`. The shim (`cmd/smithyshim`, a guard test fails once upstream fixes it) is deleted when the upstream fix lands.
+
 ## Versioning
 
 Tags are `v1.<major>.<minor>`. The Release workflow offers `minor` and `major` bumps. The module path has no `/vN` suffix, so the leading `1` stays. `v1.0.x` is retired and never reused: the Go proxy has cached those versions permanently.
