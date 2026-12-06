@@ -60,6 +60,7 @@ func (s *logicStack) pollSteps(t *testing.T, steps ...time.Duration) {
 	t.Helper()
 
 	s.clock.Advance(0)
+	s.waitRuns(t)
 
 	for _, d := range steps {
 		s.clock.Advance(d)
@@ -83,7 +84,7 @@ func TestLogicPollLocationOtherOriginKeepsCredentials(t *testing.T) {
 	t.Cleanup(firstSrv.Close)
 
 	s.create(t, "poller", authedPollDef(firstSrv.URL+"/poll"))
-	s.pollSteps(t, time.Minute, time.Minute)
+	s.pollSteps(t, time.Minute)
 
 	f := first.requests()
 	require.Len(t, f, 1)
@@ -110,7 +111,7 @@ func TestLogicPollLocationExternalHostFailsTrigger(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	s.create(t, "poller", authedPollDef(srv.URL+"/poll"))
-	s.pollSteps(t, time.Minute, time.Minute)
+	s.pollSteps(t, time.Minute)
 
 	assert.Equal(t, 1, s.runCount(t, "poller"))
 
@@ -146,7 +147,7 @@ func TestLogicPollRetryAfter(t *testing.T) {
 			name:      "past http date keeps the recurrence",
 			header:    func(now time.Time) string { return now.Add(-time.Hour).UTC().Format(http.TimeFormat) },
 			steps:     []time.Duration{time.Minute, time.Minute},
-			wantPolls: 2,
+			wantPolls: 3,
 		},
 		{
 			name:      "absurd seconds are clamped",

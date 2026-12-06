@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -31,9 +32,51 @@ import (
 
 type iotRuleFixture struct {
 	fx     *sfnFixture
-	broker *iotbackend.Broker
+	broker *iotTestBroker
 	role   string
-	port   int
+}
+
+type iotTestBroker struct {
+	*iotbackend.Broker
+
+	exited chan struct{}
+}
+
+// startIoTBroker binds an OS-chosen port, so no other test can take it between a probe and the bind.
+func startIoTBroker(t *testing.T, bk *iotbackend.InMemoryBackend) *iotTestBroker {
+	t.Helper()
+
+	b := &iotTestBroker{Broker: iotbackend.NewBroker(bk, 0), exited: make(chan struct{})}
+
+	go func() {
+		defer close(b.exited)
+
+		if err := b.Start(t.Context()); err != nil && t.Context().Err() == nil {
+			t.Errorf("iot broker stopped: %v", err)
+		}
+	}()
+
+	return b
+}
+
+func (b *iotTestBroker) waitReady(t *testing.T) {
+	t.Helper()
+
+	select {
+	case <-b.Ready():
+	case <-b.exited:
+		t.Fatal("the iot broker exited before it became ready")
+	case <-t.Context().Done():
+		t.Fatal("test ended before the iot broker became ready")
+	}
+}
+
+func (f *iotRuleFixture) addr(t *testing.T) string {
+	t.Helper()
+
+	f.broker.waitReady(t)
+
+	return "tcp://127.0.0.1:" + strconv.Itoa(f.broker.Port())
 }
 
 func newIoTRuleFixture(t *testing.T, enforce bool, rolePerm string) *iotRuleFixture {
@@ -47,13 +90,8 @@ func newIoTRuleFixture(t *testing.T, enforce bool, rolePerm string) *iotRuleFixt
 	iotBk, ok := iotH.Backend.(*iotbackend.InMemoryBackend)
 	require.True(t, ok)
 
-	port := freeTCPPort(t)
-	broker := iotbackend.NewBroker(iotBk, port)
-
-	go broker.Run(t.Context())
-
 	return &iotRuleFixture{
-		fx: fx, broker: broker, port: port,
+		fx: fx, broker: startIoTBroker(t, iotBk),
 		role: authzRole(t, fx, "iot-action-role", "iot.amazonaws.com", rolePerm),
 	}
 }
@@ -80,14 +118,10 @@ func (f *iotRuleFixture) publish(t *testing.T, topic, payload string) {
 
 // publishWhenReady publishes once after the broker is serving. Rule actions run inside Publish,
 // so bounding it with a retry deadline fails a slow-but-progressing dispatch and re-sends on error.
-func publishWhenReady(t *testing.T, broker *iotbackend.Broker, topic, payload string) {
+func publishWhenReady(t *testing.T, broker *iotTestBroker, topic, payload string) {
 	t.Helper()
 
-	select {
-	case <-broker.Ready():
-	case <-t.Context().Done():
-		t.Fatal("test ended before the iot broker became ready")
-	}
+	broker.waitReady(t)
 
 	require.NoError(t, broker.Publish(topic, []byte(payload), false, 0))
 }
