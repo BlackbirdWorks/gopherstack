@@ -1309,6 +1309,10 @@ func (e *Evaluator) applyAddSet(
 }
 
 func (e *Evaluator) applyAddNumber(path []PathElement, cur, val any) error {
+	curMap, curIsMap := cur.(map[string]any)
+	if _, isNum := curMap["N"]; !curIsMap || !isNum {
+		return ErrOperandIncorrectType
+	}
 	curNum, ok := e.parseNumeric(cur)
 	if !ok {
 		return ErrOperandIncorrectType
@@ -1471,7 +1475,7 @@ func (e *Evaluator) deleteSS(path []PathElement, cur any, ssToRemove any) error 
 			}
 		}
 
-		return e.updateItemSet(path, "SS", newSet)
+		return e.updateDeletedSet(path, "SS", newSet, len(newSet))
 	}
 
 	return ErrSetTypeMismatch
@@ -1506,7 +1510,7 @@ func (e *Evaluator) deleteNS(path []PathElement, cur any, nsToRemove any) error 
 			}
 		}
 
-		return e.updateItemSet(path, "NS", newSet)
+		return e.updateDeletedSet(path, "NS", newSet, len(newSet))
 	}
 
 	return ErrSetTypeMismatch
@@ -1536,7 +1540,7 @@ func (e *Evaluator) deleteBS(path []PathElement, cur any, bsToRemove any) error 
 			}
 		}
 
-		return e.updateItemSet(path, "BS", newSet)
+		return e.updateDeletedSet(path, "BS", newSet, len(newSet))
 	}
 
 	return ErrSetTypeMismatch
@@ -1551,6 +1555,24 @@ func containsBytes(slice [][]byte, b []byte) bool {
 	}
 
 	return false
+}
+
+// updateDeletedSet stores the result of a DELETE action; a set emptied by it
+// removes the attribute, as DynamoDB does.
+func (e *Evaluator) updateDeletedSet(path []PathElement, key string, val any, n int) error {
+	if n > 0 {
+		return e.updateItemSet(path, key, val)
+	}
+
+	updated, err := e.removeValueAtPath(e.Item, path)
+	if err != nil {
+		return err
+	}
+	if m, ok := updated.(map[string]any); ok {
+		e.Item = m
+	}
+
+	return nil
 }
 
 func (e *Evaluator) updateItemSet(path []PathElement, key string, val any) error {

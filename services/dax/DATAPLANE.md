@@ -18,9 +18,11 @@ is why this was the last open `docs/history/parity.md` item.
 DAX is a write-through cache in front of DynamoDB. For emulation, the cache is a
 pass-through: the listener decodes a request, delegates to the existing
 gopherstack DynamoDB backend (`services/dynamodb.InMemoryDB`), and encodes the
-DynamoDB result back into the DAX wire format. Each DAX cluster owns its own
-in-memory DynamoDB store (`Handler.DataPlaneBackend()`); there is no caching
-layer, which is correct for emulation since reads and writes are always
+DynamoDB result back into the DAX wire format. In the app the data plane
+uses the same DynamoDB backend as the DynamoDB API (`Handler.SetDynamoDBBackend`),
+scoped to the DAX region, so both clients see the same tables; deleting a cluster
+never touches them. A standalone handler falls back to a private store, which is
+not persisted. There is no caching layer, which is correct for emulation since reads and writes are always
 consistent.
 
 ## Protocol, as reverse-engineered from `amazon-dax-go`

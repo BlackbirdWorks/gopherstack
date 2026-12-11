@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/gopherstack/services/dax"
+	ddb "github.com/blackbirdworks/gopherstack/services/dynamodb"
 )
 
 const integrationTable = "dax-integration"
@@ -940,4 +941,91 @@ func TestDataPlaneProjectionExpression(t *testing.T) {
 	assert.Equal(t, "25", *out.Item["age"].N)
 	assert.NotContains(t, out.Item, "hidden")
 	assert.NotContains(t, out.Item, "pk") // unless pk is requested, it's not returned
+}
+
+// Not parallel: aws-dax-go parses update expressions with a shared ANTLR cache (see top of file).
+func TestDataPlaneSharedBackendUpdateSemantics(t *testing.T) {
+	tests := []struct {
+		item       map[string]*v1dynamodb.AttributeValue
+		values     map[string]*v1dynamodb.AttributeValue
+		names      map[string]*string
+		name       string
+		expr       string
+		errMsg     string
+		wantAbsent string
+		wantKept   string
+	}{
+		{
+			name: "add on string operand",
+			item: map[string]*v1dynamodb.AttributeValue{
+				"pk": {S: new("u")}, "version": {S: new("9007199254740993")},
+			},
+			expr:     "ADD #v :one",
+			names:    map[string]*string{"#v": new("version")},
+			values:   map[string]*v1dynamodb.AttributeValue{":one": {N: new("1")}},
+			errMsg:   "An operand in the update expression has an incorrect data type",
+			wantKept: "version",
+		},
+		{
+			name: "delete last set member",
+			item: map[string]*v1dynamodb.AttributeValue{
+				"pk": {S: new("u")}, "ids": {SS: []*string{new("a")}},
+			},
+			expr:       "DELETE ids :ids",
+			values:     map[string]*v1dynamodb.AttributeValue{":ids": {SS: []*string{new("a")}}},
+			wantAbsent: "ids",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			endpoint, db := newSharedFixture(t, "us-east-1")
+			createSharedTable(t, db, "us-east-1")
+			client := newDaxClient(t, endpoint)
+
+			_, err := client.PutItem(&v1dynamodb.PutItemInput{TableName: new(sharedTable), Item: tt.item})
+			require.NoError(t, err)
+
+			_, err = client.UpdateItem(&v1dynamodb.UpdateItemInput{
+				TableName:                 new(sharedTable),
+				Key:                       map[string]*v1dynamodb.AttributeValue{"pk": {S: new("u")}},
+				UpdateExpression:          &tt.expr,
+				ExpressionAttributeNames:  tt.names,
+				ExpressionAttributeValues: tt.values,
+			})
+
+			if tt.errMsg != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), "ValidationException")
+				assert.Contains(t, err.Error(), tt.errMsg)
+			} else {
+				require.NoError(t, err)
+			}
+
+			item := sharedGet(t, db, "us-east-1", "u")
+			require.Contains(t, item, "pk")
+
+			if tt.wantAbsent != "" {
+				assert.NotContains(t, item, tt.wantAbsent)
+			}
+
+			if tt.wantKept != "" {
+				assert.Contains(t, item, tt.wantKept)
+			}
+		})
+	}
+}
+
+func newSharedFixture(t *testing.T, region string) (string, *ddb.InMemoryDB) {
+	t.Helper()
+
+	handler := dax.NewHandler(dax.NewInMemoryBackend("000000000000", region))
+	dp := handler.EnableDataPlane(context.Background(), "127.0.0.1:0")
+	db := ddb.NewInMemoryDB()
+	handler.SetDynamoDBBackend(db)
+
+	require.NoError(t, handler.StartWorker(context.Background()))
+	t.Cleanup(func() { handler.Shutdown(context.Background()) })
+
+	return "dax://" + dp.Addr().String(), db
 }

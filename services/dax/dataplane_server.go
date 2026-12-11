@@ -20,10 +20,12 @@ const defaultDataPlaneAddr = ":8111"
 type DataPlane struct {
 	server  *dataplane.Server
 	backend *dynamodb.InMemoryDB
+	routed  *regionBackend
 	addr    string
 }
 
-// newDataPlane constructs a DAX data-plane bound to its own DynamoDB backend.
+// newDataPlane constructs a DAX data-plane. It starts on a private fallback
+// store until [Handler.SetDynamoDBBackend] points it at the shared backend.
 // ctx is the process lifecycle context used for the data-plane's logging.
 func newDataPlane(ctx context.Context, addr string, daxBackend StorageBackend) *DataPlane {
 	if addr == "" {
@@ -32,9 +34,15 @@ func newDataPlane(ctx context.Context, addr string, daxBackend StorageBackend) *
 
 	backend := dynamodb.NewInMemoryDB()
 
+	routed := &regionBackend{fallback: backend}
+	if b, ok := daxBackend.(*InMemoryBackend); ok {
+		routed.region = b.Region
+	}
+
 	return &DataPlane{
-		server:  dataplane.NewServer(ctx, backend, daxBackend),
+		server:  dataplane.NewServer(ctx, routed, daxBackend),
 		backend: backend,
+		routed:  routed,
 		addr:    addr,
 	}
 }
@@ -85,11 +93,24 @@ func (h *Handler) Shutdown(_ context.Context) {
 	}
 }
 
+// SetDynamoDBBackend points the data plane at the shared DynamoDB backend so
+// DAX and the DynamoDB API see the same tables. Calls are scoped to the
+// cluster region. It is a no-op when the data plane is disabled.
+func (h *Handler) SetDynamoDBBackend(db *dynamodb.InMemoryDB) {
+	if h.DataPlane != nil && db != nil {
+		h.DataPlane.routed.shared.Store(db)
+	}
+}
+
 // DataPlaneBackend returns the DynamoDB backend the data plane delegates to,
 // for tests and dashboards. It is nil when the data plane is disabled.
 func (h *Handler) DataPlaneBackend() *dynamodb.InMemoryDB {
 	if h.DataPlane == nil {
 		return nil
+	}
+
+	if db := h.DataPlane.routed.shared.Load(); db != nil {
+		return db
 	}
 
 	return h.DataPlane.backend

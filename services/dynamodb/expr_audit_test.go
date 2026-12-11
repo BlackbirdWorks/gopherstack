@@ -1,6 +1,7 @@
 package dynamodb_test
 
 import (
+	"maps"
 	"strings"
 	"testing"
 
@@ -269,4 +270,163 @@ func TestPutItem_ExprAudit_UndefinedNamePlaceholder(t *testing.T) {
 	_, err := db.PutItem(t.Context(), sdkPut)
 	wireErr := asValidationException(t, err)
 	assert.Contains(t, wireErr.Message, "#missing")
+}
+
+func TestUpdateItem_AddDeleteActions(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		stored     map[string]any
+		update     string
+		wantErrMsg string
+		wantAttrs  map[string]any
+		absent     string
+		wantOutAbs bool
+	}{
+		{
+			name:       "add number to numeric string",
+			stored:     map[string]any{"v": map[string]any{"S": "5"}},
+			update:     `"UpdateExpression": "ADD v :one", "ExpressionAttributeValues": {":one": {"N": "1"}}`,
+			wantErrMsg: "An operand in the update expression has an incorrect data type",
+			wantAttrs:  map[string]any{"v": map[string]any{"S": "5"}},
+		},
+		{
+			name:   "delete all string set members",
+			stored: map[string]any{"ids": map[string]any{"SS": []string{"a", "b"}}},
+			update: `"UpdateExpression": "DELETE ids :ids", "ReturnValues": "ALL_NEW",
+				"ExpressionAttributeValues": {":ids": {"SS": ["b", "a"]}}`,
+			absent:     "ids",
+			wantOutAbs: true,
+		},
+		{
+			name:   "delete all members updated new",
+			stored: map[string]any{"ids": map[string]any{"SS": []string{"a"}}},
+			update: `"UpdateExpression": "DELETE ids :ids", "ReturnValues": "UPDATED_NEW",
+				"ExpressionAttributeValues": {":ids": {"SS": ["a"]}}`,
+			absent:     "ids",
+			wantOutAbs: true,
+		},
+		{
+			name:   "delete all number set members",
+			stored: map[string]any{"ids": map[string]any{"NS": []string{"1", "2"}}},
+			update: `"UpdateExpression": "DELETE ids :ids",
+				"ExpressionAttributeValues": {":ids": {"NS": ["1", "2"]}}`,
+			absent: "ids",
+		},
+		{
+			name:   "legacy delete all members",
+			stored: map[string]any{"ids": map[string]any{"SS": []string{"a"}}},
+			update: `"AttributeUpdates": {"ids": {"Action": "DELETE", "Value": {"SS": ["a"]}}}`,
+			absent: "ids",
+		},
+		{
+			name:       "legacy add number to numeric string",
+			stored:     map[string]any{"v": map[string]any{"S": "5"}},
+			update:     `"AttributeUpdates": {"v": {"Action": "ADD", "Value": {"N": "1"}}}`,
+			wantErrMsg: "An operand in the update expression has an incorrect data type",
+			wantAttrs:  map[string]any{"v": map[string]any{"S": "5"}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			db := dynamodb.NewInMemoryDB()
+			setupAuditTable(t, db)
+
+			item := map[string]any{"pk": map[string]any{"S": "1"}}
+			maps.Copy(item, tt.stored)
+			sdkPut, _ := models.ToSDKPutItemInput(&models.PutItemInput{TableName: "T", Item: item})
+			_, err := db.PutItem(t.Context(), sdkPut)
+			require.NoError(t, err)
+
+			updateInput := mustUnmarshal[models.UpdateItemInput](t,
+				`{"TableName": "T", "Key": {"pk": {"S": "1"}}, `+tt.update+`}`)
+			sdkUpdate, _ := models.ToSDKUpdateItemInput(&updateInput)
+			out, err := db.UpdateItem(t.Context(), sdkUpdate)
+
+			got := getItem(t, db, "T", "1")
+			if tt.wantErrMsg != "" {
+				wireErr := asValidationException(t, err)
+				assert.Equal(t, tt.wantErrMsg, wireErr.Message)
+				assert.Equal(t, item, got)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, map[string]any{"S": "1"}, got["pk"])
+			assert.NotContains(t, got, tt.absent)
+
+			if tt.wantOutAbs {
+				assert.NotContains(t, out.Attributes, tt.absent)
+			}
+		})
+	}
+}
+
+func TestTransactWriteItems_UpdateAddDeleteActions(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		stored     map[string]any
+		name       string
+		update     string
+		wantReason string
+		absent     string
+	}{
+		{
+			name:       "add number to numeric string",
+			stored:     map[string]any{"v": map[string]any{"S": "5"}},
+			update:     "ADD v :one",
+			wantReason: "An operand in the update expression has an incorrect data type",
+		},
+		{
+			name:   "delete all set members",
+			stored: map[string]any{"ids": map[string]any{"SS": []string{"a", "b"}}},
+			update: "DELETE ids :ids",
+			absent: "ids",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			db := dynamodb.NewInMemoryDB()
+			setupAuditTable(t, db)
+
+			item := map[string]any{"pk": map[string]any{"S": "1"}}
+			maps.Copy(item, tt.stored)
+			sdkPut, _ := models.ToSDKPutItemInput(&models.PutItemInput{TableName: "T", Item: item})
+			_, err := db.PutItem(t.Context(), sdkPut)
+			require.NoError(t, err)
+
+			values := `{":one": {"N": "1"}}`
+			if tt.absent != "" {
+				values = `{":ids": {"SS": ["b", "a"]}}`
+			}
+
+			in := mustUnmarshal[models.TransactWriteItemsInput](t, `{"TransactItems": [{"Update": {
+				"TableName": "T", "Key": {"pk": {"S": "1"}},
+				"UpdateExpression": "`+tt.update+`", "ExpressionAttributeValues": `+values+`}}]}`)
+			sdkIn, convErr := models.ToSDKTransactWriteItemsInput(&in)
+			require.NoError(t, convErr)
+
+			_, err = db.TransactWriteItems(t.Context(), sdkIn)
+			got := getItem(t, db, "T", "1")
+
+			if tt.wantReason != "" {
+				wireErr := asValidationException(t, err)
+				assert.Equal(t, tt.wantReason, wireErr.Message)
+				assert.Equal(t, item, got)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, map[string]any{"S": "1"}, got["pk"])
+			assert.NotContains(t, got, tt.absent)
+		})
+	}
 }
