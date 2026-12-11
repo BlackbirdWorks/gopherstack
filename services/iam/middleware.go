@@ -172,6 +172,12 @@ func failClosedAccount(ctx context.Context, backend EnforcementBackend) bool {
 	return present && m != nil && m.Account != "" && m.Account != pl.AccountID()
 }
 
+// unresolvedCallerAllowed is the shared rule for a caller no identity could be resolved for (a test/dummy
+// key, or no credentials): pass through unless the context names a non-default account, which fails closed.
+func unresolvedCallerAllowed(ctx context.Context, backend EnforcementBackend) bool {
+	return !failClosedAccount(ctx, backend)
+}
+
 // policiesForPrincipalArn resolves arn's policies via the account-aware
 // capability. found is false when the backend lacks it. A lookup error for a
 // non-default-account principal yields an enforced result with no policies.
@@ -417,7 +423,7 @@ func enforceIAMPolicy(c *echo.Context, next echo.HandlerFunc, backend Enforcemen
 
 	policyDocs, boundaryDoc, condCtx, callerName, enforced := resolveCallerIdentityPolicies(ctx, r, backend)
 	if !enforced {
-		if failClosedAccount(ctx, backend) {
+		if !unresolvedCallerAllowed(ctx, backend) {
 			log.InfoContext(ctx, "IAM enforcement: access denied (unresolved principal)",
 				"reason", reasonUnresolvedCaller)
 			cfg.record(c, requestDecision{reason: reasonUnresolvedCaller}, ExtractTargetOrFormIAMAction(r), "*",

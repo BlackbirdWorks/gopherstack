@@ -69,6 +69,9 @@ var (
 	ErrOperandIncorrectType = errors.New(
 		"an operand in the update expression has an incorrect data type",
 	)
+	// ErrRequestOperandType marks an ErrOperandIncorrectType that the request
+	// alone determines (a non-Number ExpressionAttributeValue used with +/-).
+	ErrRequestOperandType = fmt.Errorf("%w (determined by the request)", ErrOperandIncorrectType)
 	// ErrOverlappingDocumentPaths is returned when two actions in the same
 	// UpdateExpression reference the same or overlapping document paths.
 	ErrOverlappingDocumentPaths = errors.New(
@@ -226,9 +229,13 @@ func (e *Evaluator) evaluateArithmetic(n *ComparisonExpr) (any, error) {
 
 	// +/- require both operands to be Number; AWS rejects other types rather
 	// than silently coercing them.
-	leftNum, leftIsNum := e.parseNumeric(left)
-	rightNum, rightIsNum := e.parseNumeric(right)
+	leftNum, leftIsNum := e.parseArithmeticOperand(left)
+	rightNum, rightIsNum := e.parseArithmeticOperand(right)
 	if !leftIsNum || !rightIsNum {
+		if e.isNonNumberPlaceholder(n.Left, leftIsNum) || e.isNonNumberPlaceholder(n.Right, rightIsNum) {
+			return nil, ErrRequestOperandType
+		}
+
 		return nil, ErrOperandIncorrectType
 	}
 
@@ -251,6 +258,24 @@ func (e *Evaluator) evaluateArithmetic(n *ComparisonExpr) (any, error) {
 	}
 
 	return map[string]any{"N": result.String()}, nil
+}
+
+// parseArithmeticOperand rejects typed non-Number values (e.g. {"S": "1"}) that
+// parseNumeric would otherwise coerce from numeric-looking strings.
+func (e *Evaluator) parseArithmeticOperand(v any) (dynamonum.Num, bool) {
+	if m, ok := v.(map[string]any); ok {
+		if _, isNum := m["N"]; !isNum {
+			return dynamonum.Num{}, false
+		}
+	}
+
+	return e.parseNumeric(v)
+}
+
+func (e *Evaluator) isNonNumberPlaceholder(node any, isNum bool) bool {
+	_, ok := node.(*ValuePlaceholder)
+
+	return ok && !isNum
 }
 
 func (e *Evaluator) evaluateBetween(n *BetweenExpr) (bool, error) {

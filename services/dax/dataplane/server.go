@@ -7,10 +7,12 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	awsddb "github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
@@ -95,6 +97,7 @@ type TTLLookup interface {
 type cacheEntry struct {
 	item      map[string]types.AttributeValue
 	expiresAt time.Time
+	tableID   string
 }
 
 // Server is a DAX data-plane TCP listener. It accepts DAX client connections,
@@ -108,13 +111,16 @@ type Server struct {
 	// goroutines log via logger.Load(baseCtx) rather than an embedded *slog.Logger.
 	baseCtx   context.Context //nolint:containedctx // lifecycle ctx for the data-plane accept/serve goroutines.
 	ln        net.Listener
-	conns     map[net.Conn]struct{}
-	attrToID  map[string]int64 // joined attr names -> id
 	idToAttr  map[int64][]string
+	attrToID  map[string]int64 // joined attr names -> id
+	conns     map[net.Conn]struct{}
 	itemCache sync.Map // key -> cacheEntry
+	authz     atomic.Pointer[authorizerBox]
+	advHost   string
+	nextID    int64
+	advPort   int
 	mu        sync.Mutex
 	attrMu    sync.Mutex
-	nextID    int64
 	closed    bool
 }
 
@@ -126,8 +132,7 @@ func NewServer(ctx context.Context, backend Backend, ttl TTLLookup) *Server {
 		ctx = context.Background()
 	}
 
-	return &Server{
-		backend:  backend,
+	s := &Server{
 		ttl:      ttl,
 		baseCtx:  logger.WithWorker(ctx, "dax", "dataplane"),
 		conns:    make(map[net.Conn]struct{}),
@@ -135,6 +140,9 @@ func NewServer(ctx context.Context, backend Backend, ttl TTLLookup) *Server {
 		idToAttr: make(map[int64][]string),
 		nextID:   emptyAttributeListID + 1,
 	}
+	s.backend = gateBackend{inner: backend, required: func() bool { return s.authorizer() != nil }}
+
+	return s
 }
 
 // Addr returns the bound listener address, or nil if not listening.
@@ -250,6 +258,7 @@ func (s *Server) serveConn(conn net.Conn) {
 	br := bufio.NewReader(conn)
 	bw := bufio.NewWriter(conn)
 	r := NewReader(br)
+	r.auth = &connAuth{creds: Credentials{SourceIP: remoteIP(conn)}}
 	w := NewWriter(bw)
 
 	if err := s.readHandshake(r); err != nil {
@@ -262,6 +271,12 @@ func (s *Server) serveConn(conn net.Conn) {
 
 	for {
 		if err := s.serveRequest(r, w); err != nil {
+			if errors.Is(err, errCloseAfterReply) {
+				_ = bw.Flush()
+
+				return
+			}
+
 			if !errors.Is(err, io.EOF) {
 				logger.Load(s.baseCtx).DebugContext(s.baseCtx, "dax dataplane request error", "error", err)
 			}
@@ -351,32 +366,46 @@ func (s *Server) serveRequest(r *Reader, w *Writer) error {
 		}
 	}
 
+	if stop, aErr := s.admit(r, w, method); stop {
+		return aErr
+	}
+
 	return s.dispatch(r, w, method)
 }
 
-// consumeAuth reads the 5 arguments of an authorizeConnection call. The DAX
-// server does not send a response for auth on its own; the next op's response
-// covers it. gopherstack accepts any credentials.
+// consumeAuth reads the 5 arguments of an authorizeConnection call and records
+// the access key and session token for the connection. The DAX server sends no
+// response for auth on its own; the next op's response covers it. The signature
+// is not verified: callers are identified by access key id, as on the HTTP path.
 func (s *Server) consumeAuth(r *Reader) error {
-	if _, err := r.ReadString(); err != nil { // accessKey
+	accessKey, err := r.ReadString()
+	if err != nil {
 		return err
 	}
 
-	if _, err := r.ReadString(); err != nil { // signature
+	if _, err = r.ReadString(); err != nil { // signature
 		return err
 	}
 
-	if _, err := r.ReadBytes(); err != nil { // stringToSign
+	if _, err = r.ReadBytes(); err != nil { // stringToSign
 		return err
 	}
 
-	if _, err := r.ReadNullableString(); err != nil { // sessionToken
+	token, err := r.ReadNullableString()
+	if err != nil {
 		return err
 	}
 
-	_, err := r.ReadNullableString() // userAgent
+	if _, err = r.ReadNullableString(); err != nil { // userAgent
+		return err
+	}
 
-	return err
+	if r.auth != nil {
+		r.auth.creds.AccessKeyID = accessKey
+		r.auth.creds.SessionToken = token
+	}
+
+	return nil
 }
 
 // ReadNullableString reads either a CBOR null or a string.
@@ -454,13 +483,45 @@ func (s *Server) dispatchItem(r *Reader, w *Writer, method int) (bool, error) {
 // schemaFor resolves a table's key schema via the DynamoDB backend.
 // Always fetches live to reflect table drop/recreate without stale cache entries.
 func (s *Server) schemaFor(ctx context.Context, table string) (keySchema, error) {
+	ks, _, err := s.describe(ctx, table)
+
+	return ks, err
+}
+
+// describe is schemaFor plus the table's identity (id and creation time), which changes when the
+// table is deleted and recreated under the same name.
+func (s *Server) describe(ctx context.Context, table string) (keySchema, string, error) {
 	out, err := s.backend.DescribeTable(ctx, &awsddb.DescribeTableInput{TableName: &table})
 	if err != nil {
-		return nil, err
+		return nil, "", &lookupError{err: err}
 	}
 
-	return buildKeySchema(out)
+	ks, err := buildKeySchema(out)
+	if err != nil {
+		return nil, "", &lookupError{err: err}
+	}
+
+	return ks, tableIdentity(out), nil
 }
+
+func tableIdentity(out *awsddb.DescribeTableOutput) string {
+	t := out.Table
+
+	id := aws.ToString(t.TableId)
+	if t.CreationDateTime != nil {
+		id += "@" + t.CreationDateTime.UTC().Format(time.RFC3339Nano)
+	}
+
+	return id
+}
+
+// lookupError marks a key-schema lookup failure so handlers can finish reading the
+// request body and answer with the backend's error instead of dropping the connection.
+type lookupError struct{ err error }
+
+func (e *lookupError) Error() string { return e.err.Error() }
+
+func (e *lookupError) Unwrap() error { return e.err }
 
 func buildKeySchema(out *awsddb.DescribeTableOutput) (keySchema, error) {
 	if out == nil || out.Table == nil {
@@ -524,6 +585,11 @@ func (ks keySchema) keyNames() map[string]struct{} {
 }
 
 // requestContext bounds backend calls so a stuck op cannot wedge a connection.
-func (s *Server) requestContext() (context.Context, context.CancelFunc) {
-	return context.WithTimeout(s.baseCtx, requestTimeoutSeconds*time.Second)
+func (s *Server) requestContext(r *Reader) (context.Context, context.CancelFunc) {
+	ctx := s.baseCtx
+	if a := s.authorizer(); a != nil && r != nil && r.auth != nil {
+		ctx = context.WithValue(ctx, callAuthKey{}, &callAuth{authz: a, creds: r.auth.creds})
+	}
+
+	return context.WithTimeout(ctx, requestTimeoutSeconds*time.Second)
 }

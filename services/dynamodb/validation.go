@@ -403,27 +403,39 @@ func validateKeySchema(item map[string]any, schema []models.KeySchemaElement) er
 
 // validateKeyAttribute checks a single key attribute value for type constraints and size limits.
 func validateKeyAttribute(k models.KeySchemaElement, val any) error {
-	valMap, isMap := val.(map[string]any)
-	if !isMap {
-		return nil
+	if kind := emptyValueKind(val); kind != "" {
+		return NewValidationException(fmt.Sprintf(
+			"One or more parameter values not valid. "+
+				"The AttributeValue for a key attribute cannot contain an empty %s value. Key: %s",
+			kind, k.AttributeName,
+		))
 	}
 
-	if sVal, hasS := valMap["S"]; hasS {
-		if str, isStr := sVal.(string); isStr && str == "" {
-			return NewValidationException(fmt.Sprintf(
-				"One or more parameter values not valid. "+
-					"The AttributeValue for a key attribute cannot contain an empty string value. Key: %s",
-				k.AttributeName,
-			))
-		}
+	return validateKeySize(k.KeyType, val)
+}
+
+// emptyValueKind returns "string" or "binary" for an empty S or B wire value, else "".
+func emptyValueKind(val any) string {
+	valMap, _ := val.(map[string]any)
+
+	if str, ok := valMap[typeS].(string); ok && str == "" {
+		return "string"
 	}
 
-	// AWS key size limit is based on the attribute value size alone (name + value bytes).
-	attrSize := int(int64(len(k.AttributeName)) + CalculateAttrSize(val))
+	if b, ok := valMap[typeB].(string); ok && b == "" {
+		return "binary"
+	}
 
-	// AWS phrases the partition-key and sort-key overflow messages differently.
-	if k.KeyType == "RANGE" {
-		if attrSize > MaxSortKeySize {
+	return ""
+}
+
+// validateKeySize applies the 2048-byte partition / 1024-byte sort key value limits. The
+// "of2048" spacing is verbatim from real DynamoDB.
+func validateKeySize(keyType string, val any) error {
+	size := CalculateAttrSize(val)
+
+	if keyType == "RANGE" {
+		if size > MaxSortKeySize {
 			return NewValidationException(fmt.Sprintf(
 				"One or more parameter values were invalid: "+
 					"Aggregated size of all range keys has exceeded the size limit of %d bytes",
@@ -434,10 +446,10 @@ func validateKeyAttribute(k models.KeySchemaElement, val any) error {
 		return nil
 	}
 
-	if attrSize > MaxPartitionKeySize {
+	if size > MaxPartitionKeySize {
 		return NewValidationException(fmt.Sprintf(
 			"One or more parameter values were invalid: "+
-				"Size of hashkey has exceeded the maximum size limit of %d bytes",
+				"Size of hashkey has exceeded the maximum size limit of%d bytes",
 			MaxPartitionKeySize,
 		))
 	}
@@ -1000,26 +1012,53 @@ func validateItemKeyTypes(item map[string]any, table *Table) error {
 }
 
 func validateItemIndexKeyTypes(item map[string]any, table *Table) error {
-	schemas := make([][]models.KeySchemaElement, 0, len(table.GlobalSecondaryIndexes)+len(table.LocalSecondaryIndexes))
 	for i := range table.GlobalSecondaryIndexes {
-		schemas = append(schemas, table.GlobalSecondaryIndexes[i].KeySchema)
+		gsi := &table.GlobalSecondaryIndexes[i]
+		if err := validateIndexKeys(item, table, gsi.IndexName, gsi.KeySchema); err != nil {
+			return err
+		}
 	}
 
 	for i := range table.LocalSecondaryIndexes {
-		schemas = append(schemas, table.LocalSecondaryIndexes[i].KeySchema)
+		lsi := &table.LocalSecondaryIndexes[i]
+		if err := validateIndexKeys(item, table, lsi.IndexName, lsi.KeySchema); err != nil {
+			return err
+		}
 	}
 
-	for _, schema := range schemas {
-		for _, k := range schema {
-			want := getAttributeType(table.AttributeDefinitions, k.AttributeName, "")
-			got := attrWireType(item[k.AttributeName])
+	return nil
+}
 
-			if want != "" && got != "" && got != want {
-				return NewValidationException(fmt.Sprintf(
-					"One or more parameter values were invalid: Type mismatch for Index Key %s Expected: %s Actual: %s",
-					k.AttributeName, want, got,
-				))
-			}
+func validateIndexKeys(item map[string]any, table *Table, indexName string, schema []models.KeySchemaElement) error {
+	for _, k := range schema {
+		val := item[k.AttributeName]
+		want := getAttributeType(table.AttributeDefinitions, k.AttributeName, "")
+		got := attrWireType(val)
+
+		if want != "" && got != "" && got != want {
+			return NewValidationException(fmt.Sprintf(
+				"One or more parameter values were invalid: Type mismatch for Index Key %s Expected: %s Actual: %s"+
+					" IndexName: %s",
+				k.AttributeName, want, got, indexName,
+			))
+		}
+
+		if got != typeS && got != typeB {
+			continue
+		}
+
+		if kind := emptyValueKind(val); kind != "" {
+			return NewValidationException(fmt.Sprintf(
+				"One or more parameter values are not valid. "+
+					"A value specified for a secondary index key is not supported. "+
+					"The AttributeValue for a key attribute cannot contain an empty %s value. "+
+					"IndexName: %s, IndexKey: %s",
+				kind, indexName, k.AttributeName,
+			))
+		}
+
+		if err := validateKeySize(k.KeyType, val); err != nil {
+			return err
 		}
 	}
 

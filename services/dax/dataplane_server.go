@@ -76,6 +76,16 @@ func (h *Handler) EnableDataPlane(ctx context.Context, addr string) *DataPlane {
 	return h.DataPlane
 }
 
+// SetAdvertise sets the host and port the data plane and the cluster
+// endpoints advertise to clients. Empty host or zero port keep the defaults.
+func (h *Handler) SetAdvertise(host string, port int) {
+	h.advertise = advertise{host: host, port: port}
+
+	if h.DataPlane != nil {
+		h.DataPlane.server.SetAdvertise(host, port)
+	}
+}
+
 // StartWorker starts the DAX data-plane listener if one has been enabled. It
 // satisfies service.BackgroundWorker so the listener comes up with the service.
 func (h *Handler) StartWorker(_ context.Context) error {

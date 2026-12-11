@@ -14,6 +14,7 @@ package dataplane
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -73,7 +74,94 @@ var (
 	errObjTooBig = errors.New("cbor: object too big")
 	// errCannotSkip indicates an unknown type encountered while skipping.
 	errCannotSkip = errors.New("cbor: cannot skip unknown type")
+	// errNestingTooDeep rejects values nested past maxNestDepth.
+	errNestingTooDeep = errors.New("cbor: value nesting too deep")
+	// errTooManyItems rejects a declared element count above the real API limit.
+	errTooManyItems = errors.New("cbor: too many items")
 )
+
+const (
+	// maxNestDepth bounds recursion on attacker-supplied nesting; DynamoDB itself allows 32 levels.
+	maxNestDepth = 64
+	// allocHint caps preallocation sized from a wire-supplied count; slices grow by append past it.
+	allocHint = 64
+	// readChunk is the largest single allocation made from a declared string/blob length.
+	readChunk = 64 * 1024
+
+	maxBatchWriteItems = 25
+	maxBatchGetKeys    = 100
+	maxTransactItems   = 100
+	maxBatchTables     = 100
+)
+
+// capHint clamps a wire-supplied element count to a safe initial slice capacity.
+func capHint(n int) int { return min(n, allocHint) }
+
+// isFatalDecode reports a decode failure after which the stream cannot be kept in sync.
+func isFatalDecode(err error) bool {
+	return errors.Is(err, errNestingTooDeep) || errors.Is(err, errTooManyItems)
+}
+
+func (r *Reader) enter() error {
+	r.depth++
+	if r.depth > maxNestDepth {
+		return errNestingTooDeep
+	}
+
+	return nil
+}
+
+func (r *Reader) leave() { r.depth-- }
+
+// readExact reads exactly n bytes, allocating only as the bytes actually arrive.
+func (r *Reader) readExact(n int) ([]byte, error) {
+	if n <= readChunk {
+		b := make([]byte, n)
+		_, err := io.ReadFull(r.r, b)
+
+		return b, err
+	}
+
+	var buf bytes.Buffer
+
+	if _, err := io.CopyN(&buf, r.r, int64(n)); err != nil {
+		if errors.Is(err, io.EOF) {
+			err = io.ErrUnexpectedEOF
+		}
+
+		return nil, err
+	}
+
+	return buf.Bytes(), nil
+}
+
+// ReadArrayLengthMax is ReadArrayLength rejecting counts above limit.
+func (r *Reader) ReadArrayLengthMax(limit int) (int, error) {
+	n, err := r.ReadArrayLength()
+	if err != nil {
+		return 0, err
+	}
+
+	if n > limit {
+		return 0, errTooManyItems
+	}
+
+	return n, nil
+}
+
+// ReadMapLengthMax is ReadMapLength rejecting counts above limit.
+func (r *Reader) ReadMapLengthMax(limit int) (int, error) {
+	n, err := r.ReadMapLength()
+	if err != nil {
+		return 0, err
+	}
+
+	if n > limit {
+		return 0, errTooManyItems
+	}
+
+	return n, nil
+}
 
 // maxObjLen guards against absurd allocation sizes from malformed input.
 const maxObjLen = 1024 * 1024 * 1024
@@ -272,8 +360,11 @@ func (w *Writer) WriteBigInt(v *big.Int) error {
 
 // Reader decodes CBOR from the DAX wire format.
 type Reader struct {
-	r   *bufio.Reader
-	buf [8]byte
+	r    *bufio.Reader
+	auth *connAuth
+	buf  [8]byte
+	// depth is the current value nesting level, bounded by maxNestDepth.
+	depth int
 }
 
 // NewReader wraps r in a buffered CBOR reader.
@@ -402,8 +493,8 @@ func (r *Reader) ReadString() (string, error) {
 		return "", errObjTooBig
 	}
 
-	b := make([]byte, clampInt(value))
-	if _, err = io.ReadFull(r.r, b); err != nil {
+	b, err := r.readExact(clampInt(value))
+	if err != nil {
 		return "", err
 	}
 
@@ -429,12 +520,7 @@ func (r *Reader) ReadBytes() ([]byte, error) {
 		return nil, errObjTooBig
 	}
 
-	b := make([]byte, clampInt(value))
-	if _, err = io.ReadFull(r.r, b); err != nil {
-		return nil, err
-	}
-
-	return b, nil
+	return r.readExact(clampInt(value))
 }
 
 // ReadArrayLength reads an array header and returns its element count.
@@ -483,6 +569,11 @@ func (r *Reader) ReadNull() (bool, error) {
 
 // skip reads and discards the next complete CBOR data item.
 func (r *Reader) skip() error {
+	if err := r.enter(); err != nil {
+		return err
+	}
+	defer r.leave()
+
 	hdr, value, err := r.readHeader()
 	if err != nil {
 		return err

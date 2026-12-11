@@ -1,11 +1,13 @@
 package dataplane
 
 import (
+	"context"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"bytes"
-	"errors"
 	"maps"
 	"sort"
 
@@ -13,6 +15,9 @@ import (
 	awsddb "github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
+
+// putUnreadItems is the key and non-key attribute blob PutItem sends before its params.
+const putUnreadItems = 2
 
 func newByteReader(b []byte) *bytes.Reader { return bytes.NewReader(b) }
 
@@ -42,6 +47,7 @@ const (
 // itemOpParams holds the optional parameters decoded from an item operation.
 type itemOpParams struct {
 	proj           *projection
+	condition      string
 	consistentRead bool
 	returnValues   int
 }
@@ -87,6 +93,17 @@ func decodeOneItemParam(r *Reader, p *itemOpParams, key int, dec *decodedExpress
 			}
 			p.proj = proj
 		}
+	case reqParamConditionExpression:
+		if dec == nil {
+			return r.skip()
+		}
+
+		expr, e := dec.readExpressionBlob(r, kindCondition)
+		if e != nil {
+			return e
+		}
+
+		p.condition = expr
 	default:
 		return r.skip()
 	}
@@ -183,46 +200,78 @@ func (s *Server) invalidateItemCache(table string, key map[string]types.Attribut
 	}
 }
 
+// cacheKey length-prefixes every component so no key value can forge a boundary.
 func (s *Server) cacheKey(table string, key map[string]types.AttributeValue) string {
-	parts := make([]string, 0, len(key))
-	for k, v := range key {
-		parts = append(parts, k+"="+formatCacheValue(v))
+	names := make([]string, 0, len(key))
+	for k := range key {
+		names = append(names, k)
 	}
 
-	return table + "|" + strings.Join(parts, "|")
+	slices.Sort(names)
+
+	var b strings.Builder
+
+	writeLenPrefixed(&b, table)
+
+	for _, k := range names {
+		tag, val := formatCacheValue(key[k])
+		writeLenPrefixed(&b, k)
+		b.WriteString(tag)
+		writeLenPrefixed(&b, val)
+	}
+
+	return b.String()
 }
 
-func formatCacheValue(v types.AttributeValue) string {
-	switch v := v.(type) {
-	case *types.AttributeValueMemberS:
-		return v.Value
-	case *types.AttributeValueMemberN:
-		return v.Value
-	case *types.AttributeValueMemberB:
-		return string(v.Value)
+func writeLenPrefixed(b *strings.Builder, s string) {
+	b.WriteString(strconv.Itoa(len(s)))
+	b.WriteByte(':')
+	b.WriteString(s)
+}
+
+// drainRequest consumes the rest of a request whose key schema could not be resolved
+// (fixed CBOR items, then the optional-params map) so the connection stays in sync.
+func drainRequest(r *Reader, fixed int) error {
+	for range fixed {
+		if err := r.skip(); err != nil {
+			return err
+		}
 	}
 
-	return ""
+	return forEachOptionalParam(r, func(int) error { return r.skip() })
+}
+
+func formatCacheValue(v types.AttributeValue) (string, string) {
+	switch v := v.(type) {
+	case *types.AttributeValueMemberS:
+		return "S", v.Value
+	case *types.AttributeValueMemberN:
+		return "N", v.Value
+	case *types.AttributeValueMemberB:
+		return "B", string(v.Value)
+	}
+
+	return "?", ""
 }
 
 func (s *Server) handleGetItem(r *Reader, w *Writer) error {
 	dec := newDecodedExpression()
 	table, key, params, err := s.readKeyedRequest(r, dec)
 	if err != nil {
-		return s.writeError(w, statusBadRequest, "ValidationException", err.Error())
+		return s.writeDecodeError(w, err)
 	}
 
-	ctx, cancel := s.requestContext()
+	ctx, cancel := s.requestContext(r)
 	defer cancel()
 
-	ks, err := s.schemaFor(ctx, table)
+	ks, tableID, err := s.describe(ctx, table)
 	if err != nil {
-		return err
+		return s.writeBackendError(w, err)
 	}
 
 	ckey := s.cacheKey(table, key)
 	if !params.consistentRead && s.ttl != nil {
-		found, cErr := s.handleCachedGetItem(w, ckey, params.proj, ks)
+		found, cErr := s.handleCachedGetItem(ctx, w, ckey, tableID, params.proj, ks)
 		if cErr != nil {
 			return cErr
 		}
@@ -251,7 +300,7 @@ func (s *Server) handleGetItem(r *Reader, w *Writer) error {
 	// Update cache
 	if s.ttl != nil {
 		ttl, _ := s.ttl.GetDefaultTTL()
-		s.itemCache.Store(ckey, cacheEntry{item: out.Item, expiresAt: time.Now().Add(ttl)})
+		s.itemCache.Store(ckey, cacheEntry{item: out.Item, expiresAt: time.Now().Add(ttl), tableID: tableID})
 	}
 
 	if params.proj != nil && params.proj.hasProjection() {
@@ -268,12 +317,26 @@ func (s *Server) handleGetItem(r *Reader, w *Writer) error {
 	return s.writeItemMap(w, respParamItem, out.Item, ks)
 }
 
-func (s *Server) handleCachedGetItem(w *Writer, ckey string, proj *projection, ks keySchema) (bool, error) {
+func (s *Server) handleCachedGetItem(
+	ctx context.Context, w *Writer, ckey, tableID string, proj *projection, ks keySchema,
+) (bool, error) {
 	entry, ok := s.itemCache.Load(ckey)
 	if !ok {
 		return false, nil
 	}
+
+	// a cache hit never reaches the gated backend
+	if err := authorizeAction(ctx, s.authorizer() != nil, actionGetItem); err != nil {
+		return true, s.writeBackendError(w, err)
+	}
+
 	ce, _ := entry.(cacheEntry)
+	if ce.tableID != tableID {
+		s.itemCache.Delete(ckey)
+
+		return false, nil
+	}
+
 	if time.Now().After(ce.expiresAt) {
 		return false, nil
 	}
@@ -298,35 +361,47 @@ func (s *Server) handleCachedGetItem(w *Writer, ckey string, proj *projection, k
 func (s *Server) handlePutItem(r *Reader, w *Writer) error {
 	table, err := readTable(r)
 	if err != nil {
-		return s.writeError(w, statusBadRequest, "ValidationException", err.Error())
+		return s.writeError(w, statusBadRequest, errCodeValidation, err.Error())
 	}
 
-	ctx, cancel := s.requestContext()
+	ctx, cancel := s.requestContext(r)
 	defer cancel()
 
 	ks, err := s.schemaFor(ctx, table)
 	if err != nil {
-		return s.writeError(w, statusBadRequest, "ResourceNotFoundException", err.Error())
+		if dErr := drainRequest(r, putUnreadItems); dErr != nil {
+			return dErr
+		}
+
+		return s.writeBackendError(w, err)
 	}
 
 	key, err := decodeItemKey(r, ks)
 	if err != nil {
-		return s.writeError(w, statusBadRequest, "ValidationException", err.Error())
+		return s.writeError(w, statusBadRequest, errCodeValidation, err.Error())
 	}
 
 	nonKey, err := s.readNonKeyAttributes(r)
 	if err != nil {
-		return s.writeError(w, statusBadRequest, "ValidationException", err.Error())
+		return s.writeError(w, statusBadRequest, errCodeValidation, err.Error())
 	}
 
 	item := mergeItem(key, nonKey)
 
-	params, err := readItemOptionalParams(r, nil)
+	dec := newDecodedExpression()
+
+	params, err := readItemOptionalParams(r, dec)
 	if err != nil {
 		return err
 	}
 
 	in := &awsddb.PutItemInput{TableName: &table, Item: item}
+	if params.condition != "" {
+		in.ConditionExpression = &params.condition
+		in.ExpressionAttributeNames = dec.namesMap()
+		in.ExpressionAttributeValues = dec.valuesMap()
+	}
+
 	if params.returnValues == rvAllOld {
 		in.ReturnValues = types.ReturnValueAllOld
 	}
@@ -351,15 +426,23 @@ func (s *Server) handlePutItem(r *Reader, w *Writer) error {
 
 // handleDeleteItem decodes a DeleteItem request and delegates to the backend.
 func (s *Server) handleDeleteItem(r *Reader, w *Writer) error {
-	table, key, params, err := s.readKeyedRequest(r, nil)
+	dec := newDecodedExpression()
+
+	table, key, params, err := s.readKeyedRequest(r, dec)
 	if err != nil {
-		return s.writeError(w, statusBadRequest, "ValidationException", err.Error())
+		return s.writeDecodeError(w, err)
 	}
 
-	ctx, cancel := s.requestContext()
+	ctx, cancel := s.requestContext(r)
 	defer cancel()
 
 	in := &awsddb.DeleteItemInput{TableName: &table, Key: key}
+	if params.condition != "" {
+		in.ConditionExpression = &params.condition
+		in.ExpressionAttributeNames = dec.namesMap()
+		in.ExpressionAttributeValues = dec.valuesMap()
+	}
+
 	if params.returnValues == rvAllOld {
 		in.ReturnValues = types.ReturnValueAllOld
 	}
@@ -371,12 +454,12 @@ func (s *Server) handleDeleteItem(r *Reader, w *Writer) error {
 
 	s.invalidateItemCache(table, key)
 
-	if err = writeOK(w); err != nil {
-		return err
-	}
-
 	ks, err := s.schemaFor(ctx, table)
 	if err != nil {
+		return s.writeBackendError(w, err)
+	}
+
+	if err = writeOK(w); err != nil {
 		return err
 	}
 
@@ -398,11 +481,15 @@ func (s *Server) readKeyedRequest(
 		return "", nil, itemOpParams{}, err
 	}
 
-	ctx, cancel := s.requestContext()
+	ctx, cancel := s.requestContext(r)
 	defer cancel()
 
 	ks, err := s.schemaFor(ctx, table)
 	if err != nil {
+		if dErr := drainRequest(r, 1); dErr != nil {
+			return "", nil, itemOpParams{}, dErr
+		}
+
 		return "", nil, itemOpParams{}, err
 	}
 
@@ -509,35 +596,6 @@ func (s *Server) writeNonKeyAttributes(w *Writer, item map[string]types.Attribut
 	}
 
 	return w.WriteBytes(buf.Bytes())
-}
-
-// writeBackendError maps a DynamoDB backend error onto a DAX error response.
-func (s *Server) writeBackendError(w *Writer, err error) error {
-	if _, ok := errors.AsType[*types.ConditionalCheckFailedException](err); ok {
-		return s.writeError(w, statusBadRequest, "ConditionalCheckFailedException", err.Error())
-	}
-
-	if _, ok := errors.AsType[*types.ResourceNotFoundException](err); ok {
-		return s.writeError(w, statusBadRequest, "ResourceNotFoundException", err.Error())
-	}
-
-	if _, ok := errors.AsType[*types.TransactionCanceledException](err); ok {
-		return s.writeError(w, statusBadRequest, "TransactionCanceledException", err.Error())
-	}
-
-	if _, ok := errors.AsType[*types.TransactionConflictException](err); ok {
-		return s.writeError(w, statusBadRequest, "TransactionConflictException", err.Error())
-	}
-
-	if _, ok := errors.AsType[*types.ProvisionedThroughputExceededException](err); ok {
-		return s.writeError(w, statusBadRequest, "ProvisionedThroughputExceededException", err.Error())
-	}
-
-	if _, ok := errors.AsType[*types.ItemCollectionSizeLimitExceededException](err); ok {
-		return s.writeError(w, statusBadRequest, "ItemCollectionSizeLimitExceededException", err.Error())
-	}
-
-	return s.writeError(w, statusBadRequest, "ValidationException", err.Error())
 }
 
 func mergeItem(key, nonKey map[string]types.AttributeValue) map[string]types.AttributeValue {

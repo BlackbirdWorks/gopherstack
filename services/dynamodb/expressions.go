@@ -130,10 +130,27 @@ func applyUpdate(
 	}
 
 	if applyErr := eval.ApplyUpdate(u); applyErr != nil {
-		return nil, NewValidationException(updateExpressionErrorMessage(applyErr))
+		ve := NewValidationException(updateExpressionErrorMessage(applyErr))
+		if isItemDependentUpdateErr(applyErr) {
+			return nil, &itemDependentUpdateError{ve}
+		}
+
+		return nil, ve
 	}
 
 	return eval.UpdatedPaths, nil
+}
+
+func isItemDependentUpdateErr(err error) bool {
+	if errors.Is(err, expr.ErrRequestOperandType) {
+		return false
+	}
+
+	return errors.Is(err, expr.ErrDocumentPathInvalidForUpdate) ||
+		errors.Is(err, expr.ErrOperandIncorrectType) ||
+		errors.Is(err, dynamonum.ErrOverflow) ||
+		errors.Is(err, dynamonum.ErrUnderflow) ||
+		errors.Is(err, dynamonum.ErrTooManyDigits)
 }
 
 // updateExpressionErrorMessage renders an ApplyUpdate error as the exact

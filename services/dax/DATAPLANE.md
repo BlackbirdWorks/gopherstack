@@ -22,8 +22,31 @@ DynamoDB result back into the DAX wire format. In the app the data plane
 uses the same DynamoDB backend as the DynamoDB API (`Handler.SetDynamoDBBackend`),
 scoped to the DAX region, so both clients see the same tables; deleting a cluster
 never touches them. A standalone handler falls back to a private store, which is
-not persisted. There is no caching layer, which is correct for emulation since reads and writes are always
-consistent.
+not persisted. The only cache is the GetItem item cache described below.
+
+## Running in a container
+
+After connecting, the DAX client calls `Endpoints` and then dials the address the
+server advertises, not the one it was configured with. aws-dax-go dials
+`net.IP(address):port` and ignores the hostname field, so the server resolves the
+advertised host to an IP before answering. By default it advertises its own bind
+address (wildcards become `127.0.0.1`) and port, which only works when the
+container publishes `8111:8111` and the client runs on the same host.
+
+Otherwise set the advertised endpoint:
+
+- `--dax-advertise-port` / `DAX_ADVERTISE_PORT`: the host port the container's
+  data-plane port is published on.
+- `--dax-advertise-host` / `DAX_ADVERTISE_HOST`: an IP the client can reach, or a
+  name the emulator itself can resolve to one. The emulator resolves it, so a
+  compose service name resolves to a container-network IP that is not reachable
+  from the host; use an IP in that case.
+- `--dax-listen-addr` / `DAX_LISTEN_ADDR`: change the bind address (default `:8111`).
+
+When either advertise setting is set, `DescribeClusters` also reports it in
+`ClusterDiscoveryEndpoint` and the node endpoints, so "DescribeClusters, then dial
+`ClusterDiscoveryEndpoint`" works. Unset, those fields keep their AWS-shaped
+synthetic values.
 
 ## Protocol, as reverse-engineered from `amazon-dax-go`
 
@@ -59,7 +82,7 @@ Method IDs implemented:
 
 | Method                | ID            | Purpose                              |
 | --------------------- | ------------- | ------------------------------------ |
-| authorizeConnection   | `1489122155`  | SigV4 auth (accepted, not verified)  |
+| authorizeConnection   | `1489122155`  | SigV4 auth (identity recorded per connection; IAM-checked under `--enforce-iam`) |
 | endpoints             | `455855874`   | Cluster discovery / health check     |
 | defineKeySchema       | `-742646399`  | Table key schema lookup              |
 | defineAttributeListId | `-1230579644` | Register an ordered attr-name list   |
@@ -171,9 +194,9 @@ data-plane operations served as `UnknownOperation`.
 The remaining gaps are intentional emulator simplifications, not protocol
 omissions:
 
-1. **TLS / SigV4 verification.** The listener speaks plain TCP and accepts any
-   credentials, which is appropriate for a local emulator. `daxs://` (encrypted)
-   endpoints are not served.
+1. **TLS / SigV4 verification.** The listener speaks plain TCP and never verifies
+   the SigV4 signature (callers are identified by access key id, as on the HTTP
+   path). `daxs://` (encrypted) endpoints are not served.
 2. **ConsumedCapacity / ItemCollectionMetrics.** Responses report empty/zero
    values rather than computed capacity. (For transactions the client decodes
    these as empty arrays / an empty map, which is accepted.)
@@ -188,6 +211,40 @@ expression-bearing integration tests therefore run sequentially (no
 `dax/dataplane_integration_test.go` in `.golangci.yml` for that reason. This is a
 limitation of the third-party, test-only client, not of the gopherstack server,
 whose listener is concurrency-safe (verified under `go test -race`).
+
+## IAM enforcement
+
+Off by default: any credentials are accepted. With `--enforce-iam` (or `--iam-audit`) the
+listener authorizes every call except `Endpoints`, using the HTTP path's engine
+(`iam.KeyAuthorizer`: identity and boundary policies, SCP/RCP) with the access key id from
+`authorizeConnection` stored per connection. Rule: the caller needs `dax:<Operation>`
+(`GetItem`, `PutItem`, `UpdateItem`, `DeleteItem`, `Query`, `Scan`, `BatchGetItem`,
+`BatchWriteItem`, `ConditionCheckItem`; transaction items map to their per-item action)
+allowed on at least one cluster ARN (`arn:aws:dax:<region>:<account>:cache/<name>`) of the
+listener's region; no cluster is denied. A caller no identity resolves for (a dummy key such as
+`test`/`test`, or a connection that never sent `authorizeConnection`) is decided exactly as the
+HTTP middleware decides it (`iam.unresolvedCallerAllowed`, shared): it passes, unless the
+context names a non-default account (a 12-digit access key other than the default account),
+which is denied. `aws:SourceIp` is the connection's remote IP. The cluster
+service role's dynamodb permissions are not evaluated. A caller holding no dax action gets
+the access-denied error and the connection is closed; a caller denied one operation gets the
+error on that call and keeps the connection. Wire error: codes `[4, 23, 31, 33]`,
+`AccessDeniedException`, status 400 (aws-dax-go surfaces it as an `Unknown` request failure
+with the message). Peer-region clusters keep AWS-shaped endpoints: the listener serves only
+the home region.
+
+A caller admitted with at least one dax action can still learn whether a table exists and its key
+schema: `DefineKeySchema` and table-lookup errors are not gated per action.
+
+Under `--iam-audit` the data plane evaluates every call, records it in the IAM Policy Stream and
+logs "IAM audit: request would be denied", but never denies (as on the HTTP path).
+
+## Item cache
+
+GetItem results are cached per table and key (length-prefixed components, attribute types included) for the cluster's record TTL (default 5 minutes).
+Writes through DAX to the same key invalidate it; writes made directly through the DynamoDB
+API do not (real DAX is stale the same way). Entries carry the table's id and creation time
+and are dropped when the table is deleted and recreated under the same name.
 
 ## Lifecycle wiring
 

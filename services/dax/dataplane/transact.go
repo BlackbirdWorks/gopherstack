@@ -44,15 +44,15 @@ type txnWriteItem struct {
 func (s *Server) handleTransactWriteItems(r *Reader, w *Writer) error {
 	items, err := s.decodeTransactWriteItems(r)
 	if err != nil {
-		return s.writeError(w, statusBadRequest, "ValidationException", err.Error())
+		return s.writeDecodeError(w, err)
 	}
 
 	in, err := buildTransactWriteInput(items)
 	if err != nil {
-		return s.writeError(w, statusBadRequest, "ValidationException", err.Error())
+		return s.writeError(w, statusBadRequest, errCodeValidation, err.Error())
 	}
 
-	ctx, cancel := s.requestContext()
+	ctx, cancel := s.requestContext(r)
 	defer cancel()
 
 	if _, err = s.backend.TransactWriteItems(ctx, in); err != nil {
@@ -92,8 +92,14 @@ func (s *Server) decodeTransactWriteItems(r *Reader) ([]txnWriteItem, error) {
 		items[i] = txnWriteItem{operation: operations[i], table: tables[i]}
 	}
 
+	var lookupErr error
+
 	if err = s.decodeTransactKeysAndValues(r, items); err != nil {
-		return nil, err
+		if !isLookupError(err) {
+			return nil, err
+		}
+
+		lookupErr = err
 	}
 
 	if err = readSingleNull(r); err != nil { // returnValues placeholder
@@ -119,7 +125,30 @@ func (s *Server) decodeTransactWriteItems(r *Reader) ([]txnWriteItem, error) {
 		return nil, err
 	}
 
-	return items, consumeOptionalParams(r)
+	if err = consumeOptionalParams(r); err != nil {
+		return nil, err
+	}
+
+	return items, lookupErr
+}
+
+func isLookupError(err error) bool { return errorsIs[*lookupError](err) }
+
+// writeDecodeError answers a decode failure; a schema lookup failure is the backend's error, not a validation one.
+func (s *Server) writeDecodeError(w *Writer, err error) error {
+	if isLookupError(err) {
+		return s.writeBackendError(w, err)
+	}
+
+	if wErr := s.writeError(w, statusBadRequest, errCodeValidation, err.Error()); wErr != nil {
+		return wErr
+	}
+
+	if isFatalDecode(err) {
+		return errCloseAfterReply
+	}
+
+	return nil
 }
 
 // decodeTransactKeysAndValues reads the keys array and the values array. For put
@@ -127,11 +156,16 @@ func (s *Server) decodeTransactWriteItems(r *Reader) ([]txnWriteItem, error) {
 // entry is the encoded key of the item; for the other operations the value is
 // null and the key array entry is the encoded primary key.
 func (s *Server) decodeTransactKeysAndValues(r *Reader, items []txnWriteItem) error {
-	if err := s.decodeTransactKeys(r, items); err != nil {
+	keyErr := s.decodeTransactKeys(r, items)
+	if keyErr != nil && !isLookupError(keyErr) {
+		return keyErr
+	}
+
+	if err := s.decodeTransactValues(r, items); err != nil {
 		return err
 	}
 
-	return s.decodeTransactValues(r, items)
+	return keyErr
 }
 
 func (s *Server) decodeTransactKeys(r *Reader, items []txnWriteItem) error {
@@ -139,10 +173,24 @@ func (s *Server) decodeTransactKeys(r *Reader, items []txnWriteItem) error {
 		return err
 	}
 
+	var first error
+
 	for i := range items {
-		ks, err := s.schemaForTable(items[i].table)
+		ks, err := s.schemaForTable(r, items[i].table)
 		if err != nil {
-			return err
+			if !isLookupError(err) {
+				return err
+			}
+
+			if first == nil {
+				first = err
+			}
+
+			if err = r.skip(); err != nil { // the key stays unread otherwise
+				return err
+			}
+
+			continue
 		}
 
 		key, err := decodeItemKey(r, ks)
@@ -153,7 +201,7 @@ func (s *Server) decodeTransactKeys(r *Reader, items []txnWriteItem) error {
 		items[i].key = key
 	}
 
-	return nil
+	return first
 }
 
 func (s *Server) decodeTransactValues(r *Reader, items []txnWriteItem) error {
@@ -357,15 +405,20 @@ type txnGetItem struct {
 func (s *Server) handleTransactGetItems(r *Reader, w *Writer) error {
 	items, err := s.decodeTransactGetItems(r)
 	if err != nil {
-		return s.writeError(w, statusBadRequest, "ValidationException", err.Error())
+		return s.writeDecodeError(w, err)
 	}
 
 	in := buildTransactGetInput(items)
 
-	ctx, cancel := s.requestContext()
+	ctx, cancel := s.requestContext(r)
 	defer cancel()
 
 	out, err := s.backend.TransactGetItems(ctx, in)
+	if err != nil {
+		return s.writeBackendError(w, err)
+	}
+
+	schemas, err := s.transactGetSchemas(r, items, out)
 	if err != nil {
 		return s.writeBackendError(w, err)
 	}
@@ -374,7 +427,7 @@ func (s *Server) handleTransactGetItems(r *Reader, w *Writer) error {
 		return err
 	}
 
-	return s.writeTransactGetResponse(w, items, out)
+	return s.writeTransactGetResponse(w, items, out, schemas)
 }
 
 func (s *Server) decodeTransactGetItems(r *Reader) ([]txnGetItem, error) {
@@ -390,15 +443,20 @@ func (s *Server) decodeTransactGetItems(r *Reader) ([]txnGetItem, error) {
 		items[i] = txnGetItem{table: tables[i], dec: newDecodedExpression()}
 	}
 
-	if err = s.decodeTransactGetKeys(r, items); err != nil {
-		return nil, err
+	keyErr := s.decodeTransactGetKeys(r, items)
+	if keyErr != nil && !isLookupError(keyErr) {
+		return nil, keyErr
 	}
 
 	if err = s.decodeTransactGetProjections(r, items); err != nil {
 		return nil, err
 	}
 
-	return items, consumeOptionalParams(r)
+	if err = consumeOptionalParams(r); err != nil {
+		return nil, err
+	}
+
+	return items, keyErr
 }
 
 func (s *Server) decodeTransactGetKeys(r *Reader, items []txnGetItem) error {
@@ -406,10 +464,24 @@ func (s *Server) decodeTransactGetKeys(r *Reader, items []txnGetItem) error {
 		return err
 	}
 
+	var first error
+
 	for i := range items {
-		ks, err := s.schemaForTable(items[i].table)
+		ks, err := s.schemaForTable(r, items[i].table)
 		if err != nil {
-			return err
+			if !isLookupError(err) {
+				return err
+			}
+
+			if first == nil {
+				first = err
+			}
+
+			if err = r.skip(); err != nil { // the key stays unread otherwise
+				return err
+			}
+
+			continue
 		}
 
 		key, err := decodeItemKey(r, ks)
@@ -420,7 +492,7 @@ func (s *Server) decodeTransactGetKeys(r *Reader, items []txnGetItem) error {
 		items[i].key = key
 	}
 
-	return nil
+	return first
 }
 
 func (s *Server) decodeTransactGetProjections(r *Reader, items []txnGetItem) error {
@@ -478,7 +550,7 @@ func buildTransactGetInput(items []txnGetItem) *awsddb.TransactGetItemsInput {
 // the non-key attribute blob for a found item (projection map when the get
 // carried a ProjectionExpression), or null when the item was not found.
 func (s *Server) writeTransactGetResponse(
-	w *Writer, items []txnGetItem, out *awsddb.TransactGetItemsOutput,
+	w *Writer, items []txnGetItem, out *awsddb.TransactGetItemsOutput, schemas map[string]keySchema,
 ) error {
 	const responseArity = 2
 	if err := w.WriteArrayHeader(responseArity); err != nil {
@@ -492,7 +564,7 @@ func (s *Server) writeTransactGetResponse(
 	for i := range items {
 		item := transactGetItemAt(out, i)
 
-		if err := s.writeTransactGetItem(w, items[i], item); err != nil {
+		if err := s.writeTransactGetItem(w, items[i], item, schemas); err != nil {
 			return err
 		}
 	}
@@ -501,7 +573,7 @@ func (s *Server) writeTransactGetResponse(
 }
 
 func (s *Server) writeTransactGetItem(
-	w *Writer, get txnGetItem, item map[string]types.AttributeValue,
+	w *Writer, get txnGetItem, item map[string]types.AttributeValue, schemas map[string]keySchema,
 ) error {
 	if len(item) == 0 {
 		return w.WriteNull()
@@ -511,12 +583,34 @@ func (s *Server) writeTransactGetItem(
 		return writeProjectionMap(w, projectedEntries(item, get.proj.ordinals))
 	}
 
-	ks, err := s.schemaForTable(get.table)
-	if err != nil {
-		return err
+	return s.writeNonKeyAttributes(w, item, schemas[get.table])
+}
+
+// transactGetSchemas resolves, before any response byte is written, the key schema of every table
+// whose found item is returned unprojected.
+func (s *Server) transactGetSchemas(
+	r *Reader, items []txnGetItem, out *awsddb.TransactGetItemsOutput,
+) (map[string]keySchema, error) {
+	schemas := make(map[string]keySchema, len(items))
+
+	for i := range items {
+		if len(transactGetItemAt(out, i)) == 0 || items[i].proj.hasProjection() {
+			continue
+		}
+
+		if _, ok := schemas[items[i].table]; ok {
+			continue
+		}
+
+		ks, err := s.schemaForTable(r, items[i].table)
+		if err != nil {
+			return nil, err
+		}
+
+		schemas[items[i].table] = ks
 	}
 
-	return s.writeNonKeyAttributes(w, item, ks)
+	return schemas, nil
 }
 
 // transactGetItemAt extracts the item at index i from a TransactGetItems result,
@@ -530,8 +624,8 @@ func transactGetItemAt(out *awsddb.TransactGetItemsOutput, i int) map[string]typ
 }
 
 // schemaForTable resolves a table's key schema using a bounded context.
-func (s *Server) schemaForTable(table string) (keySchema, error) {
-	ctx, cancel := s.requestContext()
+func (s *Server) schemaForTable(r *Reader, table string) (keySchema, error) {
+	ctx, cancel := s.requestContext(r)
 	defer cancel()
 
 	return s.schemaFor(ctx, table)
@@ -539,16 +633,20 @@ func (s *Server) schemaForTable(table string) (keySchema, error) {
 
 // readIntArray reads a definite-length array of CBOR ints.
 func readIntArray(r *Reader) ([]int, error) {
-	n, err := r.ReadArrayLength()
+	n, err := r.ReadArrayLengthMax(maxTransactItems)
 	if err != nil {
 		return nil, err
 	}
 
-	out := make([]int, n)
-	for i := range out {
-		if out[i], err = r.ReadInt(); err != nil {
-			return nil, err
+	out := make([]int, 0, capHint(n))
+
+	for range n {
+		v, e := r.ReadInt()
+		if e != nil {
+			return nil, e
 		}
+
+		out = append(out, v)
 	}
 
 	return out, nil
@@ -575,19 +673,20 @@ func readByteStringArray(r *Reader, n int) ([]string, error) {
 
 // readByteStringArrayLenPrefixed reads a length-prefixed array of byte strings.
 func readByteStringArrayLenPrefixed(r *Reader) ([]string, error) {
-	n, err := r.ReadArrayLength()
+	n, err := r.ReadArrayLengthMax(maxTransactItems)
 	if err != nil {
 		return nil, err
 	}
 
-	out := make([]string, n)
-	for i := range out {
+	out := make([]string, 0, capHint(n))
+
+	for range n {
 		b, e := r.ReadBytes()
 		if e != nil {
 			return nil, e
 		}
 
-		out[i] = string(b)
+		out = append(out, string(b))
 	}
 
 	return out, nil

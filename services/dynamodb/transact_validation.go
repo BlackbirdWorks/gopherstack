@@ -126,7 +126,7 @@ func checkTransactWriteItemSizeAndDupe(
 			reasons := makeDuplicateKeyReasons(items, i)
 
 			return NewTransactionCanceledException(
-				txCancelPrefix, reasons,
+				txCancelMessage(reasons), reasons,
 			)
 		}
 

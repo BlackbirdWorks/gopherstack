@@ -1,33 +1,28 @@
 package dataplane
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"net"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 )
 
-// DAX error-response constants.
+// DAX endpoint constants.
 const (
-	// errorCodeArity is the length of the error-code array DAX expects.
-	errorCodeArity = 4
-	// errorInfoArity is the length of the [requestId, errorCode, statusCode] info array.
-	errorInfoArity = 3
 	// endpointFieldCount is the number of fields in an endpoint descriptor map.
 	endpointFieldCount = 5
 	// roleLeader marks the single leader node in an endpoints response.
 	roleLeader = 1
 	// defaultDataPort is the conventional DAX listener port.
 	defaultDataPort = 8111
-
-	// genericErrorCode0..3 form the error-code array DAX clients use to classify
-	// a generic validation/server failure.
-	genericErrorCode0 = 4
-	genericErrorCode1 = 37
-	genericErrorCode2 = 38
-	genericErrorCode3 = 39
+	// resolveTimeout bounds DNS resolution of an advertised hostname.
+	resolveTimeout = 2 * time.Second
 )
 
 // writeOK writes the empty error array that signals a successful response. The
@@ -36,68 +31,83 @@ func writeOK(w *Writer) error {
 	return w.WriteArrayHeader(0)
 }
 
-// writeError writes a DAX error response: a non-empty error-code array, a
-// message, and a 3-element [requestId, errorCode, statusCode] info array.
-func (s *Server) writeError(w *Writer, statusCode int, code, message string) error {
-	// Error code array. The DAX client uses these to classify errors; a generic
-	// 4-level code maps to a validation/server error. The leading values
-	// matter only for retry classification, which we keep simple here.
-	if err := w.WriteArrayHeader(errorCodeArity); err != nil {
+// handleEndpoints answers the Endpoints discovery call with a single leader
+// node. aws-dax-go dials net.IP(address):port and ignores the hostname field,
+// so the advertised host is resolved to an IP here.
+func (s *Server) handleEndpoints(w *Writer) error {
+	host, port := s.advertisedHostPort()
+
+	addr, err := s.resolveAdvertised(host)
+	if err != nil {
+		return s.writeError(w, statusInternalServerError, "InternalServerError", err.Error())
+	}
+
+	if err = writeOK(w); err != nil {
 		return err
 	}
 
-	codes := [errorCodeArity]int{
-		genericErrorCode0, genericErrorCode1, genericErrorCode2, genericErrorCode3,
-	}
-	for _, c := range codes {
-		if err := w.WriteInt(c); err != nil {
-			return err
-		}
-	}
-
-	if err := w.WriteString(message); err != nil {
+	if err = w.WriteArrayHeader(1); err != nil {
 		return err
 	}
 
-	if err := w.WriteArrayHeader(errorInfoArity); err != nil {
-		return err
-	}
-
-	if err := w.WriteNull(); err != nil { // requestId
-		return err
-	}
-
-	if err := w.WriteString(code); err != nil { // errorCode
-		return err
-	}
-
-	return w.WriteInt(statusCode)
+	return writeEndpoint(w, host, port, addr)
 }
 
-// handleEndpoints answers the Endpoints discovery call with a single leader
-// node pointing back at this server. The address is returned as raw bytes of
-// the 4-byte IPv4 the client connected to is not required; the client only
-// needs a usable hostPort, so we report loopback with this server's port.
-func (s *Server) handleEndpoints(w *Writer) error {
-	if err := writeOK(w); err != nil {
-		return err
-	}
+// SetAdvertise overrides the host and port reported by the Endpoints call. An
+// empty host or zero port keeps the listener's own value.
+func (s *Server) SetAdvertise(host string, port int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
+	s.advHost, s.advPort = host, port
+}
+
+func (s *Server) advertisedHostPort() (string, int) {
 	port := defaultDataPort
 	host := "127.0.0.1"
 
 	if a := s.Addr(); a != nil {
 		if h, p, ok := splitHostPort(a.String()); ok {
-			host = h
-			port = p
+			host, port = h, p
 		}
 	}
 
-	if err := w.WriteArrayHeader(1); err != nil {
-		return err
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.advHost != "" {
+		host = s.advHost
 	}
 
-	return writeEndpoint(w, host, port)
+	if s.advPort != 0 {
+		port = s.advPort
+	}
+
+	return host, port
+}
+
+func (s *Server) resolveAdvertised(host string) ([]byte, error) {
+	host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+
+	if ip := net.ParseIP(host); ip != nil {
+		return ipBytes(host), nil
+	}
+
+	ctx, cancel := context.WithTimeout(s.baseCtx, resolveTimeout)
+	defer cancel()
+
+	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil || len(ips) == 0 {
+		return nil, fmt.Errorf("dax: cannot resolve advertised host %q: %w", host, errors.Join(err, errNoAddress))
+	}
+
+	for _, ip := range ips {
+		if v4 := ip.IP.To4(); v4 != nil {
+			return v4, nil
+		}
+	}
+
+	return ips[0].IP, nil
 }
 
 // Endpoint descriptor field ordinals in an Endpoints response map.
@@ -110,7 +120,7 @@ const (
 )
 
 // writeEndpoint encodes a single leader endpoint descriptor.
-func writeEndpoint(w *Writer, host string, port int) error {
+func writeEndpoint(w *Writer, host string, port int, addr []byte) error {
 	if err := w.WriteMapHeader(endpointFieldCount); err != nil {
 		return err
 	}
@@ -118,7 +128,7 @@ func writeEndpoint(w *Writer, host string, port int) error {
 	writes := []func() error{
 		func() error { return writeMapInt(w, endpointKeyNodeID, 1) },
 		func() error { return writeMapStr(w, endpointKeyHostname, host) },
-		func() error { return writeMapBytes(w, endpointKeyAddress, ipBytes(host)) },
+		func() error { return writeMapBytes(w, endpointKeyAddress, addr) },
 		func() error { return writeMapInt(w, endpointKeyPort, port) },
 		func() error { return writeMapInt(w, endpointKeyRole, roleLeader) },
 	}
@@ -164,12 +174,12 @@ func (s *Server) handleDefineKeySchema(r *Reader, w *Writer) error {
 		return err
 	}
 
-	ctx, cancel := s.requestContext()
+	ctx, cancel := s.requestContext(r)
 	defer cancel()
 
 	ks, err := s.schemaFor(ctx, string(table))
 	if err != nil {
-		return s.writeError(w, statusBadRequest, "ResourceNotFoundException", err.Error())
+		return s.writeBackendError(w, err)
 	}
 
 	if err = writeOK(w); err != nil {
@@ -202,11 +212,15 @@ func (s *Server) handleDefineAttributeListID(r *Reader, w *Writer) error {
 		return err
 	}
 
-	names := make([]string, n)
-	for i := range n {
-		if names[i], err = r.ReadString(); err != nil {
-			return err
+	names := make([]string, 0, capHint(n))
+
+	for range n {
+		name, e := r.ReadString()
+		if e != nil {
+			return e
 		}
+
+		names = append(names, name)
 	}
 
 	id := s.attrListID(names)
@@ -342,3 +356,5 @@ func splitHostPort(addr string) (string, int, bool) {
 
 	return host, port, true
 }
+
+var errNoAddress = errors.New("no address records")

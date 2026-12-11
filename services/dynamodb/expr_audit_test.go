@@ -47,6 +47,16 @@ func asValidationException(t *testing.T, err error) *dynamodb.Error {
 	return wireErr
 }
 
+func asTransactionCanceled(t *testing.T, err error) *dynamodb.Error {
+	t.Helper()
+	require.Error(t, err)
+	var wireErr *dynamodb.Error
+	require.ErrorAs(t, err, &wireErr)
+	require.Contains(t, wireErr.Type, "TransactionCanceledException")
+
+	return wireErr
+}
+
 // TestUpdateItem_ExprAudit_NestedPathRequiresExistingParent verifies the
 // documented rule: "You cannot update nested map attributes if the parent
 // map does not exist. ... DynamoDB returns a ValidationException with the
@@ -417,8 +427,12 @@ func TestTransactWriteItems_UpdateAddDeleteActions(t *testing.T) {
 			got := getItem(t, db, "T", "1")
 
 			if tt.wantReason != "" {
-				wireErr := asValidationException(t, err)
-				assert.Equal(t, tt.wantReason, wireErr.Message)
+				wireErr := asTransactionCanceled(t, err)
+				assert.Equal(t,
+					"Transaction cancelled, please refer cancellation reasons for specific reasons [ValidationError]",
+					wireErr.Message)
+				assert.Equal(t, []dynamodb.CancellationReason{{Code: "ValidationError", Message: tt.wantReason}},
+					wireErr.CancellationReasons)
 				assert.Equal(t, item, got)
 
 				return
@@ -427,6 +441,185 @@ func TestTransactWriteItems_UpdateAddDeleteActions(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, map[string]any{"S": "1"}, got["pk"])
 			assert.NotContains(t, got, tt.absent)
+		})
+	}
+}
+
+func TestTransactWriteItems_UpdateEvalFailureReasons(t *testing.T) {
+	t.Parallel()
+
+	const badAdd = `"UpdateExpression": "ADD v :one", "ExpressionAttributeValues": {":one": {"N": "1"}}`
+	const okSet = `"UpdateExpression": "SET w = :w", "ExpressionAttributeValues": {":w": {"S": "x"}}`
+
+	tests := []struct {
+		name        string
+		first       string
+		second      string
+		wantMessage string
+		wantTopCode string
+		wantReasons []dynamodb.CancellationReason
+	}{
+		{
+			name:        "fail at index 0",
+			first:       badAdd,
+			second:      okSet,
+			wantMessage: "Transaction cancelled, please refer cancellation reasons for specific reasons [ValidationError, None]",
+			wantReasons: []dynamodb.CancellationReason{
+				{Code: "ValidationError", Message: "An operand in the update expression has an incorrect data type"},
+				{Code: "None"},
+			},
+		},
+		{
+			name:        "fail at index 1",
+			first:       okSet,
+			second:      badAdd,
+			wantMessage: "Transaction cancelled, please refer cancellation reasons for specific reasons [None, ValidationError]",
+			wantReasons: []dynamodb.CancellationReason{
+				{Code: "None"},
+				{Code: "ValidationError", Message: "An operand in the update expression has an incorrect data type"},
+			},
+		},
+		{
+			name:  "set plus two strings",
+			first: okSet,
+			second: `"UpdateExpression": "SET x = :a + :b"` +
+				`, "ExpressionAttributeValues": {":a": {"S": "a"}, ":b": {"S": "b"}}`,
+			wantTopCode: "ValidationException",
+		},
+		{
+			name:  "set plus string and number",
+			first: okSet,
+			second: `"UpdateExpression": "SET x = :a + :n"` +
+				`, "ExpressionAttributeValues": {":a": {"S": "a"}, ":n": {"N": "1"}}`,
+			wantTopCode: "ValidationException",
+		},
+		{
+			name:        "add string value",
+			first:       okSet,
+			second:      `"UpdateExpression": "ADD x :a", "ExpressionAttributeValues": {":a": {"S": "a"}}`,
+			wantTopCode: "ValidationException",
+		},
+		{
+			name:        "add map value",
+			first:       okSet,
+			second:      `"UpdateExpression": "ADD x :a", "ExpressionAttributeValues": {":a": {"M": {}}}`,
+			wantTopCode: "ValidationException",
+		},
+		{
+			name:        "delete non set value",
+			first:       okSet,
+			second:      `"UpdateExpression": "DELETE x :a", "ExpressionAttributeValues": {":a": {"S": "a"}}`,
+			wantTopCode: "ValidationException",
+		},
+		{
+			name:        "set plus stored string",
+			first:       `"UpdateExpression": "SET x = v + :n", "ExpressionAttributeValues": {":n": {"N": "1"}}`,
+			second:      okSet,
+			wantMessage: "Transaction cancelled, please refer cancellation reasons for specific reasons [ValidationError, None]",
+			wantReasons: []dynamodb.CancellationReason{
+				{Code: "ValidationError", Message: "An operand in the update expression has an incorrect data type"},
+				{Code: "None"},
+			},
+		},
+		{
+			name:  "set plus numeric looking strings",
+			first: okSet,
+			second: `"UpdateExpression": "SET x = :a + :b"` +
+				`, "ExpressionAttributeValues": {":a": {"S": "1"}, ":b": {"S": "2"}}`,
+			wantTopCode: "ValidationException",
+		},
+		{
+			name:        "syntax error stays top level",
+			first:       okSet,
+			second:      `"UpdateExpression": "ADD ADD v", "ExpressionAttributeValues": {":one": {"N": "1"}}`,
+			wantTopCode: "ValidationException",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			db := dynamodb.NewInMemoryDB()
+			setupAuditTable(t, db)
+
+			for _, pk := range []string{"1", "2"} {
+				sdkPut, _ := models.ToSDKPutItemInput(&models.PutItemInput{TableName: "T", Item: map[string]any{
+					"pk": map[string]any{"S": pk}, "v": map[string]any{"S": "9007199254740993"},
+				}})
+				_, err := db.PutItem(t.Context(), sdkPut)
+				require.NoError(t, err)
+			}
+
+			in := mustUnmarshal[models.TransactWriteItemsInput](t, `{"TransactItems": [
+				{"Update": {"TableName": "T", "Key": {"pk": {"S": "1"}}, `+tt.first+`}},
+				{"Update": {"TableName": "T", "Key": {"pk": {"S": "2"}}, `+tt.second+`}}]}`)
+			sdkIn, convErr := models.ToSDKTransactWriteItemsInput(&in)
+			require.NoError(t, convErr)
+
+			_, err := db.TransactWriteItems(t.Context(), sdkIn)
+
+			if tt.wantTopCode != "" {
+				asValidationException(t, err)
+			} else {
+				wireErr := asTransactionCanceled(t, err)
+				assert.Equal(t, tt.wantMessage, wireErr.Message)
+				assert.Equal(t, tt.wantReasons, wireErr.CancellationReasons)
+			}
+
+			for _, pk := range []string{"1", "2"} {
+				assert.NotContains(t, getItem(t, db, "T", pk), "w")
+				assert.NotContains(t, getItem(t, db, "T", pk), "x")
+			}
+		})
+	}
+}
+
+func TestUpdateItem_DeleteEmptiesNestedSet(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		stored, want map[string]any
+		name, update string
+	}{
+		{
+			name: "map key removed",
+			stored: map[string]any{"a": map[string]any{"M": map[string]any{
+				"b": map[string]any{"SS": []string{"x"}}, "c": map[string]any{"S": "keep"},
+			}}},
+			update: `"UpdateExpression": "DELETE a.b :s", "ExpressionAttributeValues": {":s": {"SS": ["x"]}}`,
+			want: map[string]any{"a": map[string]any{"M": map[string]any{
+				"c": map[string]any{"S": "keep"},
+			}}},
+		},
+		{
+			name: "list element removed",
+			stored: map[string]any{"a": map[string]any{"L": []any{
+				map[string]any{"SS": []string{"x"}}, map[string]any{"S": "keep"},
+			}}},
+			update: `"UpdateExpression": "DELETE a[0] :s", "ExpressionAttributeValues": {":s": {"SS": ["x"]}}`,
+			want:   map[string]any{"a": map[string]any{"L": []any{map[string]any{"S": "keep"}}}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			db := dynamodb.NewInMemoryDB()
+			setupAuditTable(t, db)
+
+			item := map[string]any{"pk": map[string]any{"S": "1"}}
+			maps.Copy(item, tt.stored)
+			sdkPut, _ := models.ToSDKPutItemInput(&models.PutItemInput{TableName: "T", Item: item})
+			_, err := db.PutItem(t.Context(), sdkPut)
+			require.NoError(t, err)
+
+			in := mustUnmarshal[models.UpdateItemInput](t,
+				`{"TableName": "T", "Key": {"pk": {"S": "1"}}, `+tt.update+`}`)
+			sdkUpdate, _ := models.ToSDKUpdateItemInput(&in)
+			_, err = db.UpdateItem(t.Context(), sdkUpdate)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.want["a"], getItem(t, db, "T", "1")["a"])
 		})
 	}
 }

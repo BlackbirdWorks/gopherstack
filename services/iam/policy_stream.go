@@ -42,12 +42,22 @@ func (cfg EnforcementConfig) record(
 		return
 	}
 
+	cfg.recordWithID(c.Response().Header().Get("X-Amz-Request-Id"), dec, action, resource, principal, callerName)
+}
+
+// recordWithID is record for callers with no HTTP response; an empty reqID gets a generated one.
+func (cfg EnforcementConfig) recordWithID(
+	reqID string, dec requestDecision, action, resource, principal, callerName string,
+) {
+	if cfg.Recorder == nil {
+		return
+	}
+
 	if principal == "" {
 		principal = callerName
 	}
 
 	svc, op, _ := strings.Cut(action, ":")
-	reqID := c.Response().Header().Get("X-Amz-Request-Id")
 
 	if reqID == "" {
 		reqID = awsid.New("iam-eval-")

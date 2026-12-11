@@ -20,25 +20,25 @@ const (
 //
 //	map{ table: array(2*n)[ keyBytes, nonKeyBlobOrNil, ... ] } , optionalParams
 func (s *Server) handleBatchWriteItem(r *Reader, w *Writer) error {
-	ctx, cancel := s.requestContext()
+	ctx, cancel := s.requestContext(r)
 	defer cancel()
 
-	numTables, err := r.ReadMapLength()
+	numTables, err := r.ReadMapLengthMax(maxBatchTables)
 	if err != nil {
-		return s.writeError(w, statusBadRequest, "ValidationException", err.Error())
+		return s.writeDecodeError(w, err)
 	}
 
-	requestItems := make(map[string][]types.WriteRequest, numTables)
+	requestItems := make(map[string][]types.WriteRequest, capHint(numTables))
 
-	for range numTables {
+	for i := range numTables {
 		table, ks, e := s.readBatchTableHeader(ctx, r)
 		if e != nil {
-			return s.writeError(w, statusBadRequest, "ValidationException", e.Error())
+			return s.writeBatchTableError(r, w, e, numTables-i)
 		}
 
 		writes, e := s.readWriteRequests(r, ks)
 		if e != nil {
-			return s.writeError(w, statusBadRequest, "ValidationException", e.Error())
+			return s.writeDecodeError(w, e)
 		}
 
 		requestItems[table] = writes
@@ -65,6 +65,29 @@ func (s *Server) handleBatchWriteItem(r *Reader, w *Writer) error {
 	return s.writeBatchWriteResponse(w)
 }
 
+// writeBatchTableError answers a failure reading one table of a batch. For a schema lookup failure
+// it first consumes the failing table's value, the remaining tables and the params map.
+func (s *Server) writeBatchTableError(r *Reader, w *Writer, err error, tablesLeft int) error {
+	if !isLookupError(err) {
+		return s.writeDecodeError(w, err)
+	}
+
+	const itemsPerTable = 2
+
+	// The failing table's name is already read; its value and every later table (name, value) remain.
+	for range 1 + (tablesLeft-1)*itemsPerTable {
+		if sErr := r.skip(); sErr != nil {
+			return sErr
+		}
+	}
+
+	if pErr := drainRequest(r, 0); pErr != nil {
+		return pErr
+	}
+
+	return s.writeBackendError(w, err)
+}
+
 func (s *Server) readBatchTableHeader(ctx context.Context, r *Reader) (string, keySchema, error) {
 	table, err := r.ReadString()
 	if err != nil {
@@ -80,13 +103,13 @@ func (s *Server) readBatchTableHeader(ctx context.Context, r *Reader) (string, k
 }
 
 func (s *Server) readWriteRequests(r *Reader, ks keySchema) ([]types.WriteRequest, error) {
-	numObjs, err := r.ReadArrayLength()
+	numObjs, err := r.ReadArrayLengthMax(maxBatchWriteItems * writePairFields)
 	if err != nil {
 		return nil, err
 	}
 
 	count := numObjs / writePairFields
-	writes := make([]types.WriteRequest, 0, count)
+	writes := make([]types.WriteRequest, 0, capHint(count))
 
 	for range count {
 		key, e := decodeItemKey(r, ks)
@@ -143,25 +166,29 @@ func (s *Server) writeBatchWriteResponse(w *Writer) error {
 //
 //	map{ table: array(3)[ consistentRead(bool), projectionOrNil, array(keys) ] }
 func (s *Server) handleBatchGetItem(r *Reader, w *Writer) error {
-	ctx, cancel := s.requestContext()
+	ctx, cancel := s.requestContext(r)
 	defer cancel()
 
-	numTables, err := r.ReadMapLength()
+	numTables, err := r.ReadMapLengthMax(maxBatchTables)
 	if err != nil {
-		return s.writeError(w, statusBadRequest, "ValidationException", err.Error())
+		return s.writeDecodeError(w, err)
 	}
 
-	requestItems := make(map[string]types.KeysAndAttributes, numTables)
-	schemas := make(map[string]keySchema, numTables)
+	requestItems := make(map[string]types.KeysAndAttributes, capHint(numTables))
+	schemas := make(map[string]keySchema, capHint(numTables))
 
-	for range numTables {
+	for i := range numTables {
 		table, ks, kaa, e := s.readBatchGetTable(ctx, r)
 		if e != nil {
-			return s.writeError(w, statusBadRequest, "ValidationException", e.Error())
+			return s.writeBatchTableError(r, w, e, numTables-i)
 		}
 
 		requestItems[table] = kaa
 		schemas[table] = ks
+	}
+
+	if _, err = readItemOptionalParams(r, nil); err != nil {
+		return err
 	}
 
 	out, err := s.backend.BatchGetItem(ctx, &awsddb.BatchGetItemInput{RequestItems: requestItems})
@@ -212,17 +239,20 @@ func (s *Server) readBatchGetTable(
 }
 
 func (s *Server) readKeyList(r *Reader, ks keySchema) ([]map[string]types.AttributeValue, error) {
-	numKeys, err := r.ReadArrayLength()
+	numKeys, err := r.ReadArrayLengthMax(maxBatchGetKeys)
 	if err != nil {
 		return nil, err
 	}
 
-	keys := make([]map[string]types.AttributeValue, numKeys)
+	keys := make([]map[string]types.AttributeValue, 0, capHint(numKeys))
 
-	for j := range numKeys {
-		if keys[j], err = decodeItemKey(r, ks); err != nil {
-			return nil, err
+	for range numKeys {
+		k, e := decodeItemKey(r, ks)
+		if e != nil {
+			return nil, e
 		}
+
+		keys = append(keys, k)
 	}
 
 	return keys, nil

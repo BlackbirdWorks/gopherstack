@@ -692,6 +692,7 @@ type CLI struct {
 	CosmosDB                      cosmosdbbackend.Settings            `embed:"" prefix:"cosmosdb-"`
 	S3                            s3backend.Settings                  `embed:"" prefix:"s3-"`
 	SES                           sesbackend.Settings                 `embed:"" prefix:"ses-"`
+	DAX                           daxbackend.Settings                 `embed:"" prefix:"dax-"`
 	DynamoDB                      ddbbackend.Settings                 `embed:"" prefix:"dynamodb-"`
 	OCIMySQL                      ocimysqlbackend.Settings            `embed:"" prefix:"oci-mysql-"`
 	AzureARM                      azurearmbackend.Settings            `embed:"" prefix:"azure-arm-"`
@@ -1616,6 +1617,11 @@ func (c *CLI) GetFISSettings() fisbackend.Settings {
 // GetKinesisSettings returns Kinesis settings (kinesis.ConfigProvider).
 func (c *CLI) GetKinesisSettings() kinesisbackend.Settings {
 	return c.Kinesis
+}
+
+// GetDAXSettings returns DAX data-plane settings (dax.ConfigProvider).
+func (c *CLI) GetDAXSettings() daxbackend.Settings {
+	return c.DAX
 }
 
 // GetSESSettings returns SES settings (ses.ConfigProvider).
@@ -13397,6 +13403,8 @@ func setupRegistry(
 			}
 
 			registry.Use(service.Middleware(iambackend.EnforcementMiddleware(iamBackend, ecfg)))
+
+			wireDAXAuthorizer(services, iamBackend, principalResolvers, ecfg)
 		} else {
 			log.Warn("IAM enforcement requested but IAM backend not found; enforcement disabled")
 		}

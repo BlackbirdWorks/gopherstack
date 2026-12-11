@@ -155,7 +155,7 @@ func (db *InMemoryDB) executeTransactWrite(
 	}
 
 	if canceled {
-		return transactWriteExecResult{}, NewTransactionCanceledException(txCancelPrefix, reasons)
+		return transactWriteExecResult{}, NewTransactionCanceledException(txCancelMessage(reasons), reasons)
 	}
 
 	// Phase 2: Apply writes with rollback on failure.
@@ -467,12 +467,29 @@ func (db *InMemoryDB) prepareTransactWrites(
 	for i, ti := range items {
 		p, err := db.prepareTransactWrite(ctx, tables, ti, wirePuts.at(i))
 		if err != nil {
-			return nil, err
+			return nil, validationCancellation(err, len(items), i)
 		}
 		prepared[i] = p
 	}
 
 	return prepared, nil
+}
+
+// validationCancellation turns an item-dependent update failure at index idx into a
+// TransactionCanceledException with a ValidationError reason; other errors pass through.
+func validationCancellation(err error, n, idx int) error {
+	var depErr *itemDependentUpdateError
+	if !errors.As(err, &depErr) {
+		return err
+	}
+
+	reasons := make([]CancellationReason, n)
+	for i := range reasons {
+		reasons[i] = CancellationReason{Code: cancellationReasonNone}
+	}
+	reasons[idx] = CancellationReason{Code: partiqlValidationExceptionCode, Message: depErr.inner.Message}
+
+	return NewTransactionCanceledException(txCancelMessage(reasons), reasons)
 }
 
 func (db *InMemoryDB) prepareTransactWrite(
@@ -1046,7 +1063,7 @@ func (db *InMemoryDB) checkTransactCondExprRaw(
 	match, err := evaluateExpression(condExpr, item, eavs, eans)
 	if err != nil {
 		reasons[idx] = CancellationReason{
-			Code:    "ValidationError",
+			Code:    partiqlValidationExceptionCode,
 			Message: err.Error(),
 		}
 
