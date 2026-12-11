@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/gopherstack/services/dax"
+	ddb "github.com/blackbirdworks/gopherstack/services/dynamodb"
 )
 
 const integrationTable = "dax-integration"
@@ -823,86 +824,33 @@ func assertNumber(t *testing.T, item map[string]*v1dynamodb.AttributeValue, key,
 	}
 }
 
+// TestDataPlaneCaching runs sequentially: the v1 client's expression parser is not goroutine-safe.
 func TestDataPlaneCaching(t *testing.T) {
-	t.Parallel()
+	f := newCacheFixture(t)
+	f.enable(t, time.Hour)
+	client := newDaxClient(t, f.endpoint)
+	c := v1CacheClient{client}
 
-	handler := dax.NewHandler(dax.NewInMemoryBackend("000000000000", "us-east-1"))
-	dp := handler.EnableDataPlane(context.TODO(), "127.0.0.1:0")
-	if err := handler.StartWorker(context.Background()); err != nil {
-		t.Fatalf("start data plane: %v", err)
-	}
-	t.Cleanup(func() { handler.Shutdown(context.Background()) })
-	createIntegrationTable(t, handler.DataPlaneBackend())
-	endpoint := "dax://" + dp.Addr().String()
+	c.put(t, "cache#1", "Original")
 
-	client := newDaxClient(t, endpoint)
+	v, _ := c.get(t, "cache#1", false)
+	assert.Equal(t, "Original", v)
 
-	// 1. Put via DAX
-	_, err := client.PutItem(&v1dynamodb.PutItemInput{
-		TableName: new(integrationTable),
-		Item: map[string]*v1dynamodb.AttributeValue{
-			"pk":   {S: new("cache#1")},
-			"name": {S: new("Original")},
-		},
+	f.direct(t, "cache#1", "Bypassed")
+
+	v, _ = c.get(t, "cache#1", false)
+	assert.Equal(t, "Original", v, "a write that bypasses DAX leaves the cache stale")
+
+	_, err := client.UpdateItem(&v1dynamodb.UpdateItemInput{
+		TableName:                 new(v2Table),
+		Key:                       v1Key("cache#1"),
+		UpdateExpression:          new("SET v = :v"),
+		ExpressionAttributeValues: map[string]*v1dynamodb.AttributeValue{":v": {S: new("UpdatedViaDax")}},
 	})
 	require.NoError(t, err)
 
-	// 2. Get via DAX (loads cache)
-	out1, err := client.GetItem(&v1dynamodb.GetItemInput{
-		TableName: new(integrationTable),
-		Key: map[string]*v1dynamodb.AttributeValue{
-			"pk": {S: new("cache#1")},
-		},
-	})
-	require.NoError(t, err)
-	assert.Equal(t, "Original", *out1.Item["name"].S)
-
-	// 3. Mutate backend directly (bypassing DAX cache)
-	backend := handler.DataPlaneBackend()
-	_, err = backend.PutItem(context.Background(), &v2dynamodb.PutItemInput{
-		TableName: new(integrationTable),
-		Item: map[string]v2types.AttributeValue{
-			"pk":   &v2types.AttributeValueMemberS{Value: "cache#1"},
-			"name": &v2types.AttributeValueMemberS{Value: "Bypassed"},
-		},
-	})
-	require.NoError(t, err)
-
-	// 4. Get via DAX again - should return cached "Original"
-	out2, err := client.GetItem(&v1dynamodb.GetItemInput{
-		TableName: new(integrationTable),
-		Key: map[string]*v1dynamodb.AttributeValue{
-			"pk": {S: new("cache#1")},
-		},
-	})
-	require.NoError(t, err)
-	assert.Equal(t, "Original", *out2.Item["name"].S, "Expected cached Original value, but got Bypassed")
-
-	// 5. Update via DAX (invalidates cache)
-	_, err = client.UpdateItem(&v1dynamodb.UpdateItemInput{
-		TableName: new(integrationTable),
-		Key: map[string]*v1dynamodb.AttributeValue{
-			"pk": {S: new("cache#1")},
-		},
-		UpdateExpression: new("SET #n = :v"),
-		ExpressionAttributeNames: map[string]*string{
-			"#n": new("name"),
-		},
-		ExpressionAttributeValues: map[string]*v1dynamodb.AttributeValue{
-			":v": {S: new("UpdatedViaDax")},
-		},
-	})
-	require.NoError(t, err)
-
-	// 6. Get via DAX - should return "UpdatedViaDax"
-	out3, err := client.GetItem(&v1dynamodb.GetItemInput{
-		TableName: new(integrationTable),
-		Key: map[string]*v1dynamodb.AttributeValue{
-			"pk": {S: new("cache#1")},
-		},
-	})
-	require.NoError(t, err)
-	assert.Equal(t, "UpdatedViaDax", *out3.Item["name"].S)
+	v, _ = c.get(t, "cache#1", false)
+	assert.Equal(t, "UpdatedViaDax", v)
 }
 
 func TestDataPlaneProjectionExpression(t *testing.T) {
@@ -940,4 +888,91 @@ func TestDataPlaneProjectionExpression(t *testing.T) {
 	assert.Equal(t, "25", *out.Item["age"].N)
 	assert.NotContains(t, out.Item, "hidden")
 	assert.NotContains(t, out.Item, "pk") // unless pk is requested, it's not returned
+}
+
+// Not parallel: aws-dax-go parses update expressions with a shared ANTLR cache (see top of file).
+func TestDataPlaneSharedBackendUpdateSemantics(t *testing.T) {
+	tests := []struct {
+		item       map[string]*v1dynamodb.AttributeValue
+		values     map[string]*v1dynamodb.AttributeValue
+		names      map[string]*string
+		name       string
+		expr       string
+		errMsg     string
+		wantAbsent string
+		wantKept   string
+	}{
+		{
+			name: "add on string operand",
+			item: map[string]*v1dynamodb.AttributeValue{
+				"pk": {S: new("u")}, "version": {S: new("9007199254740993")},
+			},
+			expr:     "ADD #v :one",
+			names:    map[string]*string{"#v": new("version")},
+			values:   map[string]*v1dynamodb.AttributeValue{":one": {N: new("1")}},
+			errMsg:   "An operand in the update expression has an incorrect data type",
+			wantKept: "version",
+		},
+		{
+			name: "delete last set member",
+			item: map[string]*v1dynamodb.AttributeValue{
+				"pk": {S: new("u")}, "ids": {SS: []*string{new("a")}},
+			},
+			expr:       "DELETE ids :ids",
+			values:     map[string]*v1dynamodb.AttributeValue{":ids": {SS: []*string{new("a")}}},
+			wantAbsent: "ids",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			endpoint, db := newSharedFixture(t, "us-east-1")
+			createSharedTable(t, db, "us-east-1")
+			client := newDaxClient(t, endpoint)
+
+			_, err := client.PutItem(&v1dynamodb.PutItemInput{TableName: new(sharedTable), Item: tt.item})
+			require.NoError(t, err)
+
+			_, err = client.UpdateItem(&v1dynamodb.UpdateItemInput{
+				TableName:                 new(sharedTable),
+				Key:                       map[string]*v1dynamodb.AttributeValue{"pk": {S: new("u")}},
+				UpdateExpression:          &tt.expr,
+				ExpressionAttributeNames:  tt.names,
+				ExpressionAttributeValues: tt.values,
+			})
+
+			if tt.errMsg != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), "ValidationException")
+				assert.Contains(t, err.Error(), tt.errMsg)
+			} else {
+				require.NoError(t, err)
+			}
+
+			item := sharedGet(t, db, "us-east-1", "u")
+			require.Contains(t, item, "pk")
+
+			if tt.wantAbsent != "" {
+				assert.NotContains(t, item, tt.wantAbsent)
+			}
+
+			if tt.wantKept != "" {
+				assert.Contains(t, item, tt.wantKept)
+			}
+		})
+	}
+}
+
+func newSharedFixture(t *testing.T, region string) (string, *ddb.InMemoryDB) {
+	t.Helper()
+
+	handler := dax.NewHandler(dax.NewInMemoryBackend("000000000000", region))
+	dp := handler.EnableDataPlane(context.Background(), "127.0.0.1:0")
+	db := ddb.NewInMemoryDB()
+	handler.SetDynamoDBBackend(db)
+
+	require.NoError(t, handler.StartWorker(context.Background()))
+	t.Cleanup(func() { handler.Shutdown(context.Background()) })
+
+	return "dax://" + dp.Addr().String(), db
 }

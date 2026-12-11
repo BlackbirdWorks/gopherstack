@@ -82,6 +82,7 @@ require (
 	github.com/andybalholm/brotli v1.2.8
 	github.com/apache/tinkerpop/gremlin-go/v3 v3.8.2
 	github.com/aws/aws-dax-go v1.2.15
+	github.com/aws/aws-dax-go-v2 v1.0.3
 	github.com/aws/aws-sdk-go v1.55.8
 	github.com/aws/aws-sdk-go-v2 v1.47.7
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.22

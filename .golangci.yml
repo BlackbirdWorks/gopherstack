@@ -503,6 +503,10 @@ linters:
       # therefore run sequentially, so paralleltest is not applicable here.
       - path: 'dax/dataplane_integration_test.go'
         linters: [ paralleltest ]
+      - path: 'dax/dataplane_errors_test.go'
+        linters: [ paralleltest ]
+      - path: 'test/integration/dax_dataplane_test.go'
+        linters: [ paralleltest ]
       # storage_dataplane_test.go's SharedKey-auth-path subtest deliberately
       # runs non-parallel, after its three sibling subtests: it inspects the
       # whole container log for a non-SharedKey Authorization header, so it

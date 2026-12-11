@@ -198,6 +198,12 @@ var azureARMEndpoint string
 //nolint:gochecknoglobals // set once in TestMain, read-only during tests
 var azureKeyVaultEndpoint string
 
+// daxDataPlaneAddr is the host-mapped "dax://localhost:<port>" address of the
+// container's DAX data-plane listener; empty if the port could not be mapped.
+//
+//nolint:gochecknoglobals // set once in TestMain, read-only during tests
+var daxDataPlaneAddr string
+
 // sharedContainer holds a reference to the container for cleanup and log dumping on test failures.
 // This is initialized by TestMain before running integration tests.
 //
@@ -346,7 +352,7 @@ func TestMain(m *testing.M) {
 		},
 		ExposedPorts: []string{
 			"8000/tcp", "1883/tcp", "10000/tcp", "10001/tcp", "10002/tcp", "10003/tcp", "10004/tcp",
-			"10006/tcp", "8081/tcp",
+			"10006/tcp", "8081/tcp", "8111/tcp",
 		},
 		WaitingFor: wait.ForAll(
 			wait.ForHTTP("/").
@@ -368,6 +374,8 @@ func TestMain(m *testing.M) {
 			wait.ForListeningPort("10006/tcp").
 				WithStartupTimeout(60*time.Second),
 			wait.ForListeningPort("8081/tcp").
+				WithStartupTimeout(60*time.Second),
+			wait.ForListeningPort("8111/tcp").
 				WithStartupTimeout(60*time.Second),
 		),
 	}
@@ -423,6 +431,9 @@ func TestMain(m *testing.M) {
 
 	azureKeyVaultEndpoint = resolveMappedEndpoint(
 		ctx, container, logger, "10004", "https", "Azure Key Vault data-plane endpoint", "Azure Key Vault")
+
+	daxDataPlaneAddr = resolveMappedEndpoint(
+		ctx, container, logger, "8111", "dax", "DAX data-plane endpoint", "DAX data plane")
 
 	resolveGCPAddrs(ctx, container, logger)
 

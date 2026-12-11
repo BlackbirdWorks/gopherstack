@@ -692,6 +692,7 @@ type CLI struct {
 	CosmosDB                      cosmosdbbackend.Settings            `embed:"" prefix:"cosmosdb-"`
 	S3                            s3backend.Settings                  `embed:"" prefix:"s3-"`
 	SES                           sesbackend.Settings                 `embed:"" prefix:"ses-"`
+	DAX                           daxbackend.Settings                 `embed:"" prefix:"dax-"`
 	DynamoDB                      ddbbackend.Settings                 `embed:"" prefix:"dynamodb-"`
 	OCIMySQL                      ocimysqlbackend.Settings            `embed:"" prefix:"oci-mysql-"`
 	AzureARM                      azurearmbackend.Settings            `embed:"" prefix:"azure-arm-"`
@@ -1616,6 +1617,11 @@ func (c *CLI) GetFISSettings() fisbackend.Settings {
 // GetKinesisSettings returns Kinesis settings (kinesis.ConfigProvider).
 func (c *CLI) GetKinesisSettings() kinesisbackend.Settings {
 	return c.Kinesis
+}
+
+// GetDAXSettings returns DAX data-plane settings (dax.ConfigProvider).
+func (c *CLI) GetDAXSettings() daxbackend.Settings {
+	return c.DAX
 }
 
 // GetSESSettings returns SES settings (ses.ConfigProvider).
@@ -3872,6 +3878,7 @@ func wireCrossServiceDependencies(
 	wireAPIGatewayIntegrations(byName)
 	wireS3Options(appCtx, byName)
 	wireEventSourcePollers(byName)
+	wireDAXDynamoDB(appCtx.JanitorCtx, byName["DAX"], byName["DynamoDB"])
 	wireComputeAndObservabilityIntegrations(appCtx, byName)
 	wireCWLogsMetricEmitters(byName)
 	wireServiceMetrics(appCtx.JanitorCtx, byName)
@@ -4156,6 +4163,32 @@ func wireEventSourcePollers(byName map[string]service.Registerable) {
 
 	// Wire DynamoDB Streams → Lambda event source mapping poller.
 	wireDynamoDBStreamLambda(byName["DynamoDB"], byName["Lambda"])
+}
+
+// wireDAXDynamoDB points the DAX data plane at the shared DynamoDB backend so
+// DAX clients see the tables created through the DynamoDB API.
+func wireDAXDynamoDB(ctx context.Context, daxReg, ddbReg service.Registerable) {
+	daxH, ok := daxReg.(*daxbackend.Handler)
+	if !ok {
+		return
+	}
+
+	ddbH, ok := ddbReg.(*ddbbackend.DynamoDBHandler)
+	if !ok {
+		return
+	}
+
+	db, ok := ddbH.Backend.(*ddbbackend.InMemoryDB)
+	if !ok {
+		if daxH.DataPlane != nil {
+			logger.Load(ctx).WarnContext(ctx, "DAX data plane keeps a private store: DynamoDB backend is not in-memory",
+				"backend", fmt.Sprintf("%T", ddbH.Backend))
+		}
+
+		return
+	}
+
+	daxH.SetDynamoDBBackend(db)
 }
 
 // wireComputeAndObservabilityIntegrations wires Lambda async destinations,
@@ -13370,6 +13403,8 @@ func setupRegistry(
 			}
 
 			registry.Use(service.Middleware(iambackend.EnforcementMiddleware(iamBackend, ecfg)))
+
+			wireDAXAuthorizer(services, iamBackend, principalResolvers, ecfg)
 		} else {
 			log.Warn("IAM enforcement requested but IAM backend not found; enforcement disabled")
 		}

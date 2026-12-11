@@ -34,6 +34,14 @@ type Error struct {
 	CancellationReasons []CancellationReason `json:"CancellationReasons,omitempty"`
 }
 
+// itemDependentUpdateError marks update-expression failures that depend on the stored
+// item; in a transaction they surface as a ValidationError cancellation reason.
+type itemDependentUpdateError struct{ inner *Error }
+
+func (e *itemDependentUpdateError) Error() string { return e.inner.Error() }
+
+func (e *itemDependentUpdateError) Unwrap() error { return e.inner }
+
 type CancellationReason struct {
 	Item    any    `json:"Item,omitempty"`
 	Code    string `json:"Code"`

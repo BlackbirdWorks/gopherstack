@@ -212,12 +212,15 @@ func decodeVariableValues(r *Reader) ([]types.AttributeValue, error) {
 		return nil, err
 	}
 
-	vals := make([]types.AttributeValue, count)
+	vals := make([]types.AttributeValue, 0, capHint(count))
 
-	for i := range count {
-		if vals[i], err = decodeAttributeValue(r); err != nil {
-			return nil, err
+	for range count {
+		v, e := decodeAttributeValue(r)
+		if e != nil {
+			return nil, e
 		}
+
+		vals = append(vals, v)
 	}
 
 	return vals, nil
@@ -256,17 +259,25 @@ func decodeSExpr(r *Reader) (sexpr, error) {
 }
 
 func decodeSExprArray(r *Reader) (sexpr, error) {
+	if err := r.enter(); err != nil {
+		return sexpr{}, err
+	}
+	defer r.leave()
+
 	count, err := r.ReadArrayLength()
 	if err != nil {
 		return sexpr{}, err
 	}
 
-	children := make([]sexpr, count)
+	children := make([]sexpr, 0, capHint(count))
 
-	for i := range count {
-		if children[i], err = decodeSExpr(r); err != nil {
-			return sexpr{}, err
+	for range count {
+		c, e := decodeSExpr(r)
+		if e != nil {
+			return sexpr{}, e
 		}
+
+		children = append(children, c)
 	}
 
 	return sexpr{children: children}, nil

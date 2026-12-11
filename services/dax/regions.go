@@ -9,6 +9,8 @@ func (h *Handler) EnableRegions() {
 		return
 	}
 
+	// Peers keep AWS-shaped endpoints: the data-plane listener serves only the home region, so advertising it
+	// for a peer region's cluster would point clients at another region's tables.
 	h.peers = regionpeers.New(home.Region, func(region string) *Handler {
 		return NewHandler(NewInMemoryBackend(home.AccountID, region))
 	})

@@ -151,7 +151,7 @@ Each service links to a page with its audited operations and known gaps, generat
 
 | Service | Parity | PARITY Entries | Notes |
 |---|---|---|---|
-| [DAX](services/dax/README.md) | A | 21 | 1 structural gap; 1 deferred |
+| [DAX](services/dax/README.md) | A | 21 | 1 structural gap |
 | [DocumentDB](services/docdb/README.md) | A | 55 | 5 structural gaps; 1 deferred |
 | [DynamoDB](services/dynamodb/README.md) | A | — | 15 families; 3 structural gaps; 2 deferred |
 | [DynamoDB Streams](services/dynamodbstreams/README.md) | A | 4 | clean |

@@ -37,6 +37,7 @@ type Handler struct {
 	Backend   StorageBackend
 	DataPlane *DataPlane
 	peers     *regionpeers.Set[Handler]
+	advertise advertise
 }
 
 // NewHandler creates a new DAX handler.

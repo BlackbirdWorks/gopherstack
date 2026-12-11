@@ -134,7 +134,7 @@ type notificationConfigResp struct {
 }
 
 // toClusterResponse converts a Cluster to its JSON response form.
-func toClusterResponse(c *Cluster) clusterResponse {
+func toClusterResponse(c *Cluster, adv advertise) clusterResponse {
 	resp := clusterResponse{
 		ClusterName:                   c.ClusterName,
 		ClusterArn:                    c.ClusterArn,
@@ -199,7 +199,42 @@ func toClusterResponse(c *Cluster) clusterResponse {
 		resp.Nodes = append(resp.Nodes, nr)
 	}
 
+	adv.apply(&resp)
+
 	return resp
+}
+
+// advertise overrides the endpoint host and port the control plane reports.
+type advertise struct {
+	host string
+	port int
+}
+
+// apply rewrites the cluster and node endpoints; a zero advertise is a no-op.
+func (a advertise) apply(resp *clusterResponse) {
+	if resp.Endpoint != nil {
+		a.rewrite(resp.Endpoint)
+	}
+
+	for i := range resp.Nodes {
+		if resp.Nodes[i].Endpoint != nil {
+			a.rewrite(resp.Nodes[i].Endpoint)
+		}
+	}
+}
+
+func (a advertise) rewrite(e *endpointResponse) {
+	if a.host != "" {
+		e.Address = a.host
+	}
+
+	if a.port != 0 {
+		e.Port = a.port
+	}
+
+	if a.host != "" || a.port != 0 {
+		e.URL = daxURL(e.Address, e.Port)
+	}
 }
 
 // ---- handlers ----
@@ -241,7 +276,7 @@ func (h *Handler) handleCreateCluster(body []byte) (any, error) {
 	}
 
 	return map[string]any{
-		clusterResponseKey: toClusterResponse(cluster),
+		clusterResponseKey: toClusterResponse(cluster, h.advertise),
 	}, nil
 }
 
@@ -264,7 +299,7 @@ func (h *Handler) handleDescribeClusters(body []byte) (any, error) {
 
 	items := make([]clusterResponse, 0, len(clusters))
 	for _, c := range clusters {
-		items = append(items, toClusterResponse(c))
+		items = append(items, toClusterResponse(c, h.advertise))
 	}
 
 	result := map[string]any{
@@ -290,7 +325,7 @@ func (h *Handler) handleUpdateCluster(body []byte) (any, error) {
 	}
 
 	return map[string]any{
-		clusterResponseKey: toClusterResponse(cluster),
+		clusterResponseKey: toClusterResponse(cluster, h.advertise),
 	}, nil
 }
 
@@ -306,7 +341,7 @@ func (h *Handler) handleDeleteCluster(body []byte) (any, error) {
 	}
 
 	return map[string]any{
-		clusterResponseKey: toClusterResponse(cluster),
+		clusterResponseKey: toClusterResponse(cluster, h.advertise),
 	}, nil
 }
 
@@ -322,7 +357,7 @@ func (h *Handler) handleIncreaseReplicationFactor(body []byte) (any, error) {
 	}
 
 	return map[string]any{
-		clusterResponseKey: toClusterResponse(cluster),
+		clusterResponseKey: toClusterResponse(cluster, h.advertise),
 	}, nil
 }
 
@@ -338,7 +373,7 @@ func (h *Handler) handleDecreaseReplicationFactor(body []byte) (any, error) {
 	}
 
 	return map[string]any{
-		clusterResponseKey: toClusterResponse(cluster),
+		clusterResponseKey: toClusterResponse(cluster, h.advertise),
 	}, nil
 }
 
@@ -354,6 +389,6 @@ func (h *Handler) handleRebootNode(body []byte) (any, error) {
 	}
 
 	return map[string]any{
-		clusterResponseKey: toClusterResponse(cluster),
+		clusterResponseKey: toClusterResponse(cluster, h.advertise),
 	}, nil
 }

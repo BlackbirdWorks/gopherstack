@@ -80,8 +80,13 @@ func (b *InMemoryBackend) UpdateParameterGroup(input UpdateParameterGroupInput) 
 		return nil, err
 	}
 
+	if pg.ExplicitParameters == nil {
+		pg.ExplicitParameters = make(map[string]bool, len(input.ParameterNameValues))
+	}
+
 	for _, pv := range input.ParameterNameValues {
 		pg.Parameters[pv.ParameterName] = pv.ParameterValue
+		pg.ExplicitParameters[pv.ParameterName] = true
 	}
 
 	for _, cluster := range b.clusters.All() {
@@ -292,10 +297,12 @@ func (b *InMemoryBackend) ResetParameterGroup(name string, parameterNames []stri
 	if len(parameterNames) == 0 {
 		// Reset all to defaults.
 		maps.Copy(pg.Parameters, defaultParameterValues)
+		clear(pg.ExplicitParameters)
 	} else {
 		for _, pname := range parameterNames {
 			if def, found := defaultParameterValues[pname]; found {
 				pg.Parameters[pname] = def
+				delete(pg.ExplicitParameters, pname)
 			}
 		}
 	}
@@ -311,6 +318,7 @@ func paramGroupCopy(pg *ParameterGroup) *ParameterGroup {
 	cp := *pg
 	cp.Parameters = make(map[string]string, len(pg.Parameters))
 	maps.Copy(cp.Parameters, pg.Parameters)
+	cp.ExplicitParameters = maps.Clone(pg.ExplicitParameters)
 
 	return &cp
 }

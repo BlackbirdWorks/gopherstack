@@ -188,6 +188,11 @@ func writeDecimal(w *Writer, d *decimal) error {
 
 // decodeAttributeValue reads a single DynamoDB AttributeValue from DAX CBOR.
 func decodeAttributeValue(r *Reader) (types.AttributeValue, error) {
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	defer r.leave()
+
 	hdr, err := r.PeekHeader()
 	if err != nil {
 		return nil, err
@@ -225,12 +230,15 @@ func decodeList(r *Reader) (types.AttributeValue, error) {
 		return nil, err
 	}
 
-	l := make([]types.AttributeValue, n)
+	l := make([]types.AttributeValue, 0, capHint(n))
 
-	for i := range n {
-		if l[i], err = decodeAttributeValue(r); err != nil {
-			return nil, err
+	for range n {
+		v, e := decodeAttributeValue(r)
+		if e != nil {
+			return nil, e
 		}
+
+		l = append(l, v)
 	}
 
 	return &types.AttributeValueMemberL{Value: l}, nil
@@ -242,7 +250,7 @@ func decodeMap(r *Reader) (types.AttributeValue, error) {
 		return nil, err
 	}
 
-	m := make(map[string]types.AttributeValue, n)
+	m := make(map[string]types.AttributeValue, capHint(n))
 
 	for range n {
 		k, e := r.ReadString()
@@ -344,12 +352,15 @@ func decodeStringSet(r *Reader) (types.AttributeValue, error) {
 		return nil, err
 	}
 
-	ss := make([]string, n)
+	ss := make([]string, 0, capHint(n))
 
-	for i := range n {
-		if ss[i], err = r.ReadString(); err != nil {
-			return nil, err
+	for range n {
+		s, e := r.ReadString()
+		if e != nil {
+			return nil, e
 		}
+
+		ss = append(ss, s)
 	}
 
 	return &types.AttributeValueMemberSS{Value: ss}, nil
@@ -361,9 +372,9 @@ func decodeNumberSet(r *Reader) (types.AttributeValue, error) {
 		return nil, err
 	}
 
-	ns := make([]string, n)
+	ns := make([]string, 0, capHint(n))
 
-	for i := range n {
+	for range n {
 		av, e := decodeAttributeValue(r)
 		if e != nil {
 			return nil, e
@@ -374,7 +385,7 @@ func decodeNumberSet(r *Reader) (types.AttributeValue, error) {
 			return nil, errInvalidAttr
 		}
 
-		ns[i] = num.Value
+		ns = append(ns, num.Value)
 	}
 
 	return &types.AttributeValueMemberNS{Value: ns}, nil
@@ -386,12 +397,15 @@ func decodeBinarySet(r *Reader) (types.AttributeValue, error) {
 		return nil, err
 	}
 
-	bs := make([][]byte, n)
+	bs := make([][]byte, 0, capHint(n))
 
-	for i := range n {
-		if bs[i], err = r.ReadBytes(); err != nil {
-			return nil, err
+	for range n {
+		b, e := r.ReadBytes()
+		if e != nil {
+			return nil, e
 		}
+
+		bs = append(bs, b)
 	}
 
 	return &types.AttributeValueMemberBS{Value: bs}, nil

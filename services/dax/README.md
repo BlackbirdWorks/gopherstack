@@ -8,10 +8,10 @@
 | Metric | Value |
 | --- | --- |
 | PARITY entries audited | 21 (21 ok) |
-| Feature families | 6 (5 ok, 1 deferred) |
+| Feature families | 6 (6 ok) |
 | Known gaps | none |
 | Structural gaps (can't be emulated) | 1 |
-| Deferred items | 1 |
+| Deferred items | 0 |
 | Resource leaks | clean |
 
 ### Structural gaps
@@ -19,10 +19,6 @@
 These do not block an A grade — no implementation could produce real data here because the underlying data source cannot exist in an emulator.
 
 - InsufficientClusterCapacityFault and ServiceLinkedRoleNotFoundFault depend on hardware capacity and IAM service-linked-role state that an emulator does not have; no request-shape trigger exists.
-
-### Deferred
-
-- dataplane/ (binary DAX client protocol server, separate from the HTTP control-plane API audited here)
 
 ## More
 

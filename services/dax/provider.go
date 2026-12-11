@@ -25,10 +25,16 @@ func (p *Provider) Init(ctx *service.AppContext) (service.Registerable, error) {
 
 	accountID, region := service.AccountRegionOrDefault(ctx)
 
+	settings := Settings{ListenAddr: defaultDataPlaneAddr}
+	if cp, ok := ctx.Config.(ConfigProvider); ok {
+		settings = cp.GetDAXSettings()
+	}
+
 	backend := NewInMemoryBackend(accountID, region)
 	handler := NewHandler(backend)
 	handler.EnableRegions()
-	handler.EnableDataPlane(ctx.JanitorCtx, defaultDataPlaneAddr)
+	handler.EnableDataPlane(ctx.JanitorCtx, settings.ListenAddr)
+	handler.SetAdvertise(settings.AdvertiseHost, settings.AdvertisePort)
 
 	return handler, nil
 }

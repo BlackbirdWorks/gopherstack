@@ -1526,3 +1526,74 @@ func TestEvaluator_ApplyDelete_SS_NS(t *testing.T) {
 		})
 	}
 }
+
+func TestEvaluator_ApplyUpdate_AddTypeMismatch(t *testing.T) {
+	t.Parallel()
+
+	num := map[string]any{"N": "1"}
+	tests := []struct {
+		cur  any
+		val  any
+		name string
+	}{
+		{name: "number on string", cur: map[string]any{"S": "abc"}, val: num},
+		{name: "number on numeric string", cur: map[string]any{"S": "5"}, val: num},
+		{name: "number on bool", cur: map[string]any{"BOOL": true}, val: num},
+		{name: "number on null", cur: map[string]any{"NULL": true}, val: num},
+		{name: "number on binary", cur: map[string]any{"B": []byte("x")}, val: num},
+		{name: "number on list", cur: map[string]any{"L": []any{}}, val: num},
+		{name: "number on map", cur: map[string]any{"M": map[string]any{}}, val: num},
+		{name: "number on string set", cur: map[string]any{"SS": []string{"a"}}, val: num},
+		{name: "string set on string", cur: map[string]any{"S": "a"}, val: map[string]any{"SS": []string{"a"}}},
+		{name: "string set on number", cur: map[string]any{"N": "1"}, val: map[string]any{"SS": []string{"a"}}},
+		{name: "number set on number", cur: map[string]any{"N": "1"}, val: map[string]any{"NS": []string{"1"}}},
+		{name: "string operand", cur: map[string]any{"N": "1"}, val: map[string]any{"S": "a"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ev := &expr.Evaluator{Item: map[string]any{"v": tt.cur}}
+			err := ev.ExportedApplyAdd([]expr.PathElement{{Name: "v", Type: expr.ElementKey}}, tt.val)
+			require.Error(t, err)
+			assert.Equal(t, map[string]any{"v": tt.cur}, ev.Item)
+		})
+	}
+}
+
+func TestEvaluator_ApplyUpdate_DeleteEmptiesSet(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		cur  map[string]any
+		val  map[string]any
+		name string
+	}{
+		{name: "ss", cur: map[string]any{"SS": []string{"a", "b"}}, val: map[string]any{"SS": []string{"b", "a"}}},
+		{name: "ns", cur: map[string]any{"NS": []string{"1", "2"}}, val: map[string]any{"NS": []string{"2", "1"}}},
+		{
+			name: "bs",
+			cur:  map[string]any{"BS": [][]byte{[]byte("a")}},
+			val:  map[string]any{"BS": [][]byte{[]byte("a")}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ev := &expr.Evaluator{
+				Item:       map[string]any{"id": map[string]any{"S": "k"}, "v": tt.cur},
+				AttrValues: map[string]any{":v": tt.val},
+			}
+			update := &expr.UpdateExpr{Actions: []expr.UpdateAction{{
+				Type: expr.TokenDELETE,
+				Items: []expr.UpdateItem{{
+					Path:  &expr.PathExpr{Elements: []expr.PathElement{{Name: "v", Type: expr.ElementKey}}},
+					Value: &expr.ValuePlaceholder{Name: ":v"},
+				}},
+			}}}
+			require.NoError(t, ev.ApplyUpdate(update))
+			assert.Equal(t, map[string]any{"id": map[string]any{"S": "k"}}, ev.Item)
+		})
+	}
+}

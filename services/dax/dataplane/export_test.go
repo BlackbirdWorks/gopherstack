@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
@@ -231,3 +232,56 @@ const (
 	// document path.
 	TagDocumentPathOrdinal = tagDocumentPathOrdinal
 )
+
+// WriteBackendErrorForTest encodes a backend error as the DAX error response.
+func WriteBackendErrorForTest(w *TestWriter, err error) error {
+	return (&Server{}).writeBackendError(w, err)
+}
+
+// CacheKeyForTest exposes the item-cache key derivation.
+func CacheKeyForTest(table string, key map[string]types.AttributeValue) string {
+	return (&Server{}).cacheKey(table, key)
+}
+
+// ResolveAdvertisedForTest resolves an advertised host to its address bytes.
+func ResolveAdvertisedForTest(host string) ([]byte, error) {
+	s := NewServer(context.Background(), nil, nil)
+
+	return s.resolveAdvertised(host)
+}
+
+// SkipForTest discards the next CBOR data item.
+func SkipForTest(r *TestReader) error { return r.skip() }
+
+// ReadArrayLengthMaxForTest reads an array header rejecting counts above limit.
+func ReadArrayLengthMaxForTest(r *TestReader, limit int) (int, error) {
+	return r.ReadArrayLengthMax(limit)
+}
+
+// ReadBytesForTest reads a CBOR byte string.
+func ReadBytesForTest(r *TestReader) ([]byte, error) { return r.ReadBytes() }
+
+// GatedBackendForTest returns the server's authorization-gated backend.
+func GatedBackendForTest(s *Server) Backend { return s.backend }
+
+// ItemCacheForTest exposes the item cache with an injectable clock.
+type ItemCacheForTest struct{ c *itemCache }
+
+func NewItemCacheForTest(maxEntries int, now func() time.Time) *ItemCacheForTest {
+	c := newItemCache(maxEntries)
+	c.setClock(now)
+
+	return &ItemCacheForTest{c: c}
+}
+
+func (i *ItemCacheForTest) Close() { i.c.close() }
+
+func (i *ItemCacheForTest) Put(key, tableID string, item map[string]types.AttributeValue) {
+	i.c.put(key, tableID, item)
+}
+
+func (i *ItemCacheForTest) Get(key, tableID string, ttl time.Duration) (map[string]types.AttributeValue, bool) {
+	return i.c.get(key, tableID, ttl)
+}
+
+func (i *ItemCacheForTest) Len() int { return i.c.len() }

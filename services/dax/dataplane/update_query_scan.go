@@ -34,27 +34,31 @@ const (
 func (s *Server) handleUpdateItem(r *Reader, w *Writer) error {
 	table, err := readTable(r)
 	if err != nil {
-		return s.writeError(w, statusBadRequest, "ValidationException", err.Error())
+		return s.writeError(w, statusBadRequest, errCodeValidation, err.Error())
 	}
 
-	ctx, cancel := s.requestContext()
+	ctx, cancel := s.requestContext(r)
 	defer cancel()
 
-	ks, err := s.schemaFor(ctx, table)
+	ks, tableID, err := s.describe(ctx, table)
 	if err != nil {
-		return s.writeError(w, statusBadRequest, "ResourceNotFoundException", err.Error())
+		if dErr := drainRequest(r, 1); dErr != nil {
+			return dErr
+		}
+
+		return s.writeBackendError(w, err)
 	}
 
 	key, err := decodeItemKey(r, ks)
 	if err != nil {
-		return s.writeError(w, statusBadRequest, "ValidationException", err.Error())
+		return s.writeError(w, statusBadRequest, errCodeValidation, err.Error())
 	}
 
 	in := &awsddb.UpdateItemInput{TableName: &table, Key: key}
 
 	rv, err := s.decodeUpdateParams(r, in)
 	if err != nil {
-		return s.writeError(w, statusBadRequest, "ValidationException", err.Error())
+		return s.writeError(w, statusBadRequest, errCodeValidation, err.Error())
 	}
 
 	out, err := s.backend.UpdateItem(ctx, in)
@@ -62,7 +66,7 @@ func (s *Server) handleUpdateItem(r *Reader, w *Writer) error {
 		return s.writeBackendError(w, err)
 	}
 
-	s.invalidateItemCache(table, key)
+	s.cacheRefresh(ctx, table, tableID, key)
 
 	if err = writeOK(w); err != nil {
 		return err
@@ -154,7 +158,7 @@ func (s *Server) writeUpdateResponse(
 func (s *Server) handleQuery(r *Reader, w *Writer) error {
 	table, err := readTable(r)
 	if err != nil {
-		return s.writeError(w, statusBadRequest, "ValidationException", err.Error())
+		return s.writeError(w, statusBadRequest, errCodeValidation, err.Error())
 	}
 
 	in := &awsddb.QueryInput{TableName: &table}
@@ -162,7 +166,7 @@ func (s *Server) handleQuery(r *Reader, w *Writer) error {
 
 	keyCond, err := dec.readExpressionBlob(r, kindCondition)
 	if err != nil {
-		return s.writeError(w, statusBadRequest, "ValidationException", err.Error())
+		return s.writeError(w, statusBadRequest, errCodeValidation, err.Error())
 	}
 
 	in.KeyConditionExpression = aws.String(keyCond)
@@ -170,13 +174,13 @@ func (s *Server) handleQuery(r *Reader, w *Writer) error {
 	params := &queryScanParams{query: in}
 
 	if err = s.decodeScanQueryParams(r, dec, params); err != nil {
-		return s.writeError(w, statusBadRequest, "ValidationException", err.Error())
+		return s.writeDecodeError(w, err)
 	}
 
 	in.ExpressionAttributeNames = dec.namesMap()
 	in.ExpressionAttributeValues = dec.valuesMap()
 
-	ctx, cancel := s.requestContext()
+	ctx, cancel := s.requestContext(r)
 	defer cancel()
 
 	out, err := s.backend.Query(ctx, in)
@@ -188,24 +192,19 @@ func (s *Server) handleQuery(r *Reader, w *Writer) error {
 		return err
 	}
 
-	ks, err := s.schemaFor(ctx, table)
-	if err != nil {
-		return err
-	}
-
 	return s.writeScanQueryResponse(w, scanQueryResult{
 		items:        out.Items,
 		count:        out.Count,
 		scannedCount: out.ScannedCount,
 		lastKey:      out.LastEvaluatedKey,
-	}, ks, params.proj)
+	}, params.ks, params.proj)
 }
 
 // handleScan decodes a Scan request and delegates to the backend.
 func (s *Server) handleScan(r *Reader, w *Writer) error {
 	table, err := readTable(r)
 	if err != nil {
-		return s.writeError(w, statusBadRequest, "ValidationException", err.Error())
+		return s.writeError(w, statusBadRequest, errCodeValidation, err.Error())
 	}
 
 	in := &awsddb.ScanInput{TableName: &table}
@@ -213,13 +212,13 @@ func (s *Server) handleScan(r *Reader, w *Writer) error {
 	params := &queryScanParams{scan: in}
 
 	if err = s.decodeScanQueryParams(r, dec, params); err != nil {
-		return s.writeError(w, statusBadRequest, "ValidationException", err.Error())
+		return s.writeDecodeError(w, err)
 	}
 
 	in.ExpressionAttributeNames = dec.namesMap()
 	in.ExpressionAttributeValues = dec.valuesMap()
 
-	ctx, cancel := s.requestContext()
+	ctx, cancel := s.requestContext(r)
 	defer cancel()
 
 	out, err := s.backend.Scan(ctx, in)
@@ -231,17 +230,12 @@ func (s *Server) handleScan(r *Reader, w *Writer) error {
 		return err
 	}
 
-	ks, err := s.schemaFor(ctx, table)
-	if err != nil {
-		return err
-	}
-
 	return s.writeScanQueryResponse(w, scanQueryResult{
 		items:        out.Items,
 		count:        out.Count,
 		scannedCount: out.ScannedCount,
 		lastKey:      out.LastEvaluatedKey,
-	}, ks, params.proj)
+	}, params.ks, params.proj)
 }
 
 // queryScanParams holds exactly one of a Query or Scan input being populated
@@ -251,6 +245,7 @@ type queryScanParams struct {
 	query *awsddb.QueryInput
 	scan  *awsddb.ScanInput
 	proj  *projection
+	ks    keySchema
 }
 
 func (p *queryScanParams) table() string {
@@ -315,13 +310,19 @@ func (p *queryScanParams) setTotalSegments(total int32) {
 
 // decodeScanQueryParams reads the shared Scan/Query optional-params map.
 func (s *Server) decodeScanQueryParams(r *Reader, dec *decodedExpression, p *queryScanParams) error {
-	ctx, cancel := s.requestContext()
+	ctx, cancel := s.requestContext(r)
 	defer cancel()
 
 	ks, err := s.schemaFor(ctx, p.table())
 	if err != nil {
+		if dErr := drainRequest(r, 0); dErr != nil {
+			return dErr
+		}
+
 		return err
 	}
+
+	p.ks = ks
 
 	return forEachOptionalParam(r, func(key int) error {
 		return s.decodeOneScanQueryParam(r, dec, p, ks, key)

@@ -2,7 +2,9 @@ package dataplane
 
 import (
 	"context"
+	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	awsddb "github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
@@ -20,25 +22,25 @@ const (
 //
 //	map{ table: array(2*n)[ keyBytes, nonKeyBlobOrNil, ... ] } , optionalParams
 func (s *Server) handleBatchWriteItem(r *Reader, w *Writer) error {
-	ctx, cancel := s.requestContext()
+	ctx, cancel := s.requestContext(r)
 	defer cancel()
 
-	numTables, err := r.ReadMapLength()
+	numTables, err := r.ReadMapLengthMax(maxBatchTables)
 	if err != nil {
-		return s.writeError(w, statusBadRequest, "ValidationException", err.Error())
+		return s.writeDecodeError(w, err)
 	}
 
-	requestItems := make(map[string][]types.WriteRequest, numTables)
+	requestItems := make(map[string][]types.WriteRequest, capHint(numTables))
 
-	for range numTables {
+	for i := range numTables {
 		table, ks, e := s.readBatchTableHeader(ctx, r)
 		if e != nil {
-			return s.writeError(w, statusBadRequest, "ValidationException", e.Error())
+			return s.writeBatchTableError(r, w, e, numTables-i)
 		}
 
 		writes, e := s.readWriteRequests(r, ks)
 		if e != nil {
-			return s.writeError(w, statusBadRequest, "ValidationException", e.Error())
+			return s.writeDecodeError(w, e)
 		}
 
 		requestItems[table] = writes
@@ -52,17 +54,32 @@ func (s *Server) handleBatchWriteItem(r *Reader, w *Writer) error {
 		return s.writeBackendError(w, err)
 	}
 
-	for table, writes := range requestItems {
-		for _, wreq := range writes {
-			if wreq.PutRequest != nil {
-				s.invalidateItemCache(table, wreq.PutRequest.Item)
-			} else if wreq.DeleteRequest != nil {
-				s.invalidateItemCache(table, wreq.DeleteRequest.Key)
-			}
+	s.cacheBatchWrites(ctx, requestItems)
+
+	return s.writeBatchWriteResponse(w)
+}
+
+// writeBatchTableError answers a failure reading one table of a batch. For a schema lookup failure
+// it first consumes the failing table's value, the remaining tables and the params map.
+func (s *Server) writeBatchTableError(r *Reader, w *Writer, err error, tablesLeft int) error {
+	if !isLookupError(err) {
+		return s.writeDecodeError(w, err)
+	}
+
+	const itemsPerTable = 2
+
+	// The failing table's name is already read; its value and every later table (name, value) remain.
+	for range 1 + (tablesLeft-1)*itemsPerTable {
+		if sErr := r.skip(); sErr != nil {
+			return sErr
 		}
 	}
 
-	return s.writeBatchWriteResponse(w)
+	if pErr := drainRequest(r, 0); pErr != nil {
+		return pErr
+	}
+
+	return s.writeBackendError(w, err)
 }
 
 func (s *Server) readBatchTableHeader(ctx context.Context, r *Reader) (string, keySchema, error) {
@@ -80,13 +97,13 @@ func (s *Server) readBatchTableHeader(ctx context.Context, r *Reader) (string, k
 }
 
 func (s *Server) readWriteRequests(r *Reader, ks keySchema) ([]types.WriteRequest, error) {
-	numObjs, err := r.ReadArrayLength()
+	numObjs, err := r.ReadArrayLengthMax(maxBatchWriteItems * writePairFields)
 	if err != nil {
 		return nil, err
 	}
 
 	count := numObjs / writePairFields
-	writes := make([]types.WriteRequest, 0, count)
+	writes := make([]types.WriteRequest, 0, capHint(count))
 
 	for range count {
 		key, e := decodeItemKey(r, ks)
@@ -143,28 +160,32 @@ func (s *Server) writeBatchWriteResponse(w *Writer) error {
 //
 //	map{ table: array(3)[ consistentRead(bool), projectionOrNil, array(keys) ] }
 func (s *Server) handleBatchGetItem(r *Reader, w *Writer) error {
-	ctx, cancel := s.requestContext()
+	ctx, cancel := s.requestContext(r)
 	defer cancel()
 
-	numTables, err := r.ReadMapLength()
+	numTables, err := r.ReadMapLengthMax(maxBatchTables)
 	if err != nil {
-		return s.writeError(w, statusBadRequest, "ValidationException", err.Error())
+		return s.writeDecodeError(w, err)
 	}
 
-	requestItems := make(map[string]types.KeysAndAttributes, numTables)
-	schemas := make(map[string]keySchema, numTables)
+	requestItems := make(map[string]types.KeysAndAttributes, capHint(numTables))
+	schemas := make(map[string]keySchema, capHint(numTables))
 
-	for range numTables {
+	for i := range numTables {
 		table, ks, kaa, e := s.readBatchGetTable(ctx, r)
 		if e != nil {
-			return s.writeError(w, statusBadRequest, "ValidationException", e.Error())
+			return s.writeBatchTableError(r, w, e, numTables-i)
 		}
 
 		requestItems[table] = kaa
 		schemas[table] = ks
 	}
 
-	out, err := s.backend.BatchGetItem(ctx, &awsddb.BatchGetItemInput{RequestItems: requestItems})
+	if _, err = readItemOptionalParams(r, nil); err != nil {
+		return err
+	}
+
+	out, err := s.batchGet(ctx, requestItems, schemas)
 	if err != nil {
 		return s.writeBackendError(w, err)
 	}
@@ -212,17 +233,20 @@ func (s *Server) readBatchGetTable(
 }
 
 func (s *Server) readKeyList(r *Reader, ks keySchema) ([]map[string]types.AttributeValue, error) {
-	numKeys, err := r.ReadArrayLength()
+	numKeys, err := r.ReadArrayLengthMax(maxBatchGetKeys)
 	if err != nil {
 		return nil, err
 	}
 
-	keys := make([]map[string]types.AttributeValue, numKeys)
+	keys := make([]map[string]types.AttributeValue, 0, capHint(numKeys))
 
-	for j := range numKeys {
-		if keys[j], err = decodeItemKey(r, ks); err != nil {
-			return nil, err
+	for range numKeys {
+		k, e := decodeItemKey(r, ks)
+		if e != nil {
+			return nil, e
 		}
+
+		keys = append(keys, k)
 	}
 
 	return keys, nil
@@ -287,4 +311,153 @@ func (r *Reader) skipNullable() (bool, error) {
 	}
 
 	return false, r.skip()
+}
+
+// cacheBatchWrites writes a completed BatchWriteItem through to the item cache.
+func (s *Server) cacheBatchWrites(ctx context.Context, requestItems map[string][]types.WriteRequest) {
+	if s.cacheTTL() <= 0 {
+		return
+	}
+
+	for table, writes := range requestItems {
+		ks, id, err := s.describe(ctx, table)
+		if err != nil {
+			continue
+		}
+
+		for _, wreq := range writes {
+			if wreq.PutRequest != nil {
+				s.cachePut(table, id, ks, wreq.PutRequest.Item)
+			} else if wreq.DeleteRequest != nil {
+				s.cacheDeleted(table, id, wreq.DeleteRequest.Key)
+			}
+		}
+	}
+}
+
+// batchGetPlan splits a BatchGetItem request into cache hits and keys still to fetch.
+type batchGetPlan struct {
+	hits     map[string][]map[string]types.AttributeValue
+	misses   map[string]types.KeysAndAttributes
+	tableIDs map[string]string
+	anyHit   bool
+}
+
+func (s *Server) planBatchGet(
+	ctx context.Context, req map[string]types.KeysAndAttributes, ttl time.Duration,
+) (*batchGetPlan, error) {
+	p := &batchGetPlan{
+		hits:     make(map[string][]map[string]types.AttributeValue, len(req)),
+		misses:   make(map[string]types.KeysAndAttributes, len(req)),
+		tableIDs: make(map[string]string, len(req)),
+	}
+
+	for table, kaa := range req {
+		if aws.ToBool(kaa.ConsistentRead) {
+			p.misses[table] = kaa
+
+			continue
+		}
+
+		_, id, err := s.describe(ctx, table)
+		if err != nil {
+			return nil, err
+		}
+
+		p.tableIDs[table] = id
+		p.hits[table] = nil
+
+		var missed []map[string]types.AttributeValue
+
+		for _, key := range kaa.Keys {
+			item, hit := s.itemCache.get(s.cacheKey(table, key), id, ttl)
+			switch {
+			case !hit:
+				missed = append(missed, key)
+			case item != nil:
+				p.anyHit = true
+				p.hits[table] = append(p.hits[table], item)
+			default:
+				p.anyHit = true
+			}
+		}
+
+		if len(missed) > 0 {
+			kaa.Keys = missed
+			p.misses[table] = kaa
+		}
+	}
+
+	return p, nil
+}
+
+// batchGet serves each key of an eventually consistent read from the item cache when it can and
+// fills the cache (missing keys as negative entries) from the backend for the rest.
+func (s *Server) batchGet(
+	ctx context.Context, req map[string]types.KeysAndAttributes, schemas map[string]keySchema,
+) (*awsddb.BatchGetItemOutput, error) {
+	ttl := s.cacheTTL()
+	if ttl <= 0 {
+		return s.backend.BatchGetItem(ctx, &awsddb.BatchGetItemInput{RequestItems: req})
+	}
+
+	p, err := s.planBatchGet(ctx, req, ttl)
+	if err != nil {
+		return nil, err
+	}
+
+	if p.anyHit {
+		if err = authorizeAction(ctx, s.authorizer() != nil, actionBatchGetItem); err != nil {
+			return nil, err
+		}
+	}
+
+	out := &awsddb.BatchGetItemOutput{}
+
+	if len(p.misses) > 0 {
+		fetched, fErr := s.backend.BatchGetItem(ctx, &awsddb.BatchGetItemInput{RequestItems: p.misses})
+		if fErr != nil {
+			return nil, fErr
+		}
+
+		out = fetched
+
+		if len(fetched.UnprocessedKeys) == 0 {
+			s.fillBatchGet(p.misses, p.tableIDs, schemas, fetched.Responses)
+		}
+	}
+
+	if out.Responses == nil {
+		out.Responses = make(map[string][]map[string]types.AttributeValue, len(p.hits))
+	}
+
+	for table, items := range p.hits {
+		out.Responses[table] = append(out.Responses[table], items...)
+	}
+
+	return out, nil
+}
+
+func (s *Server) fillBatchGet(
+	misses map[string]types.KeysAndAttributes,
+	tableIDs map[string]string,
+	schemas map[string]keySchema,
+	responses map[string][]map[string]types.AttributeValue,
+) {
+	for table, kaa := range misses {
+		id, cacheable := tableIDs[table]
+		if !cacheable {
+			continue
+		}
+
+		found := make(map[string]map[string]types.AttributeValue, len(responses[table]))
+		for _, item := range responses[table] {
+			found[s.cacheKey(table, keyOf(item, schemas[table]))] = item
+		}
+
+		for _, key := range kaa.Keys {
+			ckey := s.cacheKey(table, key)
+			s.itemCache.put(ckey, id, found[ckey])
+		}
+	}
 }
