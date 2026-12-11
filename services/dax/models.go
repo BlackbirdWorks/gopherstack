@@ -234,9 +234,11 @@ type Cluster struct {
 
 // ParameterGroup represents a DAX parameter group.
 type ParameterGroup struct {
-	Parameters         map[string]string `json:"parameters"`
-	ParameterGroupName string            `json:"parameterGroupName"`
-	Description        string            `json:"description"`
+	Parameters map[string]string `json:"parameters"`
+	// ExplicitParameters names the parameters set through UpdateParameterGroup rather than inherited defaults.
+	ExplicitParameters map[string]bool `json:"explicitParameters,omitempty"`
+	ParameterGroupName string          `json:"parameterGroupName"`
+	Description        string          `json:"description"`
 }
 
 // CreateClusterInput holds parameters for creating a DAX cluster.

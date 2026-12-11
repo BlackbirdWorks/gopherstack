@@ -1,6 +1,8 @@
 package dataplane
 
 import (
+	"context"
+
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsddb "github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
@@ -59,11 +61,7 @@ func (s *Server) handleTransactWriteItems(r *Reader, w *Writer) error {
 		return s.writeBackendError(w, err)
 	}
 
-	for _, it := range items {
-		if it.operation != txnOpCheck {
-			s.invalidateItemCache(it.table, it.key)
-		}
-	}
+	s.cacheTransactWrites(ctx, items)
 
 	if err = writeOK(w); err != nil {
 		return err
@@ -742,4 +740,39 @@ func consumeOptionalParams(r *Reader) error {
 	return forEachOptionalParam(r, func(int) error {
 		return r.skip()
 	})
+}
+
+// cacheTransactWrites writes a committed transaction through to the item cache.
+func (s *Server) cacheTransactWrites(ctx context.Context, items []txnWriteItem) {
+	if s.cacheTTL() <= 0 {
+		return
+	}
+
+	ids := make(map[string]string)
+
+	for _, it := range items {
+		if it.operation == txnOpCheck {
+			continue
+		}
+
+		id, ok := ids[it.table]
+		if !ok {
+			var err error
+
+			if _, id, err = s.describe(ctx, it.table); err != nil {
+				continue
+			}
+
+			ids[it.table] = id
+		}
+
+		switch it.operation {
+		case txnOpPut:
+			s.itemCache.put(s.cacheKey(it.table, it.key), id, mergeItem(it.key, it.nonKey))
+		case txnOpDelete:
+			s.cacheDeleted(it.table, id, it.key)
+		default:
+			s.cacheRefresh(ctx, it.table, id, it.key)
+		}
+	}
 }

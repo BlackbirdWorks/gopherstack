@@ -1,7 +1,6 @@
 package dataplane
 
 import (
-	"context"
 	"slices"
 	"strconv"
 	"strings"
@@ -191,15 +190,6 @@ func (r *Reader) readBoolOrInt() (bool, error) {
 	return v != 0, e
 }
 
-// handleGetItem decodes a GetItem request, delegates to the backend, and writes
-// the DAX-shaped response.
-
-func (s *Server) invalidateItemCache(table string, key map[string]types.AttributeValue) {
-	if s.ttl != nil {
-		s.itemCache.Delete(s.cacheKey(table, key))
-	}
-}
-
 // cacheKey length-prefixes every component so no key value can forge a boundary.
 func (s *Server) cacheKey(table string, key map[string]types.AttributeValue) string {
 	names := make([]string, 0, len(key))
@@ -270,13 +260,20 @@ func (s *Server) handleGetItem(r *Reader, w *Writer) error {
 	}
 
 	ckey := s.cacheKey(table, key)
-	if !params.consistentRead && s.ttl != nil {
-		found, cErr := s.handleCachedGetItem(ctx, w, ckey, tableID, params.proj, ks)
-		if cErr != nil {
-			return cErr
-		}
-		if found {
-			return nil
+	ttl := time.Duration(0)
+
+	if !params.consistentRead {
+		ttl = s.cacheTTL()
+	}
+
+	if ttl > 0 {
+		if item, hit := s.itemCache.get(ckey, tableID, ttl); hit {
+			// a cache hit never reaches the gated backend
+			if aErr := authorizeAction(ctx, s.authorizer() != nil, actionGetItem); aErr != nil {
+				return s.writeBackendError(w, aErr)
+			}
+
+			return s.writeGetItemResult(w, item, params.proj, ks)
 		}
 	}
 
@@ -289,73 +286,45 @@ func (s *Server) handleGetItem(r *Reader, w *Writer) error {
 		return s.writeBackendError(w, err)
 	}
 
-	if err = writeOK(w); err != nil {
+	if ttl > 0 {
+		s.itemCache.put(ckey, tableID, nonEmptyItem(out.Item))
+	}
+
+	return s.writeGetItemResult(w, out.Item, params.proj, ks)
+}
+
+func nonEmptyItem(item map[string]types.AttributeValue) map[string]types.AttributeValue {
+	if len(item) == 0 {
+		return nil
+	}
+
+	return item
+}
+
+func (s *Server) writeGetItemResult(
+	w *Writer, item map[string]types.AttributeValue, proj *projection, ks keySchema,
+) error {
+	if err := writeOK(w); err != nil {
 		return err
 	}
 
-	if len(out.Item) == 0 {
+	if len(item) == 0 {
 		return w.WriteNull()
 	}
 
-	// Update cache
-	if s.ttl != nil {
-		ttl, _ := s.ttl.GetDefaultTTL()
-		s.itemCache.Store(ckey, cacheEntry{item: out.Item, expiresAt: time.Now().Add(ttl), tableID: tableID})
-	}
-
-	if params.proj != nil && params.proj.hasProjection() {
-		if wErr := w.WriteMapHeader(1); wErr != nil {
-			return wErr
-		}
-		if wErr := w.WriteInt(respParamItem); wErr != nil {
-			return wErr
-		}
-
-		return writeProjectionMap(w, projectedEntries(out.Item, params.proj.ordinals))
-	}
-
-	return s.writeItemMap(w, respParamItem, out.Item, ks)
-}
-
-func (s *Server) handleCachedGetItem(
-	ctx context.Context, w *Writer, ckey, tableID string, proj *projection, ks keySchema,
-) (bool, error) {
-	entry, ok := s.itemCache.Load(ckey)
-	if !ok {
-		return false, nil
-	}
-
-	// a cache hit never reaches the gated backend
-	if err := authorizeAction(ctx, s.authorizer() != nil, actionGetItem); err != nil {
-		return true, s.writeBackendError(w, err)
-	}
-
-	ce, _ := entry.(cacheEntry)
-	if ce.tableID != tableID {
-		s.itemCache.Delete(ckey)
-
-		return false, nil
-	}
-
-	if time.Now().After(ce.expiresAt) {
-		return false, nil
-	}
-
-	if err := writeOK(w); err != nil {
-		return true, err
-	}
 	if proj != nil && proj.hasProjection() {
-		if wErr := w.WriteMapHeader(1); wErr != nil {
-			return true, wErr
-		}
-		if wErr := w.WriteInt(respParamItem); wErr != nil {
-			return true, wErr
+		if err := w.WriteMapHeader(1); err != nil {
+			return err
 		}
 
-		return true, writeProjectionMap(w, projectedEntries(ce.item, proj.ordinals))
+		if err := w.WriteInt(respParamItem); err != nil {
+			return err
+		}
+
+		return writeProjectionMap(w, projectedEntries(item, proj.ordinals))
 	}
 
-	return true, s.writeItemMap(w, respParamItem, ce.item, ks)
+	return s.writeItemMap(w, respParamItem, item, ks)
 }
 
 func (s *Server) handlePutItem(r *Reader, w *Writer) error {
@@ -367,7 +336,7 @@ func (s *Server) handlePutItem(r *Reader, w *Writer) error {
 	ctx, cancel := s.requestContext(r)
 	defer cancel()
 
-	ks, err := s.schemaFor(ctx, table)
+	ks, tableID, err := s.describe(ctx, table)
 	if err != nil {
 		if dErr := drainRequest(r, putUnreadItems); dErr != nil {
 			return dErr
@@ -411,7 +380,7 @@ func (s *Server) handlePutItem(r *Reader, w *Writer) error {
 		return s.writeBackendError(w, err)
 	}
 
-	s.invalidateItemCache(table, item)
+	s.cachePut(table, tableID, ks, item)
 
 	if err = writeOK(w); err != nil {
 		return err
@@ -452,12 +421,12 @@ func (s *Server) handleDeleteItem(r *Reader, w *Writer) error {
 		return s.writeBackendError(w, err)
 	}
 
-	s.invalidateItemCache(table, key)
-
-	ks, err := s.schemaFor(ctx, table)
+	ks, tableID, err := s.describe(ctx, table)
 	if err != nil {
 		return s.writeBackendError(w, err)
 	}
+
+	s.cacheDeleted(table, tableID, key)
 
 	if err = writeOK(w); err != nil {
 		return err

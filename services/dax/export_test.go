@@ -46,3 +46,6 @@ func SetClusterAvailableForTest(b *InMemoryBackend, name string) {
 		c.TransitionDeadline = time.Time{}
 	}
 }
+
+// SetDataPlaneClockForTest swaps the data plane's item-cache clock.
+func SetDataPlaneClockForTest(d *DataPlane, now func() time.Time) { d.server.SetClock(now) }

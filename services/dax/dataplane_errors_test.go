@@ -434,8 +434,29 @@ func TestDataPlaneTableDroppedUnderClient(t *testing.T) {
 	}
 }
 
+func enableItemCache(t *testing.T, h *dax.Handler) {
+	t.Helper()
+
+	b, ok := h.Backend.(*dax.InMemoryBackend)
+	require.True(t, ok)
+
+	_, err := b.CreateParameterGroup("item-cache", "")
+	require.NoError(t, err)
+	_, err = b.UpdateParameterGroup(dax.UpdateParameterGroupInput{
+		ParameterGroupName:  "item-cache",
+		ParameterNameValues: []dax.ParameterNameValue{{ParameterName: "record-ttl-millis", ParameterValue: "3600000"}},
+	})
+	require.NoError(t, err)
+	_, err = b.CreateCluster(dax.CreateClusterInput{
+		ClusterName: "item-cache", NodeType: "dax.r5.large", ReplicationFactor: 1,
+		IamRoleArn: "arn:aws:iam::000000000000:role/DAXRole", ParameterGroupName: "item-cache",
+	})
+	require.NoError(t, err)
+}
+
 func TestDataPlaneCacheDroppedWithRecreatedTable(t *testing.T) {
 	handler, endpoint := newAuthzFixture(t, false, nil)
+	enableItemCache(t, handler)
 	client := newDaxClient(t, endpoint)
 	db := handler.DataPlaneBackend()
 	key := map[string]*v1dynamodb.AttributeValue{"pk": {S: new("stale")}}
@@ -612,7 +633,8 @@ func TestDataPlaneTransactWriteDeniedPerItem(t *testing.T) {
 
 func TestDataPlaneCacheHitStillAuthorized(t *testing.T) {
 	grants := map[string][]string{"ADMIN": {"dax:*"}, "WRITER": {"dax:PutItem"}}
-	_, endpoint := newAuthzFixture(t, true, &fakeAuthorizer{grants: grants})
+	handler, endpoint := newAuthzFixture(t, true, &fakeAuthorizer{grants: grants})
+	enableItemCache(t, handler)
 	admin := newDaxClientWithKey(t, endpoint, "ADMIN")
 	writer := newDaxClientWithKey(t, endpoint, "WRITER")
 	key := map[string]*v1dynamodb.AttributeValue{"pk": {S: new("cached")}}
@@ -628,6 +650,17 @@ func TestDataPlaneCacheHitStillAuthorized(t *testing.T) {
 
 	_, err = writer.GetItem(&v1dynamodb.GetItemInput{TableName: new(integrationTable), Key: key})
 	assertAccess(t, err, false, "cached get by principal without dax:GetItem")
+
+	missing := map[string]*v1dynamodb.AttributeValue{"pk": {S: new("absent")}}
+
+	for range 2 {
+		got, gerr := admin.GetItem(&v1dynamodb.GetItemInput{TableName: new(integrationTable), Key: missing})
+		require.NoError(t, gerr)
+		require.Empty(t, got.Item)
+	}
+
+	_, err = writer.GetItem(&v1dynamodb.GetItemInput{TableName: new(integrationTable), Key: missing})
+	assertAccess(t, err, false, "negative cache hit by principal without dax:GetItem")
 }
 
 func TestDataPlaneAdmitProbeDenied(t *testing.T) {

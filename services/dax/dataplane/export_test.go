@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
@@ -262,3 +263,25 @@ func ReadBytesForTest(r *TestReader) ([]byte, error) { return r.ReadBytes() }
 
 // GatedBackendForTest returns the server's authorization-gated backend.
 func GatedBackendForTest(s *Server) Backend { return s.backend }
+
+// ItemCacheForTest exposes the item cache with an injectable clock.
+type ItemCacheForTest struct{ c *itemCache }
+
+func NewItemCacheForTest(maxEntries int, now func() time.Time) *ItemCacheForTest {
+	c := newItemCache(maxEntries)
+	c.setClock(now)
+
+	return &ItemCacheForTest{c: c}
+}
+
+func (i *ItemCacheForTest) Close() { i.c.close() }
+
+func (i *ItemCacheForTest) Put(key, tableID string, item map[string]types.AttributeValue) {
+	i.c.put(key, tableID, item)
+}
+
+func (i *ItemCacheForTest) Get(key, tableID string, ttl time.Duration) (map[string]types.AttributeValue, bool) {
+	return i.c.get(key, tableID, ttl)
+}
+
+func (i *ItemCacheForTest) Len() int { return i.c.len() }

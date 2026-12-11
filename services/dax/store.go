@@ -220,37 +220,36 @@ func (b *InMemoryBackend) Reset() {
 	b.seedDefaults()
 }
 
-const defaultTTL = 5 * time.Minute
-
-// GetDefaultTTL returns the TTLs configured in the first available cluster's param group, or defaults.
-func (b *InMemoryBackend) GetDefaultTTL() (time.Duration, time.Duration) {
-	b.mu.RLock("GetDefaultTTL")
+// ItemCacheTTL is the data-plane item-cache TTL: the smallest record-ttl-millis explicitly set above zero
+// on a custom parameter group of a live cluster, or zero (pass-through) when there is none.
+func (b *InMemoryBackend) ItemCacheTTL() time.Duration {
+	b.mu.RLock("ItemCacheTTL")
 	defer b.mu.RUnlock()
 
-	// Default to 5 minutes if no clusters exist.
-	recordTTL := defaultTTL
-	queryTTL := defaultTTL
+	var ttl time.Duration
 
 	b.clusters.Range(func(c *Cluster) bool {
-		pgName := c.ParameterGroup.ParameterGroupName
-		pg, ok := b.paramGroups.Get(pgName)
-		if !ok {
-			return false
+		name := c.ParameterGroup.ParameterGroupName
+		if c.Status == StatusDeleting || name == DefaultParameterGroupName {
+			return true
 		}
 
-		if val, has := pg.Parameters[paramRecordTTL]; has {
-			if ms, err := strconv.ParseInt(val, 10, 64); err == nil {
-				recordTTL = time.Duration(ms) * time.Millisecond
-			}
-		}
-		if val, has := pg.Parameters[paramQueryTTL]; has {
-			if ms, err := strconv.ParseInt(val, 10, 64); err == nil {
-				queryTTL = time.Duration(ms) * time.Millisecond
-			}
+		pg, ok := b.paramGroups.Get(name)
+		if !ok || !pg.ExplicitParameters[paramRecordTTL] {
+			return true
 		}
 
-		return false // just use the first cluster's param group
+		ms, err := strconv.ParseInt(pg.Parameters[paramRecordTTL], 10, 64)
+		if err != nil || ms <= 0 {
+			return true
+		}
+
+		if d := time.Duration(ms) * time.Millisecond; ttl == 0 || d < ttl {
+			ttl = d
+		}
+
+		return true
 	})
 
-	return recordTTL, queryTTL
+	return ttl
 }

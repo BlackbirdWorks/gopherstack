@@ -40,7 +40,7 @@ func (s *Server) handleUpdateItem(r *Reader, w *Writer) error {
 	ctx, cancel := s.requestContext(r)
 	defer cancel()
 
-	ks, err := s.schemaFor(ctx, table)
+	ks, tableID, err := s.describe(ctx, table)
 	if err != nil {
 		if dErr := drainRequest(r, 1); dErr != nil {
 			return dErr
@@ -66,7 +66,7 @@ func (s *Server) handleUpdateItem(r *Reader, w *Writer) error {
 		return s.writeBackendError(w, err)
 	}
 
-	s.invalidateItemCache(table, key)
+	s.cacheRefresh(ctx, table, tableID, key)
 
 	if err = writeOK(w); err != nil {
 		return err

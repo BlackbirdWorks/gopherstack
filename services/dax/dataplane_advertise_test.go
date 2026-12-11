@@ -10,6 +10,10 @@ import (
 	"strconv"
 	"testing"
 
+	daxv2 "github.com/aws/aws-dax-go-v2/dax"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	v2dynamodb "github.com/aws/aws-sdk-go-v2/service/dynamodb"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -19,6 +23,7 @@ import (
 
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	"github.com/blackbirdworks/gopherstack/services/dax"
+	ddb "github.com/blackbirdworks/gopherstack/services/dynamodb"
 )
 
 var errBlockedDial = errors.New("dial blocked: only the published port is reachable")
@@ -114,6 +119,57 @@ func TestDataPlaneAdvertisedEndpoint(t *testing.T) {
 				})
 			}
 
+			if tt.wantError != "" {
+				require.ErrorContains(t, err, tt.wantError)
+
+				return
+			}
+
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestDataPlaneAdvertisedEndpointV2(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		host      string
+		wantError string
+		useFwd    bool
+	}{
+		{name: "default advertises unreachable listener", wantError: "dial blocked"},
+		{name: "port only override", useFwd: true},
+		{name: "ip override", host: "127.0.0.1", useFwd: true},
+		{name: "unresolvable host", host: "nonexistent.invalid", useFwd: true, wantError: "no routes found"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			endpoint, db := newSharedFixtureHandler(t)
+			createV2Table(t, db.db)
+
+			fwdPort := startForwarder(t, endpoint).Port
+			if tt.useFwd {
+				db.handler.SetAdvertise(tt.host, fwdPort)
+			}
+
+			client := newDaxV2Client(t, "dax://127.0.0.1:"+strconv.Itoa(fwdPort), func(c *daxv2.Config) {
+				c.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+					if address != "127.0.0.1:"+strconv.Itoa(fwdPort) {
+						return nil, errBlockedDial
+					}
+
+					return (&net.Dialer{}).DialContext(ctx, network, address)
+				}
+			})
+
+			_, err := client.GetItem(t.Context(), &v2dynamodb.GetItemInput{
+				TableName: aws.String(v2Table), Key: v2Key("a", "b"),
+			})
 			if tt.wantError != "" {
 				require.ErrorContains(t, err, tt.wantError)
 
@@ -227,4 +283,23 @@ func TestClusterEndpointsAdvertiseHomeRegionOnly(t *testing.T) {
 			assert.InDelta(t, 8111, disc["Port"], 0)
 		})
 	}
+}
+
+type sharedHandlerFixture struct {
+	handler *dax.Handler
+	db      *ddb.InMemoryDB
+}
+
+// newSharedFixtureHandler is newSharedFixture that also returns the handler and the bare listener address.
+func newSharedFixtureHandler(t *testing.T) (string, sharedHandlerFixture) {
+	t.Helper()
+
+	handler := dax.NewHandler(dax.NewInMemoryBackend("000000000000", "us-east-1"))
+	dp := handler.EnableDataPlane(context.Background(), "127.0.0.1:0")
+	db := ddb.NewInMemoryDB()
+	handler.SetDynamoDBBackend(db)
+	require.NoError(t, handler.StartWorker(context.Background()))
+	t.Cleanup(func() { handler.Shutdown(context.Background()) })
+
+	return dp.Addr().String(), sharedHandlerFixture{handler: handler, db: db}
 }

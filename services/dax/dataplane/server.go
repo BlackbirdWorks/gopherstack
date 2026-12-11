@@ -89,23 +89,14 @@ type Backend interface {
 	DescribeTable(context.Context, *awsddb.DescribeTableInput) (*awsddb.DescribeTableOutput, error)
 }
 
-// TTLLookup provides TTL configuration for the item and query caches.
-type TTLLookup interface {
-	GetDefaultTTL() (recordTTL time.Duration, queryTTL time.Duration)
-}
-
-type cacheEntry struct {
-	item      map[string]types.AttributeValue
-	expiresAt time.Time
-	tableID   string
-}
-
 // Server is a DAX data-plane TCP listener. It accepts DAX client connections,
 // performs the protocol handshake, and serves item operations by delegating to
 // a DynamoDB Backend.
 type Server struct {
 	backend Backend
-	ttl     TTLLookup
+	ttl     ItemCacheConfig
+	// raw is the ungated backend, for cache read-backs after a write the caller was already authorized for.
+	raw Backend
 	// baseCtx is the data-plane lifecycle context, tagged worker=dax-dataplane.
 	// The data plane is a raw TCP server with no per-request context, so its
 	// goroutines log via logger.Load(baseCtx) rather than an embedded *slog.Logger.
@@ -114,7 +105,7 @@ type Server struct {
 	idToAttr  map[int64][]string
 	attrToID  map[string]int64 // joined attr names -> id
 	conns     map[net.Conn]struct{}
-	itemCache sync.Map // key -> cacheEntry
+	itemCache *itemCache
 	authz     atomic.Pointer[authorizerBox]
 	advHost   string
 	nextID    int64
@@ -127,18 +118,20 @@ type Server struct {
 // NewServer creates a DAX data-plane server backed by the given DynamoDB
 // backend. ctx is the process lifecycle context; the server tags it
 // worker=dax-dataplane so all data-plane records are attributable.
-func NewServer(ctx context.Context, backend Backend, ttl TTLLookup) *Server {
+func NewServer(ctx context.Context, backend Backend, ttl ItemCacheConfig) *Server {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 
 	s := &Server{
-		ttl:      ttl,
-		baseCtx:  logger.WithWorker(ctx, "dax", "dataplane"),
-		conns:    make(map[net.Conn]struct{}),
-		attrToID: make(map[string]int64),
-		idToAttr: make(map[int64][]string),
-		nextID:   emptyAttributeListID + 1,
+		ttl:       ttl,
+		raw:       backend,
+		itemCache: newItemCache(itemCacheMaxEntries),
+		baseCtx:   logger.WithWorker(ctx, "dax", "dataplane"),
+		conns:     make(map[net.Conn]struct{}),
+		attrToID:  make(map[string]int64),
+		idToAttr:  make(map[int64][]string),
+		nextID:    emptyAttributeListID + 1,
 	}
 	s.backend = gateBackend{inner: backend, required: func() bool { return s.authorizer() != nil }}
 
@@ -228,6 +221,7 @@ func (s *Server) Close() error {
 
 	s.closed = true
 	ln := s.ln
+	s.itemCache.close()
 
 	conns := make([]net.Conn, 0, len(s.conns))
 	for c := range s.conns {

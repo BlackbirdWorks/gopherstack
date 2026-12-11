@@ -1,8 +1,8 @@
 # DAX Data-Plane Emulation
 
 This document describes gopherstack's emulation of the Amazon DAX **data plane** —
-the binary wire protocol that the real DAX SDK (`amazon-dax-go` /
-`amazon-dax-client`) uses for item operations. It is the implementation behind
+the binary wire protocol that the real DAX SDKs (`aws-dax-go` v1 and
+`aws-dax-go-v2`) use for item operations. It is the implementation behind
 `services/dax/dataplane`.
 
 ## Why a separate listener exists
@@ -22,7 +22,7 @@ DynamoDB result back into the DAX wire format. In the app the data plane
 uses the same DynamoDB backend as the DynamoDB API (`Handler.SetDynamoDBBackend`),
 scoped to the DAX region, so both clients see the same tables; deleting a cluster
 never touches them. A standalone handler falls back to a private store, which is
-not persisted. The only cache is the GetItem item cache described below.
+not persisted. The only cache is the opt-in item cache described below.
 
 ## Running in a container
 
@@ -48,6 +48,43 @@ When either advertise setting is set, `DescribeClusters` also reports it in
 `ClusterDiscoveryEndpoint`" works. Unset, those fields keep their AWS-shaped
 synthetic values.
 
+### Random mapped ports
+
+A published port the caller does not choose (testcontainers) cannot be handled by
+the server. The connection carries no hint of the address the client dialed, and
+the server only sees its in-container local address, never the host-side mapping.
+Both clients consume the `Endpoints` answer the same way: the seed connection is
+used only for discovery and then closed, and every request goes to an advertised
+node. Verified on v1.2.15 and v2 v1.0.3:
+
+| Endpoints answer | Client behaviour |
+| --- | --- |
+| empty list | `New` succeeds, every call fails with "no routes found" (v1: `ServiceUnavailable`) |
+| error | same; the seed is never used as a node |
+| entry the client cannot dial | routes exist, each call fails on the dial; no fallback to the seed |
+
+So no answer keeps a client on its seed, and the choices are:
+
+1. A fixed host port: publish `P:8111` and set `DAX_ADVERTISE_PORT=P`.
+2. Override the client dialer (the same knob in both libraries, also used for
+   `daxs://` via `SecureDialContext`), so every dial, discovery included, goes to
+   the mapped address:
+
+   ```go
+   hostPort := net.JoinHostPort(host, mappedPort)
+   cfg := daxv2.NewConfig(awsCfg, "dax://"+hostPort)
+   cfg.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+       return (&net.Dialer{}).DialContext(ctx, network, hostPort)
+   }
+   client, err := daxv2.New(cfg)
+   ```
+
+   For v1 set the same `DialContext` field on `daxgo.DefaultConfig()` (`HostPorts`
+   holds the seed).
+
+`test/integration/dax_dataplane_test.go` uses the dialer override because the
+container's port is mapped at random.
+
 ## Protocol, as reverse-engineered from `amazon-dax-go`
 
 ### Transport framing
@@ -55,8 +92,10 @@ synthetic values.
 CBOR (RFC 7049) is the entire wire encoding. Our codec
 (`dataplane/cbor.go`) is a self-contained re-implementation of
 `github.com/aws/aws-dax-go/dax/internal/cbor`, so the runtime has no third-party
-dependency. (`amazon-dax-go` is a **test-only** dependency, used to drive the
-integration tests.)
+dependency. (`aws-dax-go` and `aws-dax-go-v2` are **test-only** dependencies,
+used to drive the tests.) The two clients speak the same wire protocol:
+handshake, authorizeConnection, method ids, optional-parameter ordinals and error
+arrays are identical; only the user agent string and the Go-side types differ.
 
 ### Connection handshake
 
@@ -203,14 +242,11 @@ omissions:
 
 ### Test-harness note
 
-The integration tests drive the real `amazon-dax-go` client, whose client-side
-expression parser uses the old ANTLR Go runtime. That runtime mutates shared,
-process-global ATN/DFA caches on every parse and is not goroutine-safe. The
-expression-bearing integration tests therefore run sequentially (no
-`t.Parallel()`); `paralleltest` is excluded for
-`dax/dataplane_integration_test.go` in `.golangci.yml` for that reason. This is a
-limitation of the third-party, test-only client, not of the gopherstack server,
-whose listener is concurrency-safe (verified under `go test -race`).
+`aws-dax-go` (v1) parses expressions with the old ANTLR Go runtime, whose shared
+ATN/DFA caches are not goroutine-safe, so expression-bearing v1 tests run
+sequentially and `paralleltest` is excluded for those files in `.golangci.yml`.
+`aws-dax-go-v2` uses `antlr4-go` and its tests run in parallel under `-race`.
+The listener itself is concurrency-safe.
 
 ## IAM enforcement
 
@@ -241,10 +277,28 @@ logs "IAM audit: request would be denied", but never denies (as on the HTTP path
 
 ## Item cache
 
-GetItem results are cached per table and key (length-prefixed components, attribute types included) for the cluster's record TTL (default 5 minutes).
-Writes through DAX to the same key invalidate it; writes made directly through the DynamoDB
-API do not (real DAX is stale the same way). Entries carry the table's id and creation time
-and are dropped when the table is deleted and recreated under the same name.
+Off by default, so a plain setup never serves stale items; this deviates from AWS on purpose,
+where `default.dax1.0` has `record-ttl-millis=300000`. It is active only while a live cluster
+uses a custom parameter group whose `record-ttl-millis` was set above zero with
+`UpdateParameterGroup` (`ParameterGroup.ExplicitParameters`; `ResetParameterGroup` clears it).
+A listener serves every cluster of the region and connections name no cluster, so the smallest
+such value governs. The TTL is read on every request, so parameter changes apply immediately
+(AWS wants a node reboot) and turning it off drops the cache.
+
+- Key is table plus primary key (length-prefixed). An eventually consistent GetItem or
+  BatchGetItem (per key) fills it, a missing item as a negative entry; a hit is served after the
+  same IAM check a backend call would face.
+- `ConsistentRead: true` reads the table and neither reads nor fills the cache.
+- Writes through DAX update the entry and restart its TTL: PutItem, BatchWriteItem and
+  transactional puts store the written item, deletes store a negative entry, UpdateItem and
+  transactional updates re-read the item with a consistent read (their result lacks the full item;
+  AWS does the same for transactions). A failed write leaves the entry alone.
+- Writes straight to DynamoDB do not touch it, so reads stay stale until the TTL passes.
+- Entries carry the table's id and creation time, so a deleted and recreated table starts empty
+  and a negative entry never masks a new table.
+- LRU bound of 10000 entries; contents are not persisted. Query and Scan are always pass-through
+  (`query-ttl-millis` is not modelled as a cache).
+- The clock is injectable (`Server.SetClock`) so tests advance time without sleeping.
 
 ## Lifecycle wiring
 

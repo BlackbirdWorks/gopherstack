@@ -571,6 +571,13 @@ Settings already tabulated on [cloudformation](services/cloudformation.md), [cos
 | `--dax-advertise-host` | `DAX_ADVERTISE_HOST` | — | Host advertised to DAX clients (data-plane `Endpoints`, `ClusterDiscoveryEndpoint`, node endpoints); an IP, or a name the server can resolve. Empty keeps the listener address |
 | `--dax-advertise-port` | `DAX_ADVERTISE_PORT` | `0` | Port advertised to DAX clients, e.g. the published container port; 0 keeps the listener port |
 
+**Port mapping.** DAX clients dial the address the data plane advertises, not the seed they were given, and neither aws-dax-go nor aws-dax-go-v2 falls back to the seed (an empty or failed answer leaves the client with "no routes found"). The server only sees its in-container address, so it cannot learn a published host port by itself. Pick one:
+
+- Fixed mapping: publish `-p 8111:8111` (no extra setting) or `-p 18111:8111` with `DAX_ADVERTISE_PORT=18111` (plus `DAX_ADVERTISE_HOST=<ip>` when the client is not on the same host).
+- Random mapping (testcontainers): override the client dialer so every dial goes to the mapped address. v2: `cfg := daxv2.NewConfig(awsCfg, "dax://"+hostPort); cfg.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) { return (&net.Dialer{}).DialContext(ctx, network, hostPort) }`. v1 has the same `Config.DialContext` field.
+
+**Item cache.** Off by default: DAX reads pass through to DynamoDB, so a plain setup never serves stale items (AWS differs: its default parameter group caches for 300000 ms). Create a DAX parameter group, set `record-ttl-millis` to a value above 0 with `UpdateParameterGroup`, and put a cluster on it. The data plane then caches GetItem and BatchGetItem results (missing items too) per table and key for that many milliseconds, applied immediately without a node reboot. DAX writes (PutItem, UpdateItem, DeleteItem, BatchWriteItem, TransactWriteItems) update the entry; writes straight to DynamoDB and `ConsistentRead: true` reads do not touch it. One listener serves every cluster of the region, so the smallest such value among live clusters governs. Query and Scan are never cached.
+
 With `--enforce-iam`, DAX data-plane connections are authorized too: the caller (by access key id; signature not verified) needs `dax:<Operation>` on at least one cluster ARN in the region. Callers no identity resolves for (dummy keys, no credentials) are decided as on the HTTP path: allowed unless the key names a non-default account. `--iam-audit` records would-be denials without denying. Peer-region clusters keep AWS-shaped endpoints, since the listener serves only the home region.
 
 ### dynamodb

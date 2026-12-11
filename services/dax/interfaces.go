@@ -63,7 +63,7 @@ type StorageBackend interface {
 		nextToken string,
 	) ([]*Event, string, error)
 
-	GetDefaultTTL() (recordTTL time.Duration, queryTTL time.Duration)
+	ItemCacheTTL() time.Duration
 
 	// Reset / persistence.
 	Reset()

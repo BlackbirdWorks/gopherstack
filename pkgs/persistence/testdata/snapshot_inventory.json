@@ -10959,6 +10959,7 @@
       "NotificationConfiguration.TopicArn string `json:\"topicArn\"`",
       "NotificationConfiguration.TopicStatus string `json:\"topicStatus\"`",
       "ParameterGroup.Description string `json:\"description\"`",
+      "ParameterGroup.ExplicitParameters map[string]bool `json:\"explicitParameters,omitempty\"`",
       "ParameterGroup.ParameterGroupName string `json:\"parameterGroupName\"`",
       "ParameterGroup.Parameters map[string]string `json:\"parameters\"`",
       "ParameterGroupStatus.NodeIDsToReboot []string `json:\"nodeIdsToReboot,omitempty\"`",
