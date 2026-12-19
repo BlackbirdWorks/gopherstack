@@ -19,9 +19,9 @@ azure-storage-blob==12.31.1 \
     --hash=sha256:0d6e5b860a1357efc602db04cfa7c9950ac86126edcf7db89320cde281555fe5 \
     --hash=sha256:9e012d5f4ab658b7cb8a4581329d7a7aa2bf5f39b4d63baeefaae7f9e90fe6f0
     # via -r requirements.in
-azure-storage-queue==12.18.1 \
-    --hash=sha256:791ed52e2aae4b136ded3e530414fda2fdaf4ab356891b017cf77b337609a2a4 \
-    --hash=sha256:ed52931a9fbff1383a198d2d90b9692535a31e0339193ccfd5aa75cdc1808d1d
+azure-storage-queue==12.18.2 \
+    --hash=sha256:54449b5b3c20007dee6cb729f0623faa25c4674ff51f147f042656071bc71686 \
+    --hash=sha256:e130402e3535aff32ccca13ee8a73c4b735c642107c19c9da7c85aeac5a92fb5
     # via -r requirements.in
 boto3==1.43.127 \
     --hash=sha256:47f87f89b10e62f5191bd98674beb0dd52ed368c19fcdfef2ef38ead31126f49 \
