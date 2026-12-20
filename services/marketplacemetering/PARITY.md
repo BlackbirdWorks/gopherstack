@@ -1,9 +1,9 @@
 ---
 service: marketplacemetering
 sdk_module: aws-sdk-go-v2/service/marketplacemetering@v1.48.0
-last_audit_commit: 8d07d8213
-last_audit_date: 2026-10-18
-overall: B            # all 4 SDK operations are backed by real state and verified through the SDK client in-package; B until an SDK-driven integration suite exists and the open items close.
+last_audit_commit: 17d1c1d89
+last_audit_date: 2026-12-19
+overall: A            # 2026-12-19: SDK-driven integration suite added. It found that the emulator-only seed endpoints (/_gopherstack/marketplace/*) were unreachable in the full server because the target gate excluded their path; fixed in internal/routegates (alt gate). IAM actions now use the real aws-marketplace prefix.
 ops:
   BatchMeterUsage: {wire: ok, errors: ok, state: ok, persist: ok, note: "1-25 records; per-record Success, DuplicateRecord (same product/customer/dimension/timestamp, original MeteringRecordId returned) or CustomerNotSubscribed; invalid dimension, timestamp outside the window, negative whole quantity or bad allocation sums go to UnprocessedRecords; both Quantity and QuantityAsDecimal, a malformed decimal or allocations of the other quantity kind fail the whole request"}
   MeterUsage: {wire: ok, errors: ok, state: ok, persist: ok, note: "timestamp window now-6h..now+1h (TimestampOutOfBoundsException); same key + same quantity returns the original MeteringRecordId, different quantity is DuplicateRequestException; ClientToken replays and conflicts (IdempotencyConflictException, 409); DryRun validates then returns DryRunOperation; UsageAllocations must add up to UsageQuantity with unique tag sets"}
@@ -46,3 +46,10 @@ MeterUsage rounds Timestamp down to the hour for the once-per-hour idempotency/D
 ## External effects that are recorded, not performed
 
 - Client limitation: RegisterUsage signs with an emulator key (HS256), so clients cannot verify it against the AWS Marketplace public key.
+
+## Integration tests
+
+SDK-driven against the real server in test/integration/marketplace_parity_test.go:
+
+- `TestIntegration_Marketplace_MeterUsage`
+- `TestIntegration_Marketplace_ResolveCustomerEntitlements`

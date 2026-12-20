@@ -1,9 +1,9 @@
 ---
 service: cur
 sdk_module: aws-sdk-go-v2/service/costandusagereportservice@v1.44.0
-last_audit_commit: 4ae40e79e
-last_audit_date: 2026-10-18
-overall: B            # all 7 SDK operations are state-backed and SDK-driven in-package; B until a Docker integration test runs and the open items close.
+last_audit_commit: 17d1c1d89
+last_audit_date: 2026-12-19
+overall: A            # 2026-12-19: SDK-driven integration suite added (report definition lifecycle); no open items.
 ops:
   PutReportDefinition: {wire: ok, errors: ok, state: ok, persist: ok, note: "ReportName/S3Prefix patterns, TimeUnit, Format+Compression combos, S3Region enum, AdditionalArtifacts rules (ATHENA alone, Parquet + OVERWRITE_REPORT; REDSHIFT/QUICKSIGHT need textORcsv + GZIP), 10-report limit, duplicate name, S3 bucket must exist when S3 is wired; defaults RefreshClosedReports=true, ReportVersioning=CREATE_NEW_REPORT"}
   ModifyReportDefinition: {wire: ok, errors: ok, state: ok, persist: ok, note: "same validation; tags and delivery status kept; definition name must equal ReportName"}
@@ -48,3 +48,9 @@ lineItem/ResourceId and resourceTags/user:* carry the resource id and tags of ro
 ## Absent-service effects that are logged, not performed
 
 - BillingViewArn is format-checked (arn: prefix) and echoed back. AWS Billing Conductor, which owns billing views, is not emulated, so a view cannot be resolved to its member accounts: each delivery logs "would resolve billing view" with the report name and ARN and writes the unscoped ledger (all accounts the Cost Explorer ledger holds) to S3.
+
+## Integration tests
+
+SDK-driven against the real server in test/integration/cur_parity_test.go:
+
+- `TestIntegration_CUR_ReportDefinitionLifecycle`

@@ -1,9 +1,9 @@
 ---
 service: sso
 sdk_module: aws-sdk-go-v2/service/sso@v1.40.0   # version audited against
-last_audit_commit: 94a8059bf
-last_audit_date: 2026-10-12
-overall: B            # new service; every op checked field-by-field against the pinned serializers/deserializers/types
+last_audit_commit: 17d1c1d89
+last_audit_date: 2026-12-19
+overall: A            # 2026-12-19: SDK-driven integration suite added (device sign-in through ListAccounts, ListAccountRoles, GetRoleCredentials, Logout); no open items.
 ops:
   GetRoleCredentials: {wire: ok, errors: ok, state: ok, persist: ok, note: "credentials minted by STS AssumeRole into the permission set's IAM role; expiration is epoch milliseconds"}
   ListAccounts: {wire: ok, errors: ok, state: ok, persist: ok, note: "accounts of the signed-in user's direct and group account assignments, sorted by account ID"}
@@ -38,3 +38,9 @@ Policy removals on the permission set are not propagated to an existing role.
 
 - ListAccountRoles/GetRoleCredentials for an unassigned account or role: answers ResourceNotFoundException "No access"; real AWS reports ForbiddenException, which the pinned SDK does not model (bd: gopherstack-cefu7.3)
 - max_result bounds: default 10, cap 1000, below 1 is InvalidRequestException; AWS bounds are not in the SDK (bd: gopherstack-cefu7.3)
+
+## Integration tests
+
+SDK-driven against the real server in test/integration/sso_parity_test.go:
+
+- `TestIntegration_SSO_PortalAndOIDC`

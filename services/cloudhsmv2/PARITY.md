@@ -1,9 +1,9 @@
 ---
 service: cloudhsmv2
 sdk_module: aws-sdk-go-v2/service/cloudhsmv2@v1.46.0
-last_audit_commit: acf0513c8
-last_audit_date: 2026-10-18
-overall: B            # all 18 SDK operations are backed by real state and verified through the real SDK client in-package; B until the open items below close.
+last_audit_commit: 17d1c1d89
+last_audit_date: 2026-12-19
+overall: A            # 2026-12-19: SDK-driven integration suite added (cluster, initialize, HSM, backups, tags); no open items.
 ops:
   CopyBackupToRegion: {wire: ok, errors: ok, state: ok, persist: ok, note: "READY backups only, different valid region; the copy gets its own ID in the destination region (CopyTimestamp, SourceBackup/Cluster/Region set); source tags copied unless TagList is given"}
   CreateCluster: {wire: ok, errors: ok, state: ok, persist: ok, note: "CREATE_IN_PROGRESS until the lifecycle dwell (500ms) then UNINITIALIZED; subnets validated through EC2 (one per AZ, one VPC), security group created in the VPC; real X.509 CSR (ECDSA P-256) in Certificates.ClusterCsr; first CreateHsm adds HsmCertificate, AwsHardwareCertificate and ManufacturerHardwareCertificate (chain verifies); SourceBackupId (ID or shared ARN) restores an initialized cluster; mode defaults FIPS (hsm1.medium) / NON_FIPS (hsm2m.medium); quota 4 clusters per region"}
@@ -47,3 +47,9 @@ Account and region come from the request; resources are scoped by both, and a ba
 - CloudHsmAccessDeniedException and CloudHsmServiceException: never raised; API_ModifyCluster lists both without a trigger, and IAM denials come from the shared enforcement middleware as AccessDeniedException
 - CopyBackupToRegion copies within the account; the destination region is a label on the stored backup, not a separate backend, because the emulator runs one backend per account.
 - CloudFormation: AWS::CloudHSM::Cluster is provisioned and HSMs are created through the API only, as in AWS; AWS::CloudHSMV2::Backup has no writable properties in CloudFormation resource specification v268 so it is not provisioned; Fn::GetAtt SubnetMapping is not served because the specification lists it with no type, leaving the representation of a map attribute undefined.
+
+## Integration tests
+
+SDK-driven against the real server in test/integration/cloudhsmv2_parity_test.go:
+
+- `TestIntegration_CloudHSMv2_ClusterLifecycle`

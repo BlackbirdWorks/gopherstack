@@ -35,6 +35,74 @@ type ActionExtractor interface {
 	IAMAction(r *http.Request) string
 }
 
+// ResourceARNExtractor is an optional ActionExtractor capability: a service whose requests carry the
+// resource in a body or path the generic extractor cannot read returns the ARN it addresses, or "".
+type ResourceARNExtractor interface {
+	IAMResourceARN(r *http.Request, account, region string) string
+}
+
+// ConditionKeyExtractor is an optional ActionExtractor capability: a service whose policies use
+// service-specific condition keys returns their request values, keyed by lowercase condition key.
+type ConditionKeyExtractor interface {
+	IAMConditionKeys(r *http.Request) map[string]string
+}
+
+func extractProviderConditionKeys(r *http.Request, extractors []ActionExtractor) map[string]string {
+	var keys map[string]string
+
+	for _, e := range extractors {
+		ce, ok := e.(ConditionKeyExtractor)
+		if !ok {
+			continue
+		}
+
+		for k, v := range ce.IAMConditionKeys(r) {
+			if keys == nil {
+				keys = map[string]string{}
+			}
+
+			keys[k] = v
+		}
+	}
+
+	return keys
+}
+
+// IAMConditionKeys delegates to the wrapped service when it implements ConditionKeyExtractor and owns the request.
+func (a *RegisterableActionExtractor) IAMConditionKeys(r *http.Request) map[string]string {
+	ce, ok := a.Service.(ConditionKeyExtractor)
+	if !ok || a.IAMAction(r) == "" {
+		return nil
+	}
+
+	return ce.IAMConditionKeys(r)
+}
+
+func extractProviderResourceARN(r *http.Request, extractors []ActionExtractor, account, region string) string {
+	for _, e := range extractors {
+		re, ok := e.(ResourceARNExtractor)
+		if !ok {
+			continue
+		}
+
+		if got := re.IAMResourceARN(r, account, region); got != "" {
+			return got
+		}
+	}
+
+	return ""
+}
+
+// IAMResourceARN delegates to the wrapped service when it implements ResourceARNExtractor and owns the request.
+func (a *RegisterableActionExtractor) IAMResourceARN(r *http.Request, account, region string) string {
+	re, ok := a.Service.(ResourceARNExtractor)
+	if !ok || a.IAMAction(r) == "" {
+		return ""
+	}
+
+	return re.IAMResourceARN(r, account, region)
+}
+
 // RegisterableActionExtractor wraps any service.Registerable as an ActionExtractor.
 type RegisterableActionExtractor struct {
 	Service service.Registerable

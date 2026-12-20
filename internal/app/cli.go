@@ -13692,6 +13692,10 @@ func extractResourcePolicyProvider(svc service.Registerable) iambackend.Resource
 		return p
 	}
 
+	if p := extractAPIResourcePolicyProvider(svc); p != nil {
+		return p
+	}
+
 	return extractExtendedResourcePolicyProvider(svc)
 }
 

@@ -1,9 +1,9 @@
 ---
 service: s3vectors
 sdk_module: aws-sdk-go-v2/service/s3vectors@v1.20.0
-last_audit_commit: c1af87ba3
-last_audit_date: 2026-10-18
-overall: B            # all 21 operations hold real state and are driven through the SDK client, queries are exact nearest-neighbour; a missing-field filter rule and duplicate keys in a batch are not documented.
+last_audit_commit: 17d1c1d89
+last_audit_date: 2026-12-19
+overall: A            # 2026-12-19: SDK-driven integration suite added. Bucket-policy item closed: under --enforce-iam the vector bucket policy is evaluated for bucket and index ARNs, and denials are REST-JSON AccessDeniedException. Missing-field filter rule and duplicate keys in a batch are vendor-undocumented emulator choices (body notes).
 ops:
   CreateIndex: {wire: ok, errors: ok, state: ok, persist: ok, note: "dimension 1-4096, float32, cosine or euclidean, up to 10 non-filterable metadata keys; inherits the bucket default index mode and encryption"}
   CreateVectorBucket: {wire: ok, errors: ok, state: ok, persist: ok, note: "name 3-63 lowercase letters, digits and hyphens, unique per account and Region; AES256 or aws:kms; 10000 buckets per Region"}
@@ -34,8 +34,7 @@ families:
   Filters: {status: ok, note: "A filter on a non-filterable key, an unknown operator, a non-numeric range operand or an empty $in is a ValidationException."}
   Wire: {status: ok, note: "Every route is POST /<Operation> except tagging (/tags/{resourceArn}); timestamps are epoch seconds (the SDK's four deserializers use ParseEpochSeconds)."}
 gaps: []
-items_still_open:
-  - "Bucket policies: stored and returned, resource-policy evaluation is out of scope"
+items_still_open: []
 structural_gaps:
   - QueryVectors in CLASSIC mode: AWS filters during an approximate search and may return fewer than topK matches; the emulator is exact in both modes
 deferred: []
@@ -59,3 +58,11 @@ Distances: euclidean is the L2 distance, cosine is `1 - cos(a, b)`.
 
 - Server access logging (Get/PutVectorBucketLogging): the configuration is stored on the bucket; an empty status disables it. When S3 is wired, enabling checks the target general purpose bucket exists, is in the vector bucket's Region, has no KMS default encryption and no Object Lock (ValidationException otherwise; the vendor docs name no error code). No log objects are delivered.
 - Text search (UpdateMetadataConfiguration, CreateIndex metadataConfiguration.textSearchConfigurations): ENHANCED indexes only. Exactly one of add/delete; a duplicate add is ConflictException, deleting an unconfigured key is NotFoundException. A configuration added to an index holding vectors is BUILDING for 30 seconds (emulator choice, vendor silent) and then ACTIVE; querying a BUILDING key is rejected. QueryVectors queryTexts runs Okapi BM25 (k1 1.2, b 0.75, lowercase alphanumeric tokens, no language-specific analysis) over the string metadata value; hybrid requests fuse the vector and BM25 rankings with reciprocal rank fusion (k 60). Scores come back only when returnScores is set.
+
+## Integration tests
+
+SDK-driven against the real server in test/integration/s3vectors_parity_test.go:
+
+- `TestIntegration_S3Vectors_BucketIndexAndQuery`
+
+Unit coverage of enforcement inputs: services/s3vectors/iam_test.go and services/iam/access_denied_protocol_test.go.

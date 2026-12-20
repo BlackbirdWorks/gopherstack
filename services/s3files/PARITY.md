@@ -1,9 +1,9 @@
 ---
 service: s3files
 sdk_module: aws-sdk-go-v2/service/s3files@v1.12.0
-last_audit_commit: d52fe4ac6
-last_audit_date: 2026-10-18
-overall: B            # all 21 SDK operations are real and driven through the SDK client behind the production router; B until the open items close.
+last_audit_commit: 17d1c1d89
+last_audit_date: 2026-12-19
+overall: A            # 2026-12-19: SDK-driven integration suite added (file system, mount target, access point, policy, sync config); no open items.
 ops:
   CreateAccessPoint: {wire: ok, errors: ok, state: ok, persist: ok, note: "idempotent on ClientToken; uid/gid, path and octal permissions validated; Name taken from the Name tag"}
   CreateFileSystem: {wire: ok, errors: ok, state: ok, persist: ok, note: "Bucket must be an arn:aws:s3:::name ARN naming a bucket that exists in the S3 emulator (when wired); RoleArn must be an IAM role ARN naming an existing role and KmsKeyId an existing enabled KMS key (when wired); ClientToken replays, a changed parameter set is ConflictException"}
@@ -55,3 +55,9 @@ Cross-service: bucket existence is checked against the S3 emulator and mount-tar
 - ThrottlingException and InternalServerException are never returned: s3-files-quotas.html lists no request-rate limits and nothing triggers a server fault.
 - CreateMountTarget never allocates IPv6: the EC2 emulator models no requester-managed flag on the mount target network interface.
 - The creating/deleting dwell is zero by default and not a CLI lifecycle setting; tests drive it with SetLifecycleDelay.
+
+## Integration tests
+
+SDK-driven against the real server in test/integration/s3files_parity_test.go:
+
+- `TestIntegration_S3Files_FileSystemLifecycle`

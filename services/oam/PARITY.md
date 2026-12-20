@@ -1,9 +1,9 @@
 ---
 service: oam
 sdk_module: aws-sdk-go-v2/service/oam@v1.33.1
-last_audit_commit: 64eb45859
-last_audit_date: 2026-10-18
-overall: B            # all 15 SDK operations are backed by real state and driven through the real SDK client in-package; B until the open items below close.
+last_audit_commit: 17d1c1d89
+last_audit_date: 2026-12-19
+overall: B            # 2026-12-19: SDK-driven integration suite added and green; stays B because the cross-account data plane is buildable and not built.
 ops:
   CreateLink: {wire: ok, errors: ok, state: ok, persist: ok, note: "sink policy evaluated with the IAM evaluator (principal account, aws:PrincipalOrgID, ForAllValues oam:ResourceTypes); LabelTemplate variables resolved; one link per source account, Region and sink (ConflictException)"}
   CreateSink: {wire: ok, errors: ok, state: ok, persist: ok, note: "name pattern [a-zA-Z0-9_.-]+; ConflictException on duplicate name; ServiceQuotaExceededException beyond one sink per account and Region"}
@@ -24,10 +24,10 @@ families:
   Sink: {status: ok, note: "Sinks belong to the monitoring account and Region; links to a sink are looked up by sink ARN across accounts."}
   Link: {status: ok, note: "Links belong to the source account and Region; filters are parsed (IN, NOT IN, LIKE, NOT LIKE joined by AND/OR) and must match the link's resource types."}
   SinkPolicy: {status: ok, note: "Statements are filtered by Principal and passed to services/iam EvaluatePolicies with oam:resourcetypes and aws:principalorgid in the condition context."}
-items_still_open: []
+items_still_open:
+  - "Cross-account data plane: linked metrics, log groups and traces are not shared into the monitoring account; the CloudWatch, Logs and X-Ray backends have no cross-account query path"
 gaps: []
 structural_gaps:
-  - "No cross-account data plane: linked metrics, log groups and traces are not shared into the monitoring account because the emulated CloudWatch, Logs and X-Ray backends have no cross-account query path."
 deferred: []
 leaks: {status: clean, note: "leak_main_test.go runs goleak over the package; no goroutines or timers."}
 ---
@@ -46,3 +46,9 @@ Sink and link IDs are UUIDs; ARNs are `arn:aws:oam:<region>:<account>:sink/<id>`
 - Sink policy denial in CreateLink is reported as InvalidParameterException: API_PutSinkPolicy.html and API_CreateLink.html model no access-denied exception and do not say which code a denial returns.
 - One link per source account, Region and sink is enforced as ConflictException; API_CreateLink.html states only the 100,000 and five account limits.
 - LabelTemplate: $AccountName, $AccountEmail and $AccountEmailNoDomain resolve from Organizations, then from the standalone Account service for its own account; any other account resolves to the account ID.
+
+## Integration tests
+
+SDK-driven against the real server in test/integration/oam_parity_test.go:
+
+- `TestIntegration_OAM_SinkAndLinkLifecycle`

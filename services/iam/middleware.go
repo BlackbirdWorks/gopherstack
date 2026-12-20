@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"encoding/xml"
+	"maps"
 	"net/http"
 	"strings"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/blackbirdworks/gopherstack/pkgs/iampolicystream"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
+	"github.com/blackbirdworks/gopherstack/pkgs/service"
 )
 
 // accessDeniedResponse is the XML error returned when IAM enforcement denies a request.
@@ -465,8 +467,12 @@ func enforceIAMPolicy(c *echo.Context, next echo.HandlerFunc, backend Enforcemen
 		accountID = condCtx.PrincipalAccount
 	}
 
-	resourceARN := extractResourceARN(r, accountID, region)
+	resourceARN := cmp.Or(
+		extractProviderResourceARN(r, cfg.ActionExtractors, accountID, region),
+		extractResourceARN(r, accountID, region),
+	)
 	resourceARN, action, condCtx = scope.override(resourceARN, action, condCtx)
+	condCtx = withExtraKeys(condCtx, extractProviderConditionKeys(r, cfg.ActionExtractors))
 
 	resourceDocs := canonicalDocs(collectResourcePolicies(ctx, cfg.ResourceProviders, resourceARN))
 
@@ -786,7 +792,10 @@ func writeJSONRPCAccessDenied(c *echo.Context, action, msg string) error {
 // restJSONActionPrefixes are IAM service prefixes whose SDKs use the REST-JSON protocol.
 //
 //nolint:gochecknoglobals // read-only package-level lookup table
-var restJSONActionPrefixes = []string{"eks:", "bedrock:", "lambda:", "apigateway:"}
+var restJSONActionPrefixes = []string{
+	"eks:", "bedrock:", "lambda:", "apigateway:", "appintegrations:", "codegurureviewer:", "oam:", "polly:", "rum:",
+	"s3files:", "s3vectors:",
+}
 
 func isRESTJSONAction(action string) bool {
 	for _, p := range restJSONActionPrefixes {
@@ -852,6 +861,19 @@ func writeQueryXMLAccessDenied(c *echo.Context, action, msg string) error {
 	return c.XMLBlob(http.StatusForbidden, body)
 }
 
+func withExtraKeys(c ConditionContext, keys map[string]string) ConditionContext {
+	if len(keys) == 0 {
+		return c
+	}
+
+	merged := make(map[string]string, len(c.Extra)+len(keys))
+	maps.Copy(merged, c.Extra)
+	maps.Copy(merged, keys)
+	c.Extra = merged
+
+	return c
+}
+
 // writeAccessDenied writes a protocol-appropriate access denied error response.
 func writeAccessDenied(c *echo.Context, action, resource string) error {
 	return writeAccessDeniedMsg(c, action, resource, "")
@@ -860,6 +882,11 @@ func writeAccessDenied(c *echo.Context, action, resource string) error {
 // writeAccessDeniedMsg is writeAccessDenied with msg replacing the default text when non-empty.
 func writeAccessDeniedMsg(c *echo.Context, action, resource, msg string) error {
 	r := c.Request()
+	if r.Header.Get("Smithy-Protocol") == "rpc-v2-cbor" {
+		return service.WriteRPCv2CBORError(c, http.StatusForbidden, "AccessDeniedException",
+			cmp.Or(msg, "User is not authorized to perform: "+action))
+	}
+
 	if isJSONRPCRequest(r) {
 		return writeJSONRPCAccessDenied(c, action, msg)
 	}

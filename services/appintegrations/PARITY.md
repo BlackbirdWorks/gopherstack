@@ -1,9 +1,9 @@
 ---
 service: appintegrations
 sdk_module: aws-sdk-go-v2/service/appintegrations@v1.54.0
-last_audit_commit: 88c2622c4
-last_audit_date: 2026-10-18
-overall: B            # all 23 SDK operations are backed by real state and verified through the SDK client in-package; B until the open items below close.
+last_audit_commit: 17d1c1d89
+last_audit_date: 2026-12-19
+overall: A            # 2026-12-19: SDK-driven integration suite added and green; no open items.
 ops:
   CreateApplication: {wire: ok, errors: ok, state: ok, persist: ok, note: "Namespace unique; ApplicationSourceConfig required; AuthType and ContactHandling scope enums checked; ClientToken replays"}
   CreateDataIntegration: {wire: ok, errors: ok, state: ok, persist: ok, note: "one DataIntegration per name; ScheduleConfig expression must be rate(...) or cron(...); ClientToken replays; lookups accept Id, ARN or name"}
@@ -56,3 +56,11 @@ Pass 2026-11-13: CreateDataIntegration KmsKey resolves against the KMS emulator 
 ## External effects that are recorded, not performed
 
 - DataIntegrationAssociation flow execution: there is no AppFlow service to run a flow, so CreateDataIntegrationAssociation records the association, logs the flow it would start, and LastExecutionStatus stays absent (it is optional and only exists after an execution) rather than reporting a fabricated status.
+
+## Integration tests
+
+SDK-driven against the real server in test/integration/appintegrations_parity_test.go:
+
+- `TestIntegration_AppIntegrations_Application`
+- `TestIntegration_AppIntegrations_DataIntegration`
+- `TestIntegration_AppIntegrations_EventIntegration`

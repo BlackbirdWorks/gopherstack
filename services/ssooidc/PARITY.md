@@ -1,9 +1,9 @@
 ---
 service: ssooidc
 sdk_module: aws-sdk-go-v2/service/ssooidc@v1.45.0   # version audited against
-last_audit_commit: 94a8059bf
-last_audit_date: 2026-10-12
-overall: B            # new service; every op checked field-by-field against the pinned serializers/deserializers/types
+last_audit_commit: 17d1c1d89
+last_audit_date: 2026-12-19
+overall: A            # 2026-12-19: SDK-driven integration suite added (register, device flow approve/deny/pending, refresh, client errors); no open items.
 ops:
   RegisterClient: {wire: ok, errors: ok, state: ok, persist: ok, note: "public clients only; grants device_code/authorization_code/refresh_token; redirect URIs https or loopback http"}
   StartDeviceAuthorization: {wire: ok, errors: ok, state: ok, persist: ok, note: "verificationUri points at the emulator's /_gopherstack/sso/device page"}
@@ -48,3 +48,11 @@ State (clients, device authorizations, authorization codes, tokens) persists and
 ## Emulator choices where the vendor is silent
 
 - RegisterClient AuthorizationEndpoint/TokenEndpoint: returned only when authorization_code is registered; whether AWS returns them for every client is not determinable from the SDK (bd: gopherstack-cefu7.3)
+
+## Integration tests
+
+SDK-driven against the real server in test/integration/ssooidc_parity_test.go and sso_parity_test.go:
+
+- `TestIntegration_SSOOIDC_DeviceFlowErrors`
+- `TestIntegration_SSOOIDC_ClientValidation`
+- `TestIntegration_SSO_PortalAndOIDC`

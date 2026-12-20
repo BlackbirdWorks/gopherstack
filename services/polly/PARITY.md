@@ -6,9 +6,9 @@
 # trust rows marked ok whose files are unchanged since last_audit_commit.
 service: polly
 sdk_module: aws-sdk-go-v2/service/polly@v1.70.0   # version audited against
-last_audit_commit: c9523cebb
-last_audit_date: 2026-10-07
-overall: B            # two real bugs found and fixed this pass (StartSpeechSynthesisStream accepted non-generative Engine values; StartSpeechSynthesisTask shared SynthesizeSpeech's wider mp3/ogg_vorbis SampleRate set)
+last_audit_commit: 17d1c1d89
+last_audit_date: 2026-12-19
+overall: A            # 2026-12-19: existing SDK-driven integration tests green; no open items. Error codes marked partial are the nearest real Polly codes and cannot be confirmed against the real service (see ops notes).
 # Per-op or per-op-family status. Values: ok | partial | gap | deferred.
 # wire=response/request shape vs SDK; errors=code+HTTP status; state=real mutate/read; persist=in backendSnapshot.
 ops:
@@ -676,3 +676,11 @@ On reaching `completed`, StartSpeechSynthesisTask writes the synthesized audio (
 - Tagging was removed earlier because the older SDK lacked it; v1.70.0 has TagResource, UntagResource and ListTagsForResource (POST /v1/tagResource, POST /v1/untagResource, GET /v1/listTagsForResource?arn=), so they are back, on lexicons and custom voices only. Tags live on the resource (Lexicon.Tags, CustomVoice.Tags) and PutLexicon over an existing lexicon keeps them. An ARN of another service is a ValidationException, a Polly ARN that matches no resource is ResourceNotFoundException; more than 50 tags is TooManyTagsException; an empty key, a key over 128 characters, a value over 256 or an `aws:` key is InvalidTagParameterException.
 - CreateVoice/GetVoice/DeleteVoice (POST /v1/voices, GET and DELETE /v1/voices/{VoiceId}) keep a `customVoices` table (persisted additively; snapshot version unchanged). The SDK documents no voice-training engine, so a voice is created `pending` and turns `active` on the first GetVoice/DescribeVoices after creation, or once SetLifecycleDelay has elapsed. The audio is never kept (`Bytes` is only size-checked, 5 MB limit). When the emulated S3 is wired, an S3Url recording that does not exist makes the voice `failed` with a StatusReason naming the URL; without S3 the object is not checked. Name is 1-64 letters, digits, hyphens or underscores; TermsAccepted=false, an unsupported LanguageCode, a recording with both or neither of Bytes/S3Url, or a non-KMS key ARN is ValidationException. A ClientToken replay with the same parameters returns the existing voice; with different parameters it is ConflictException. Ids are `vc-` plus 10 hex characters, ARNs `arn:aws:polly:<region>:<account>:voice/<id>`; GetVoice and DeleteVoice reject an id that is not of that form with ValidationException and an unknown one with ResourceNotFoundException. There is no per-account voice quota (the SDK gives none).
 - DescribeVoices now also returns custom voices (Origin customer, no Gender) and every built-in voice carries Origin `aws`. SynthesizeSpeech and StartSpeechSynthesisTask accept an active custom voice, but only with the `neural` engine and its own language (an assumption: the SDK does not say which engines a custom voice supports); a pending or failed voice is a ValidationException.
+
+## Integration tests
+
+SDK-driven against the real server in test/integration/polly_test.go:
+
+- `TestIntegration_Polly_SynthesizeSpeech`
+- `TestIntegration_Polly_LexiconLifecycle`
+- `custom voices test in polly_custom_voices_test.go`

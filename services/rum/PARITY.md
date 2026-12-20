@@ -1,9 +1,9 @@
 ---
 service: rum
 sdk_module: aws-sdk-go-v2/service/rum@v1.41.0
-last_audit_commit: acf0513c8
-last_audit_date: 2026-10-18
-overall: B            # all 20 SDK operations are backed by real state and verified through the real SDK client in-package; B until the open items below close.
+last_audit_commit: 17d1c1d89
+last_audit_date: 2026-12-19
+overall: A            # 2026-12-19: SDK-driven integration suite added. Resource-policy item closed: under --enforce-iam the app monitor resource policy is evaluated with the rum:alias condition key, and denials are REST-JSON AccessDeniedException.
 ops:
   BatchCreateRumMetricDefinitions: {wire: ok, errors: ok, state: ok, persist: ok, note: "extended metrics validated against the documented Name/ValueKey/EventPattern table; custom metrics validated for namespace, first-level keys and dimension paths; invalid items returned in Errors while valid ones are created; 200 per call, 2000 per destination"}
   BatchDeleteRumMetricDefinitions: {wire: ok, errors: ok, state: ok, persist: ok, note: "unknown IDs returned in Errors, known ones deleted"}
@@ -29,8 +29,7 @@ families:
   app_monitors: {status: ok, note: "restjson1, signing name rum; accounts and regions isolated; names unique per account and region"}
   data_plane: {status: ok, note: "PutRumEvents/GetAppMonitorData over stored events; CloudWatch Logs delivery and CloudWatch metrics wired in internal/app/rum_wiring.go"}
   metrics: {status: ok, note: "default AWS/RUM metrics (SessionCount, PageViewCount, JsErrorCount, PerformanceNavigationDuration, PerformanceResourceDuration, WebVitals*, Http4xxCount, Http5xxCount, HttpErrorCount, Navigation*Transaction) plus extended and custom definitions published through the EventBridge-style pattern matcher"}
-items_still_open:
-  - "IAM / resource-policy evaluation: the app monitor resource policy and its rum:alias condition are stored but not enforced, and AccessDeniedException is never raised"
+items_still_open: []
 gaps: []
 structural_gaps:
   - Country filter and CountryCode dimension: the service derives countryCode from the sender IP, there is no GeoIP source; only a countryCode already present in event metadata matches
@@ -55,3 +54,11 @@ Metric namespaces: extended metrics publish to AWS/RUM; custom metrics to RUM/Cu
 ## External effects that are recorded, not performed
 
 - Evidently destinations and their metric definitions are stored; PutRumEvents logs the events that "would" be published to the destination ARN because no Evidently service exists.
+
+## Integration tests
+
+SDK-driven against the real server in test/integration/rum_parity_test.go:
+
+- `TestIntegration_RUM_AppMonitorEventsAndPolicy`
+
+Unit coverage of enforcement inputs: services/rum/iam_test.go (resource ARN, rum:alias, policy lookup) and services/iam/access_denied_protocol_test.go.
