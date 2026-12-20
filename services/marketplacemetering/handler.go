@@ -140,6 +140,16 @@ func (h *Handler) ExtractOperation(c *echo.Context) string {
 	return strings.TrimPrefix(c.Request().Header.Get("X-Amz-Target"), targetPrefix)
 }
 
+// IAMAction returns the aws-marketplace IAM action of an API call; the emulator-only seed surface is not authorized.
+func (h *Handler) IAMAction(r *http.Request) string {
+	op, found := strings.CutPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+	if !found || op == "" {
+		return ""
+	}
+
+	return "aws-marketplace:" + op
+}
+
 // ExtractResource returns the operation name; the API has no single resource key.
 func (h *Handler) ExtractResource(c *echo.Context) string { return h.ExtractOperation(c) }
 

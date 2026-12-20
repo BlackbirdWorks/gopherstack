@@ -65,7 +65,6 @@ func TargetGates() map[string][]string {
 		"KinesisAnalyticsV2":            {"KinesisAnalytics_20180523."},
 		"Lightsail":                     {"Lightsail_20161128."},
 		"MarketplaceEntitlementService": {"AWSMPEntitlementService."},
-		"MarketplaceMetering":           {"AWSMPMeteringService."},
 		"MediaStore":                    {"MediaStore_20170901."},
 		"NetworkFirewall":               {"NetworkFirewall_20201112."},
 		"OpsWorks":                      {"OpsWorks_20130218."},
@@ -168,6 +167,10 @@ func AltGates() map[string]service.AltGate {
 		},
 		"Route53RecoveryCluster": {
 			Target: []string{"ToggleCustomerAPI."}, Scope: []string{"route53-recovery-cluster"},
+		},
+		"MarketplaceMetering": {
+			Target: []string{"AWSMPMeteringService."},
+			Path:   []string{"/_gopherstack/marketplace/"},
 		},
 		"MediaStoreData": {UserAgent: []string{"mediastore"}},
 		"CognitoIDP": {

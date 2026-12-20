@@ -1,9 +1,9 @@
 ---
 service: codegurureviewer
 sdk_module: aws-sdk-go-v2/service/codegurureviewer@v1.44.0
-last_audit_commit: 8d07d8213
-last_audit_date: 2026-10-18
-overall: B            # all 14 SDK operations are backed by real state and verified through the SDK client in-package; B until an SDK-driven integration suite exists and the open items close.
+last_audit_commit: 17d1c1d89
+last_audit_date: 2026-12-19
+overall: A            # 2026-12-19: SDK-driven integration suite added (S3 review, recommendations, feedback, tags); no open items.
 ops:
   AssociateRepository: {wire: ok, errors: ok, state: ok, persist: ok, note: "exactly one Repository member; CodeCommit repo checked against the CodeCommit emulator, S3 bucket must start with codeguru-reviewer- and exist in the S3 emulator, Bitbucket/GHES need a ConnectionArn and are stored; Associating settles to Associated after the lifecycle window; duplicate live association is ConflictException; ClientRequestToken replays"}
   CreateCodeReview: {wire: ok, errors: ok, state: ok, persist: ok, note: "RepositoryAnalysis only (as the SDK documents); runs the rule set over the real files of the CodeCommit branch or the S3 .zip; Pending until the window passes, then Completed or Failed with StateReason; name unique per backend (ConflictException); association must be Associated"}
@@ -49,3 +49,9 @@ Pass 2026-11-13: AssociateRepository KMSKeyDetails.KMSKeyId (CUSTOMER_MANAGED_CM
 - Error codes per operation (NotFoundException for associations, ResourceNotFoundException for reviews, feedback and tags) are an emulator choice; the SDK documents the exception set but not which operation raises which
 - ListCodeReviews Type=PullRequest stays empty: CreateCodeReview only creates RepositoryAnalysis reviews and a pull-request review is opened by a provider webhook the emulator does not receive.
 - ConnectionArn of Bitbucket and GitHub Enterprise Server associations is validated as an ARN and stored, not looked up in the CodeConnections emulator: API_RepositoryAssociation.html names no error for an unknown connection.
+
+## Integration tests
+
+SDK-driven against the real server in test/integration/codegurureviewer_parity_test.go:
+
+- `TestIntegration_CodeGuruReviewer_S3ReviewAndFeedback`

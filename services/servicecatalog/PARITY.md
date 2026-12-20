@@ -1,9 +1,9 @@
 ---
 service: servicecatalog
 sdk_module: aws-sdk-go-v2/service/servicecatalog@v1.51.0
-last_audit_commit: e1a1dfbea
-last_audit_date: 2026-10-18
-overall: B            # all 90 SDK operations are backed by real state, provisioning runs through the CloudFormation backend (stacks and StackSets) and everything is verified through the SDK client in-package and against the full composition; B until the open items below close.
+last_audit_commit: 17d1c1d89
+last_audit_date: 2026-12-19
+overall: A            # 2026-12-19: SDK-driven integration suite added (portfolio, product from an S3 template, provision, outputs, terminate); no open items.
 ops:
   AcceptPortfolioShare: {wire: ok, errors: ok, state: ok, persist: ok, note: "imported portfolios become visible to the recipient account"}
   AssociateBudgetWithResource: {wire: ok, errors: ok, state: ok, persist: ok, note: "budget must exist in the Budgets backend when it is wired"}
@@ -148,3 +148,9 @@ Accept/RejectPortfolioShare with PortfolioShareType AWS_SERVICECATALOG return Re
 - Notify*EngineWorkflowResult: API_NotifyProvisionProductEngineWorkflowResult.html describes the token only as handed to the external engine; the emulator has no engine channel, issues wf-<RecordId> and accepts it back.
 - SearchProducts: a caller with no resolved principal sees every accessible portfolio; a resolved non-root identity needs a principal association. The documentation does not describe unauthenticated callers.
 - TerminateProvisionedProduct on a product under change returns InvalidParametersException (a modeled shape of the service); API_TerminateProvisionedProduct.html models only ResourceNotFoundException and does not describe the in-flight case.
+
+## Integration tests
+
+SDK-driven against the real server in test/integration/servicecatalog_parity_test.go:
+
+- `TestIntegration_ServiceCatalog_ProvisionLifecycle`

@@ -9,19 +9,22 @@
 | --- | --- |
 | PARITY entries audited | 26 (25 ok, 1 gap) |
 | Feature families | 8 (8 ok) |
-| Known gaps | none |
-| Structural gaps (can't be emulated) | 4 |
+| Known gaps | 3 |
+| Structural gaps (can't be emulated) | 1 |
 | Deferred items | 0 |
 | Resource leaks | clean |
+
+### Known gaps
+
+- XXHASH64/XXHASH3/XXHASH128 checksums are not modeled; buildable with an XXH3 dependency (latest version) plus checksum plumbing in put, multipart and copy
+- x-amz-mfa: the token value is never validated against an MFA device model (an IAM virtual MFA device exists to validate against)
+- CreateBucket x-amz-bucket-namespace and PutBucketPolicy x-amz-confirm-remove-self-bucket-access are not modeled
 
 ### Structural gaps
 
 These do not block an A grade — no implementation could produce real data here because the underlying data source cannot exist in an emulator.
 
-- x-amz-mfa: a missing token is AccessDenied when MFA Delete is enabled, but the token value is never validated: no MFA device model.
-- XXHASH64/XXHASH3/XXHASH128 checksums: the module carries no XXH3/XXH128 implementation (xxhash/v2 is an indirect XXH64-only dependency) and go.mod must not change; the fields are not modeled.
 - Replication and per-storage-class request metrics, SelectRequests/SelectBytes* metrics: no per-request replication or storage-class traffic model.
-- CreateBucket x-amz-bucket-namespace and PutBucketPolicy x-amz-confirm-remove-self-bucket-access: no account-regional namespace or self-lockout policy evaluation exists.
 
 ## More
 

@@ -1,9 +1,9 @@
 ---
 service: globalaccelerator
 sdk_module: aws-sdk-go-v2/service/globalaccelerator@v1.46.0
-last_audit_commit: 0f1a634b0
-last_audit_date: 2026-10-17
-overall: B            # all 56 SDK operations are backed by real state and verified through the real SDK client in-package; B until the Docker integration test (test/integration/globalaccelerator_test.go) has run in CI and the open items below close.
+last_audit_commit: 17d1c1d89
+last_audit_date: 2026-12-19
+overall: A            # 2026-12-19: existing SDK-driven integration test green; AccessDeniedException item closed (the shared --enforce-iam middleware already denies globalaccelerator:* calls with AccessDeniedException).
 ops:
   AddCustomRoutingEndpoints: {wire: ok, errors: ok, state: ok, persist: ok, note: "subnet CIDR resolved through EC2 (SubnetResolver); listener port capacity enforced"}
   AddEndpoints: {wire: ok, errors: ok, state: ok, persist: ok}
@@ -71,8 +71,7 @@ families:
   CloudFormation: {status: ok, note: "AWS::GlobalAccelerator::Accelerator, Listener, EndpointGroup and CrossAccountAttachment provision, update in place and delete through the backend; Ref is the ARN and GetAtt covers AcceleratorArn, DnsName, DualStackDnsName, Ipv4Addresses, Ipv6Addresses, ListenerArn, EndpointGroupArn, AttachmentArn (list attributes are comma-joined)."}
   Tags: {status: ok, note: "Accelerators (either kind) and attachments are taggable; listener and endpoint group ARNs are rejected with InvalidArgumentException."}
 gaps: []
-items_still_open:
-  - AccessDeniedException: never raised; IAM authorization is out of scope (BYOIP ownership has no ownership source to check)
+items_still_open: []
 structural_gaps:
   - "No data plane: nothing listens on the anycast addresses or DnsName, custom routing port mappings route no packets, and endpoint health is modeled (INITIAL then HEALTHY after the dwell) because no health checker or real endpoint exists."
   - "BYOIP authorization context is not cryptographically verified and FAILED_* states are never entered: there is no RIR/ROA source to fail against."
@@ -98,3 +97,9 @@ Emulator choices the SDK does not document, kept here so a later audit can re-ch
 - IpSets.IpAddressDetails is omitted: API_IpAddressDetail documents NetworkZone only as a string of at most 24 characters with no values, so none is fabricated.
 - Organizations principals of a cross-account attachment (organization and OU ARNs) expand to member accounts through the Organizations backend when it is wired; without it only exact account IDs match.
 - ListCrossAccountResources with AcceleratorArn returns only the resources that accelerator already uses; the SDK doc does not say which way the filter points.
+
+## Integration tests
+
+SDK-driven against the real server in test/integration/globalaccelerator_test.go:
+
+- `TestIntegration_GlobalAccelerator_Lifecycle and siblings`

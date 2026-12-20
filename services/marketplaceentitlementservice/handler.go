@@ -16,7 +16,10 @@ import (
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 )
 
-const targetPrefix = "AWSMPEntitlementService."
+const (
+	targetPrefix = "AWSMPEntitlementService."
+	iamPrefix    = "aws-marketplace:"
+)
 
 // Handler serves the Marketplace Entitlement Service awsjson1.1 API.
 type Handler struct {
@@ -95,13 +98,28 @@ func (h *Handler) RouteMatcher() service.Matcher {
 func (h *Handler) MatchPriority() int { return service.PriorityHeaderExact }
 
 // ExtractOperation returns the operation name from X-Amz-Target.
-func (h *Handler) ExtractOperation(c *echo.Context) string {
-	r := c.Request()
+func (h *Handler) ExtractOperation(c *echo.Context) string { return operationOf(c.Request()) }
+
+func operationOf(r *http.Request) string {
 	if service.IsRPCv2CBORRequest(r, cborServicePath) {
 		return service.ExtractRPCv2CBOROperation(r.URL.Path, cborServicePath)
 	}
 
 	return strings.TrimPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+}
+
+// IAMAction returns the aws-marketplace IAM action a request is authorized as, or "" for a foreign request.
+func (h *Handler) IAMAction(r *http.Request) string {
+	if !strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix) &&
+		!service.IsRPCv2CBORRequest(r, cborServicePath) {
+		return ""
+	}
+
+	if op := operationOf(r); op != "" {
+		return iamPrefix + op
+	}
+
+	return ""
 }
 
 // ExtractResource returns the operation name; the API has no single resource key.

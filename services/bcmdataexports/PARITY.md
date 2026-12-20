@@ -1,9 +1,9 @@
 ---
 service: bcmdataexports
 sdk_module: aws-sdk-go-v2/service/bcmdataexports@v1.26.0
-last_audit_commit: 4ae40e79e
-last_audit_date: 2026-10-18
-overall: B            # all 12 SDK operations are state-backed and SDK-driven in-package; B until a Docker integration test runs and the open items close.
+last_audit_commit: 17d1c1d89
+last_audit_date: 2026-12-19
+overall: A            # 2026-12-19: SDK-driven integration suite added (export lifecycle through delivery, tables); no open items.
 ops:
   CreateExport: {wire: ok, errors: ok, state: ok, persist: ok, note: "validates name, S3 destination, Format/Compression combos, SYNCHRONOUS cadence, table names and properties, and parses the query (columns checked against the table schema); starts an execution; 50-export quota"}
   GetExport: {wire: ok, errors: ok, state: ok, persist: ok, note: "timestamps are RFC 3339 strings (schema timestampFormat date-time), not epoch numbers"}
@@ -46,3 +46,11 @@ Timestamps in ExportStatus and ExecutionStatus use the date-time format: sending
 - CARBON_EMISSIONS and COST_OPTIMIZATION_RECOMMENDATIONS: schemas only; exports contain headers and no rows because no emissions or recommendation data source exists in the emulator and rows are never fabricated.
 - Manifest: delivery locations (one manifest in overwrite mode, a second per-execution copy in create-new mode) and the additionalOutputFiles section follow the documented layout; the spelling of the remaining manifest keys (columns, file list, time period) is not published.
 - Error bodies: ServiceQuotaExceeded QuotaCode and Throttling QuotaCode/ServiceCode are not set (Service Quotas codes are not published; throttling is never raised); query-parser validation errors report Reason other without Fields.
+
+## Integration tests
+
+SDK-driven against the real server in test/integration/bcmdataexports_parity_test.go and billing_parity_test.go:
+
+- `TestIntegration_BCMDataExports_ExportLifecycle`
+- `TestIntegration_BCMDataExports_Tables`
+- `TestIntegration_BCMDataExports_NotFoundFields`
