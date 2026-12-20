@@ -181,6 +181,12 @@ func applyPostChecksumFields(put *s3.PutObjectInput, fields map[string]string) {
 		put.ChecksumMD5 = ptrconv.NilIfEmpty(fields["x-amz-checksum-md5"])
 	case ChecksumSHA512:
 		put.ChecksumSHA512 = ptrconv.NilIfEmpty(fields["x-amz-checksum-sha512"])
+	case ChecksumXXHASH64:
+		put.ChecksumXXHASH64 = ptrconv.NilIfEmpty(fields["x-amz-checksum-xxhash64"])
+	case ChecksumXXHASH3:
+		put.ChecksumXXHASH3 = ptrconv.NilIfEmpty(fields["x-amz-checksum-xxhash3"])
+	case ChecksumXXHASH128:
+		put.ChecksumXXHASH128 = ptrconv.NilIfEmpty(fields["x-amz-checksum-xxhash128"])
 	}
 }
 

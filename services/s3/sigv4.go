@@ -97,7 +97,7 @@ func (h *S3Handler) verifyHeaderAuth(
 	// Off by default: only the credential scope (used for region routing) is
 	// required unless a secret is configured. Many callers in this stack sign
 	// with a Credential-only header purely to convey the region scope.
-	if h.PresignSecret == "" {
+	if h.effectiveSecret(ctx) == "" {
 		return true
 	}
 
@@ -142,7 +142,7 @@ func (h *S3Handler) resolveSigningSecret(
 ) (string, bool) {
 	sessionToken := r.Header.Get(headerAmzSessionToken)
 	if sessionToken == "" {
-		return h.PresignSecret, true
+		return h.effectiveSecret(ctx), true
 	}
 
 	_, secret, ok := h.Backend.ExpressSessionSecret(scope.accessKeyID, sessionToken)

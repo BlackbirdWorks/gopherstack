@@ -320,6 +320,9 @@ func (h *S3Handler) writeCopyResponse(
 		ChecksumCRC64NVME: aws.ToString(destVer.ChecksumCRC64NVME),
 		ChecksumMD5:       aws.ToString(destVer.ChecksumMD5),
 		ChecksumSHA512:    aws.ToString(destVer.ChecksumSHA512),
+		ChecksumXXHASH64:  aws.ToString(destVer.ChecksumXXHASH64),
+		ChecksumXXHASH3:   aws.ToString(destVer.ChecksumXXHASH3),
+		ChecksumXXHASH128: aws.ToString(destVer.ChecksumXXHASH128),
 		ChecksumSHA1:      aws.ToString(destVer.ChecksumSHA1),
 		ChecksumSHA256:    aws.ToString(destVer.ChecksumSHA256),
 	})
@@ -351,6 +354,12 @@ func copyChecksumAlgorithm(r *http.Request, srcVer *s3.GetObjectOutput) types.Ch
 		return types.ChecksumAlgorithmMd5
 	case srcVer.ChecksumSHA512 != nil:
 		return types.ChecksumAlgorithmSha512
+	case srcVer.ChecksumXXHASH64 != nil:
+		return types.ChecksumAlgorithmXxhash64
+	case srcVer.ChecksumXXHASH3 != nil:
+		return types.ChecksumAlgorithmXxhash3
+	case srcVer.ChecksumXXHASH128 != nil:
+		return types.ChecksumAlgorithmXxhash128
 	default:
 		return ""
 	}

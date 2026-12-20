@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/gopherstack/pkgs/store"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
 
@@ -54,12 +55,23 @@ const defaultRegionName = config.DefaultRegion
 
 // objectChecksums holds the optional checksum values supplied with a PutObject request.
 type objectChecksums struct {
-	crc32, crc32c, sha1, sha256, crc64nvme, md5, sha512 *string
+	crc32, crc32c, sha1, sha256, crc64nvme, md5, sha512, xxhash64, xxhash3, xxhash128 *string
+}
+
+// checksumsFromInput collects the checksum values a PutObjectInput carries.
+func checksumsFromInput(input *s3.PutObjectInput) objectChecksums {
+	return objectChecksums{
+		crc32: input.ChecksumCRC32, crc32c: input.ChecksumCRC32C,
+		sha1: input.ChecksumSHA1, sha256: input.ChecksumSHA256,
+		crc64nvme: input.ChecksumCRC64NVME, md5: input.ChecksumMD5, sha512: input.ChecksumSHA512,
+		xxhash64: input.ChecksumXXHASH64, xxhash3: input.ChecksumXXHASH3, xxhash128: input.ChecksumXXHASH128,
+	}
 }
 
 func (c *objectChecksums) any() bool {
 	return c.crc32 != nil || c.crc32c != nil || c.sha1 != nil || c.sha256 != nil ||
-		c.crc64nvme != nil || c.md5 != nil || c.sha512 != nil
+		c.crc64nvme != nil || c.md5 != nil || c.sha512 != nil ||
+		c.xxhash64 != nil || c.xxhash3 != nil || c.xxhash128 != nil
 }
 
 func (c *objectChecksums) slot(algo string) **string {
@@ -78,6 +90,12 @@ func (c *objectChecksums) slot(algo string) **string {
 		return &c.md5
 	case ChecksumSHA512:
 		return &c.sha512
+	case ChecksumXXHASH64:
+		return &c.xxhash64
+	case ChecksumXXHASH3:
+		return &c.xxhash3
+	case ChecksumXXHASH128:
+		return &c.xxhash128
 	default:
 		return nil
 	}

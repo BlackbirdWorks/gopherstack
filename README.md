@@ -138,7 +138,7 @@ Each service links to a page with its audited operations and known gaps, generat
 | [Data Lifecycle Manager](services/dlm/README.md) | A | 8 | clean |
 | [EFS](services/efs/README.md) | A | 32 | 1 deferred |
 | [FSx](services/fsx/README.md) | A | — | 13 families; 2 structural gaps |
-| [S3](services/s3/README.md) | B | 26 | 3 gaps; 1 structural gap |
+| [S3](services/s3/README.md) | B | 30 | 1 gap; 1 structural gap |
 | [S3 Control](services/s3control/README.md) | A | 44 | 1 gap; 6 structural gaps; 2 deferred |
 | [S3 Files](services/s3files/README.md) | A | 22 | 1 structural gap |
 | [S3 Glacier](services/glacier/README.md) | A | 33 | clean |

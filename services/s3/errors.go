@@ -90,6 +90,9 @@ var (
 	ErrCopySelfNoChange           = errors.New("CopySelfNoChange")
 	ErrEntityTooSmall             = errors.New("EntityTooSmall")
 	ErrAccessDenied               = errors.New(errAccessDenied)
+	ErrPolicySelfLockout          = errors.New("InvalidRequest: policy removes own bucket policy access")
+	ErrMFARequired                = errors.New("AccessDenied: MFA required")
+	ErrInvalidMFAToken            = errors.New("AccessDenied: invalid MFA token")
 	ErrKeyTooLongError            = errors.New("KeyTooLongError")
 	ErrSSECRequired               = errors.New("InvalidRequest")
 	// ErrMalformedXML is returned when an XML request body cannot be decoded.
@@ -148,7 +151,31 @@ func errorTable() []s3ErrorEntry {
 
 	table = append(table, objectLockWriteErrorTable()...)
 
-	return append(table, annotationErrorTable()...)
+	table = append(table, annotationErrorTable()...)
+
+	return append(table, mfaPolicyErrorTable()...)
+}
+
+// mfaPolicyErrorTable maps the MFA Delete and bucket-policy lock-out errors.
+func mfaPolicyErrorTable() []s3ErrorEntry {
+	return []s3ErrorEntry{
+		{ErrPolicySelfLockout, s3ErrorInfo{
+			"InvalidRequest",
+			"The policy would remove your permission to change this bucket policy; " +
+				"set x-amz-confirm-remove-self-bucket-access to true to confirm.",
+			http.StatusBadRequest,
+		}},
+		{ErrMFARequired, s3ErrorInfo{
+			errAccessDenied,
+			"Mfa Authentication must be used for this request",
+			http.StatusForbidden,
+		}},
+		{ErrInvalidMFAToken, s3ErrorInfo{
+			errAccessDenied,
+			"Invalid MFA One Time Pass Code",
+			http.StatusForbidden,
+		}},
+	}
 }
 
 // objectLockWriteErrorTable maps the Object Lock write-path errors.

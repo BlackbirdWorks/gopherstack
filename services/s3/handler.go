@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/gopherstack/pkgs/apptrace"
 	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/config"
+	"github.com/blackbirdworks/gopherstack/pkgs/credcheck"
 	"github.com/blackbirdworks/gopherstack/pkgs/cwmetric"
 	"github.com/blackbirdworks/gopherstack/pkgs/httputils"
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
@@ -44,14 +45,17 @@ const (
 	tagKeyValueParts = 2
 	defaultMaxKeys   = 1000
 
-	ChecksumCRC32   = "CRC32"
-	ChecksumCRC32C  = "CRC32C"
-	ChecksumSHA1    = "SHA1"
-	ChecksumSHA256  = "SHA256"
-	ChecksumSHA512  = "SHA512"
-	ChecksumMD5     = "MD5"
-	storageStandard = "STANDARD"
-	statusEnabled   = "Enabled"
+	ChecksumCRC32     = "CRC32"
+	ChecksumCRC32C    = "CRC32C"
+	ChecksumSHA1      = "SHA1"
+	ChecksumSHA256    = "SHA256"
+	ChecksumSHA512    = "SHA512"
+	ChecksumXXHASH64  = "XXHASH64"
+	ChecksumXXHASH3   = "XXHASH3"
+	ChecksumXXHASH128 = "XXHASH128"
+	ChecksumMD5       = "MD5"
+	storageStandard   = "STANDARD"
+	statusEnabled     = "Enabled"
 
 	maxDeleteObjects = 1000
 )
@@ -61,6 +65,9 @@ const (
 //nolint:revive // Stuttering preferred here for clarity per Plan.md
 type S3Handler struct {
 	kmsKeys         KMSKeyChecker
+	mfaValidator    MFATokenValidator
+	creds           *credcheck.Store
+	clock           func() time.Time
 	notifyAuth      roleauth.Authorizer
 	notificationCtx context.Context
 	Backend         StorageBackend
@@ -268,6 +275,12 @@ func (h *S3Handler) Handler() echo.HandlerFunc {
 	}
 }
 
+func logS3Request(ctx context.Context, method, bucket, key string) {
+	if logger.Enabled(ctx, slog.LevelDebug) {
+		logger.Load(ctx).DebugContext(ctx, "S3 request", "method", method, "bucket", bucket, "key", key)
+	}
+}
+
 func (h *S3Handler) serveHandler() echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		ctx := c.Request().Context()
@@ -279,8 +292,17 @@ func (h *S3Handler) serveHandler() echo.HandlerFunc {
 		region := regionFromRequest(c.Request(), h.DefaultRegion)
 		ctx = context.WithValue(ctx, regionContextKey{}, region)
 
+		ctx, ok := h.checkCredentials(ctx, c.Response(), c.Request())
+		if !ok {
+			return nil
+		}
+
 		requestWithCtx := c.Request().WithContext(ctx)
 		c.SetRequest(requestWithCtx)
+
+		origResp := c.Response()
+		c.SetResponse(&xmlnsWriter{ResponseWriter: origResp})
+		defer c.SetResponse(origResp)
 
 		sw := httputils.NewResponseWriter(c.Response())
 		// Set standard S3 headers for every response for realism and SDK compatibility.
@@ -325,18 +347,7 @@ func (h *S3Handler) serveHandler() echo.HandlerFunc {
 
 		metrics.bucket = bucketName
 
-		if logger.Enabled(ctx, slog.LevelDebug) {
-			logger.Load(ctx).DebugContext(
-				ctx,
-				"S3 request",
-				"method",
-				requestWithCtx.Method,
-				"bucket",
-				bucketName,
-				"key",
-				key,
-			)
-		}
+		logS3Request(ctx, requestWithCtx.Method, bucketName, key)
 
 		if bucketName == "" {
 			h.handleRootRequest(ctx, sw, requestWithCtx)
@@ -658,6 +669,10 @@ func (h *S3Handler) Purge(ctx context.Context, cutoff time.Time) {
 // Reset clears all in-memory state from the backend. It is used by the
 // POST /_gopherstack/reset endpoint for CI pipelines and rapid local development.
 func (h *S3Handler) Reset() {
+	if h.creds != nil {
+		h.creds.Reset()
+	}
+
 	if b, ok := h.Backend.(*InMemoryBackend); ok {
 		b.Reset()
 	}

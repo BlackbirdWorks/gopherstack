@@ -557,6 +557,19 @@ func writeCreateBucketError(ctx context.Context, w http.ResponseWriter, r *http.
 	}
 }
 
+// resolveCreateBucketRegion falls back from the body region to the signing region, then us-east-1.
+func resolveCreateBucketRegion(ctx context.Context, region string) string {
+	if region != "" {
+		return region
+	}
+
+	if contextRegion, ok := ctx.Value(regionContextKey{}).(string); ok && contextRegion != "" {
+		return contextRegion
+	}
+
+	return defaultRegionName
+}
+
 func (h *S3Handler) createBucket(
 	ctx context.Context,
 	w http.ResponseWriter,
@@ -575,16 +588,12 @@ func (h *S3Handler) createBucket(
 		return
 	}
 
-	// If region not in body, try to get from context (extracted from Authorization header)
-	if region == "" {
-		if contextRegion, ok := ctx.Value(regionContextKey{}).(string); ok && contextRegion != "" {
-			region = contextRegion
-		}
-	}
+	region = resolveCreateBucketRegion(ctx, region)
 
-	// Default to us-east-1 if still empty
-	if region == "" {
-		region = defaultRegionName
+	if nsErr := validateBucketNamespace(ctx, r, bucketName, region); nsErr != nil {
+		WriteError(ctx, w, r, nsErr)
+
+		return
 	}
 
 	input := &s3.CreateBucketInput{

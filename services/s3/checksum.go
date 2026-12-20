@@ -12,6 +12,9 @@ import (
 	"hash/crc64"
 	"net/http"
 	"strings"
+
+	"github.com/cespare/xxhash/v2"
+	"github.com/zeebo/xxh3"
 )
 
 // ChecksumCRC64NVME is the algorithm name for CRC64/NVME checksums.
@@ -78,6 +81,12 @@ func newHasherForAlgo(algo string) (hash.Hash, bool) {
 		return md5.New(), true //nolint:gosec // S3 checksum algorithm, not a security use of MD5
 	case ChecksumSHA512:
 		return sha512.New(), true
+	case ChecksumXXHASH64:
+		return xxhash.New(), true
+	case ChecksumXXHASH3:
+		return xxh3.New(), true
+	case ChecksumXXHASH128:
+		return xxh3.New128(), true
 	default:
 		return nil, false
 	}

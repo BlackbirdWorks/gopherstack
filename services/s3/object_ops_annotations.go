@@ -91,6 +91,9 @@ func (h *S3Handler) putObjectAnnotation(
 		ChecksumCRC64NVME: extra.crc64nvme,
 		ChecksumMD5:       extra.md5,
 		ChecksumSHA512:    extra.sha512,
+		ChecksumXXHASH64:  extra.xxhash64,
+		ChecksumXXHASH3:   extra.xxhash3,
+		ChecksumXXHASH128: extra.xxhash128,
 		ObjectIfMatch:     ptrconv.NilIfEmpty(r.Header.Get("X-Amz-Object-If-Match")),
 	})
 	if err != nil {
@@ -108,6 +111,9 @@ func (h *S3Handler) putObjectAnnotation(
 		ChecksumCRC64NVME: out.ChecksumCRC64NVME,
 		ChecksumMD5:       out.ChecksumMD5,
 		ChecksumSHA512:    out.ChecksumSHA512,
+		ChecksumXXHASH64:  out.ChecksumXXHASH64,
+		ChecksumXXHASH3:   out.ChecksumXXHASH3,
+		ChecksumXXHASH128: out.ChecksumXXHASH128,
 	})
 	setObjectVersionHeader(w, out.ObjectVersionId)
 
@@ -154,6 +160,9 @@ func (h *S3Handler) getObjectAnnotation(
 		ChecksumCRC64NVME: out.ChecksumCRC64NVME,
 		ChecksumMD5:       out.ChecksumMD5,
 		ChecksumSHA512:    out.ChecksumSHA512,
+		ChecksumXXHASH64:  out.ChecksumXXHASH64,
+		ChecksumXXHASH3:   out.ChecksumXXHASH3,
+		ChecksumXXHASH128: out.ChecksumXXHASH128,
 	})
 	setObjectVersionHeader(w, out.ObjectVersionId)
 

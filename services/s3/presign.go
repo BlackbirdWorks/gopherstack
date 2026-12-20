@@ -164,10 +164,10 @@ func (h *S3Handler) validatePresignedRequest(
 
 	// Opt-in cryptographic signature verification. Off by default (empty
 	// secret) so presigned URLs are accepted on structure+expiry alone.
-	if h.PresignSecret != "" &&
-		!h.verifyPresignedSignature(r, credParts, dateStr, signedHeaders, signature) {
+	if secret := h.effectiveSecret(ctx); secret != "" &&
+		!h.verifyPresignedSignature(r, secret, credParts, dateStr, signedHeaders, signature) {
 		httputils.WriteS3ErrorResponse(ctx, w, r, ErrorResponse{
-			Code: errAccessDenied,
+			Code: errSignatureMismatch,
 			Message: "The request signature we calculated does not match the signature you " +
 				"provided. Check your key and signing method.",
 		}, http.StatusForbidden)
@@ -243,6 +243,7 @@ func (h *S3Handler) validateSigV2QueryPresign(
 // secret. Returns true on a match.
 func (h *S3Handler) verifyPresignedSignature(
 	r *http.Request,
+	secret string,
 	credParts []string,
 	amzDate, signedHeaders, providedSig string,
 ) bool {
@@ -262,7 +263,7 @@ func (h *S3Handler) verifyPresignedSignature(
 		hexSHA256(canonicalReq),
 	}, "\n")
 
-	signingKey := derivePresignSigningKey(h.PresignSecret, scopeDate, region, service)
+	signingKey := derivePresignSigningKey(secret, scopeDate, region, service)
 	expected := hex.EncodeToString(hmacSHA256Bytes(signingKey, stringToSign))
 
 	return hmac.Equal([]byte(expected), []byte(providedSig))

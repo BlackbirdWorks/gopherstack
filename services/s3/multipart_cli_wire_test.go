@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/gopherstack/services/s3"
 )
 
 func TestCompleteMultipartUpload_CLIWireShape(t *testing.T) {
@@ -49,8 +51,8 @@ func TestCompleteMultipartUpload_CLIWireShape(t *testing.T) {
 
 			payload := "0123456789"
 			framed := fmt.Sprintf(
-				"%x\r\n%s\r\n0\r\nx-amz-checksum-crc64nvme:AAAAAAAAAAA=\r\n\r\n",
-				len(payload), payload,
+				"%x\r\n%s\r\n0\r\nx-amz-checksum-crc64nvme:%s\r\n\r\n",
+				len(payload), payload, s3.CalculateCRC64NVME([]byte(payload)),
 			)
 			rec = doRequest(handler, http.MethodPut,
 				"/cli-bkt/big.bin?partNumber=1&uploadId="+created.UploadID, strings.NewReader(framed),
@@ -67,7 +69,7 @@ func TestCompleteMultipartUpload_CLIWireShape(t *testing.T) {
     <Part>
         <ETag>` + tt.etag(rec.Header().Get("ETag")) + `</ETag>
          <PartNumber>1</PartNumber>
-         <ChecksumCRC64NVME>AAAAAAAAAAA=</ChecksumCRC64NVME>
+         <ChecksumCRC64NVME>` + s3.CalculateCRC64NVME([]byte(payload)) + `</ChecksumCRC64NVME>
     </Part>
 </CompleteMultipartUpload>`
 			rec = doRequest(handler, http.MethodPost, "/cli-bkt/big.bin?uploadId="+created.UploadID,

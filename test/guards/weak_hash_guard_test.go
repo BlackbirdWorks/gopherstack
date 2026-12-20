@@ -127,6 +127,7 @@ func allowedWeakHashFiles() map[string]string {
 		// checksum echoed on the wire, never a credential.
 		"services/kafkaconnect/cross_service.go":   "MSK Connect FileMd5 parity, verified",
 		"services/cloudfront/dataplane_signing.go": "CloudFront signed URLs and cookies are RSA-SHA1, verified",
+		"pkgs/totp/totp.go":                        "RFC 6238 TOTP mandates HMAC-SHA1",
 
 		// Pre-existing at the time this guard was added, and NOT individually
 		// audited. Each is presumed an AWS-protocol requirement -- S3 ETags are
@@ -137,7 +138,6 @@ func allowedWeakHashFiles() map[string]string {
 		// were reviewed. Auditing them is worth its own pass.
 		"pkgs/httputils/pool.go":                                  "pre-existing, unaudited",
 		"services/codeconnections/repository_sync.go":             "pre-existing, unaudited",
-		"services/cognitoidp/totp.go":                             "pre-existing, unaudited",
 		"services/ec2/key_pairs.go":                               "pre-existing, unaudited",
 		"services/kinesis/shards.go":                              "pre-existing, unaudited",
 		"services/kinesisanalyticsv2/application_update_apply.go": "pre-existing, unaudited",

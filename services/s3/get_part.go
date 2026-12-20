@@ -75,6 +75,9 @@ func inProgressPart(upload *StoredMultipartUpload, partNumber int32) (*s3.GetPar
 		ChecksumSHA1:          part.ChecksumSHA1,
 		ChecksumSHA256:        part.ChecksumSHA256,
 		ChecksumSHA512:        part.ChecksumSHA512,
+		ChecksumXXHASH64:      part.ChecksumXXHASH64,
+		ChecksumXXHASH3:       part.ChecksumXXHASH3,
+		ChecksumXXHASH128:     part.ChecksumXXHASH128,
 	}, nil
 }
 
@@ -172,6 +175,9 @@ func (b *InMemoryBackend) completedPart(
 		ChecksumSHA1:          part.ChecksumSHA1,
 		ChecksumSHA256:        part.ChecksumSHA256,
 		ChecksumSHA512:        part.ChecksumSHA512,
+		ChecksumXXHASH64:      part.ChecksumXXHASH64,
+		ChecksumXXHASH3:       part.ChecksumXXHASH3,
+		ChecksumXXHASH128:     part.ChecksumXXHASH128,
 	}
 
 	if ver.VersionID != NullVersion {
@@ -222,6 +228,8 @@ func (h *S3Handler) getPart(
 		StorageClass: string(out.StorageClass), ChecksumCRC32: out.ChecksumCRC32, ChecksumCRC32C: out.ChecksumCRC32C,
 		ChecksumCRC64NVME: out.ChecksumCRC64NVME, ChecksumMD5: out.ChecksumMD5, ChecksumSHA1: out.ChecksumSHA1,
 		ChecksumSHA256: out.ChecksumSHA256, ChecksumSHA512: out.ChecksumSHA512,
+		ChecksumXXHASH64: out.ChecksumXXHASH64, ChecksumXXHASH3: out.ChecksumXXHASH3,
+		ChecksumXXHASH128: out.ChecksumXXHASH128,
 	})
 	setSSEHeaders(
 		w,

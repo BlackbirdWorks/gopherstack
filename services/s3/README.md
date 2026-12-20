@@ -7,18 +7,16 @@
 
 | Metric | Value |
 | --- | --- |
-| PARITY entries audited | 26 (25 ok, 1 gap) |
+| PARITY entries audited | 30 (29 ok, 1 gap) |
 | Feature families | 8 (8 ok) |
-| Known gaps | 3 |
+| Known gaps | 1 |
 | Structural gaps (can't be emulated) | 1 |
 | Deferred items | 0 |
 | Resource leaks | clean |
 
 ### Known gaps
 
-- XXHASH64/XXHASH3/XXHASH128 checksums are not modeled; buildable with an XXH3 dependency (latest version) plus checksum plumbing in put, multipart and copy
-- x-amz-mfa: the token value is never validated against an MFA device model (an IAM virtual MFA device exists to validate against)
-- CreateBucket x-amz-bucket-namespace and PutBucketPolicy x-amz-confirm-remove-self-bucket-access are not modeled
+- GetBucketMetadataConfiguration returns the stored create body, not the server-computed MetadataConfigurationResult (DestinationResult needs S3 Tables table-bucket ARN/namespace provisioning this backend does not model); see the ops row
 
 ### Structural gaps
 

@@ -272,7 +272,7 @@ func (h *S3Handler) serveObjectBody(
 // GetObject result. Lives outside getObject so the parent function fits
 // under the funlen cap.
 func buildGetObjectDetails(ver *s3.GetObjectOutput) objectCommonDetails {
-	return objectCommonDetails{
+	details := objectCommonDetails{
 		Metadata:                  ver.Metadata,
 		ETag:                      ver.ETag,
 		ContentType:               ver.ContentType,
@@ -280,13 +280,6 @@ func buildGetObjectDetails(ver *s3.GetObjectOutput) objectCommonDetails {
 		LastModified:              ver.LastModified,
 		VersionID:                 ver.VersionId,
 		StorageClass:              string(ver.StorageClass),
-		ChecksumCRC32:             ver.ChecksumCRC32,
-		ChecksumCRC32C:            ver.ChecksumCRC32C,
-		ChecksumSHA1:              ver.ChecksumSHA1,
-		ChecksumSHA256:            ver.ChecksumSHA256,
-		ChecksumCRC64NVME:         ver.ChecksumCRC64NVME,
-		ChecksumMD5:               ver.ChecksumMD5,
-		ChecksumSHA512:            ver.ChecksumSHA512,
 		ChecksumType:              string(ver.ChecksumType),
 		SSEAlgorithm:              string(ver.ServerSideEncryption),
 		SSEKMSKeyID:               aws.ToString(ver.SSEKMSKeyId),
@@ -299,6 +292,13 @@ func buildGetObjectDetails(ver *s3.GetObjectOutput) objectCommonDetails {
 		ObjectLockRetainUntilDate: ver.ObjectLockRetainUntilDate,
 		Restore:                   ver.Restore,
 	}
+	details.setChecksums(objectChecksums{
+		crc32: ver.ChecksumCRC32, crc32c: ver.ChecksumCRC32C, sha1: ver.ChecksumSHA1, sha256: ver.ChecksumSHA256,
+		crc64nvme: ver.ChecksumCRC64NVME, md5: ver.ChecksumMD5, sha512: ver.ChecksumSHA512,
+		xxhash64: ver.ChecksumXXHASH64, xxhash3: ver.ChecksumXXHASH3, xxhash128: ver.ChecksumXXHASH128,
+	})
+
+	return details
 }
 
 // attachSSEInfoToCtx extracts SSE-* headers from the request, validates the

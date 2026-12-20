@@ -109,6 +109,12 @@ func (h *S3Handler) setChecksumHeaders(w http.ResponseWriter, out objectCommonDe
 		algo, val = ChecksumMD5, *out.ChecksumMD5
 	case out.ChecksumSHA512 != nil:
 		algo, val = ChecksumSHA512, *out.ChecksumSHA512
+	case out.ChecksumXXHASH64 != nil:
+		algo, val = ChecksumXXHASH64, *out.ChecksumXXHASH64
+	case out.ChecksumXXHASH3 != nil:
+		algo, val = ChecksumXXHASH3, *out.ChecksumXXHASH3
+	case out.ChecksumXXHASH128 != nil:
+		algo, val = ChecksumXXHASH128, *out.ChecksumXXHASH128
 	}
 
 	if algo != "" {
@@ -232,7 +238,7 @@ func extractChecksumValues(get func(string) string, algo string) (*string, *stri
 // extraChecksums holds the checksum values PutObjectInput carries outside the
 // CRC32/CRC32C/SHA1/SHA256 quartet.
 type extraChecksums struct {
-	crc64nvme, md5, sha512 *string
+	crc64nvme, md5, sha512, xxhash64, xxhash3, xxhash128 *string
 }
 
 func extractExtraChecksums(r *http.Request) extraChecksums {
@@ -240,6 +246,9 @@ func extractExtraChecksums(r *http.Request) extraChecksums {
 		crc64nvme: extractCRC64NVMEChecksum(r),
 		md5:       extractMD5Checksum(r),
 		sha512:    extractSHA512Checksum(r),
+		xxhash64:  extractXXHASH64Checksum(r),
+		xxhash3:   extractXXHASH3Checksum(r),
+		xxhash128: extractXXHASH128Checksum(r),
 	}
 }
 
@@ -255,6 +264,12 @@ func (e extraChecksums) algoOrInferred(algo string) string {
 		return ChecksumMD5
 	case e.sha512 != nil:
 		return ChecksumSHA512
+	case e.xxhash64 != nil:
+		return ChecksumXXHASH64
+	case e.xxhash3 != nil:
+		return ChecksumXXHASH3
+	case e.xxhash128 != nil:
+		return ChecksumXXHASH128
 	default:
 		return ""
 	}
@@ -268,6 +283,21 @@ func extractMD5Checksum(r *http.Request) *string {
 // extractSHA512Checksum reads the x-amz-checksum-sha512 header if present.
 func extractSHA512Checksum(r *http.Request) *string {
 	return ptrconv.NilIfEmpty(r.Header.Get("X-Amz-Checksum-Sha512"))
+}
+
+// extractXXHASH64Checksum reads the x-amz-checksum-xxhash64 header if present.
+func extractXXHASH64Checksum(r *http.Request) *string {
+	return ptrconv.NilIfEmpty(r.Header.Get("X-Amz-Checksum-Xxhash64"))
+}
+
+// extractXXHASH3Checksum reads the x-amz-checksum-xxhash3 header if present.
+func extractXXHASH3Checksum(r *http.Request) *string {
+	return ptrconv.NilIfEmpty(r.Header.Get("X-Amz-Checksum-Xxhash3"))
+}
+
+// extractXXHASH128Checksum reads the x-amz-checksum-xxhash128 header if present.
+func extractXXHASH128Checksum(r *http.Request) *string {
+	return ptrconv.NilIfEmpty(r.Header.Get("X-Amz-Checksum-Xxhash128"))
 }
 
 // extractCRC64NVMEChecksum reads the x-amz-checksum-crc64nvme header if present.
@@ -326,6 +356,12 @@ func (h *S3Handler) getStoredChecksum(out objectCommonDetails) (string, string) 
 		return ChecksumMD5, *out.ChecksumMD5
 	case out.ChecksumSHA512 != nil:
 		return ChecksumSHA512, *out.ChecksumSHA512
+	case out.ChecksumXXHASH64 != nil:
+		return ChecksumXXHASH64, *out.ChecksumXXHASH64
+	case out.ChecksumXXHASH3 != nil:
+		return ChecksumXXHASH3, *out.ChecksumXXHASH3
+	case out.ChecksumXXHASH128 != nil:
+		return ChecksumXXHASH128, *out.ChecksumXXHASH128
 	default:
 		return "", ""
 	}
@@ -440,7 +476,7 @@ func (h *S3Handler) handleUpdateObjectEncryption(
 }
 
 // checksumHeaderCount is the number of headers checksumResponseHeaders returns.
-const checksumHeaderCount = 9
+const checksumHeaderCount = 12
 
 // checksumResponseHeaders lists every checksum header setChecksumHeaders can emit.
 func checksumResponseHeaders() []string {
@@ -449,6 +485,7 @@ func checksumResponseHeaders() []string {
 
 	for _, a := range []string{
 		ChecksumCRC32, ChecksumCRC32C, ChecksumSHA1, ChecksumSHA256, ChecksumCRC64NVME, ChecksumMD5, ChecksumSHA512,
+		ChecksumXXHASH64, ChecksumXXHASH3, ChecksumXXHASH128,
 	} {
 		names = append(names, "X-Amz-Checksum-"+a)
 	}

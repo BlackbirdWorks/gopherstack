@@ -124,6 +124,10 @@ func CalculateChecksum(data []byte, algorithm string) string {
 	case ChecksumSHA512:
 		h := sha512.Sum512(data)
 		sum = h[:]
+	case ChecksumXXHASH64, ChecksumXXHASH3, ChecksumXXHASH128:
+		hh, _ := newHasherForAlgo(strings.ToUpper(algorithm))
+		_, _ = hh.Write(data)
+		sum = hh.Sum(nil)
 	default:
 		return ""
 	}
