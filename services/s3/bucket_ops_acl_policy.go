@@ -192,6 +192,12 @@ func (h *S3Handler) putBucketPolicy(
 		return
 	}
 
+	if !confirmRemoveSelfBucketAccess(r) && policyRemovesSelfAccess(r, bucket, body) {
+		WriteError(ctx, w, r, ErrPolicySelfLockout)
+
+		return
+	}
+
 	err = h.Backend.PutBucketPolicy(ctx, bucket, string(body))
 	if err != nil {
 		WriteError(ctx, w, r, err)

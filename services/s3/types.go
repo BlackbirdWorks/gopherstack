@@ -103,6 +103,9 @@ type StoredObjectVersion struct {
 	ChecksumCRC64NVME       *string                      `json:"checksumCRC64NVME,omitempty"`
 	ChecksumMD5             *string                      `json:"checksumMD5,omitempty"`
 	ChecksumSHA512          *string                      `json:"checksumSHA512,omitempty"`
+	ChecksumXXHASH64        *string                      `json:"checksumXXHASH64,omitempty"`
+	ChecksumXXHASH3         *string                      `json:"checksumXXHASH3,omitempty"`
+	ChecksumXXHASH128       *string                      `json:"checksumXXHASH128,omitempty"`
 	ChecksumCRC32C          *string                      `json:"checksumCRC32C,omitempty"`
 	ChecksumCRC32           *string                      `json:"checksumCRC32,omitempty"`
 	ChecksumSHA256          *string                      `json:"checksumSHA256,omitempty"`
@@ -145,6 +148,9 @@ type StoredObjectPart struct {
 	ChecksumCRC64NVME *string `json:"checksumCRC64NVME,omitempty"`
 	ChecksumMD5       *string `json:"checksumMD5,omitempty"`
 	ChecksumSHA512    *string `json:"checksumSHA512,omitempty"`
+	ChecksumXXHASH64  *string `json:"checksumXXHASH64,omitempty"`
+	ChecksumXXHASH3   *string `json:"checksumXXHASH3,omitempty"`
+	ChecksumXXHASH128 *string `json:"checksumXXHASH128,omitempty"`
 	ChecksumSHA1      *string `json:"checksumSHA1,omitempty"`
 	ChecksumSHA256    *string `json:"checksumSHA256,omitempty"`
 	PartNumber        int32   `json:"partNumber"`
@@ -165,6 +171,9 @@ type StoredAnnotation struct {
 	ChecksumCRC64NVME *string                 `json:"checksumCRC64NVME,omitempty"`
 	ChecksumMD5       *string                 `json:"checksumMD5,omitempty"`
 	ChecksumSHA512    *string                 `json:"checksumSHA512,omitempty"`
+	ChecksumXXHASH64  *string                 `json:"checksumXXHASH64,omitempty"`
+	ChecksumXXHASH3   *string                 `json:"checksumXXHASH3,omitempty"`
+	ChecksumXXHASH128 *string                 `json:"checksumXXHASH128,omitempty"`
 	Payload           []byte                  `json:"payload"`
 }
 
@@ -244,6 +253,9 @@ type StoredPart struct {
 	ChecksumCRC64NVME *string `json:"checksumCRC64NVME,omitempty"`
 	ChecksumMD5       *string `json:"checksumMD5,omitempty"`
 	ChecksumSHA512    *string `json:"checksumSHA512,omitempty"`
+	ChecksumXXHASH64  *string `json:"checksumXXHASH64,omitempty"`
+	ChecksumXXHASH3   *string `json:"checksumXXHASH3,omitempty"`
+	ChecksumXXHASH128 *string `json:"checksumXXHASH128,omitempty"`
 	ChecksumSHA1      *string `json:"checksumSHA1,omitempty"`
 	ChecksumSHA256    *string `json:"checksumSHA256,omitempty"`
 	Data              []byte  `json:"data,omitempty"`

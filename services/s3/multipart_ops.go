@@ -186,6 +186,9 @@ func (h *S3Handler) uploadPart(
 		ChecksumCRC64NVME: extra.crc64nvme,
 		ChecksumMD5:       extra.md5,
 		ChecksumSHA512:    extra.sha512,
+		ChecksumXXHASH64:  extra.xxhash64,
+		ChecksumXXHASH3:   extra.xxhash3,
+		ChecksumXXHASH128: extra.xxhash128,
 		ChecksumSHA1:      sha1p,
 		ChecksumSHA256:    sha256p,
 	})
@@ -214,6 +217,9 @@ func (h *S3Handler) uploadPart(
 		ChecksumCRC64NVME: out.ChecksumCRC64NVME,
 		ChecksumMD5:       out.ChecksumMD5,
 		ChecksumSHA512:    out.ChecksumSHA512,
+		ChecksumXXHASH64:  out.ChecksumXXHASH64,
+		ChecksumXXHASH3:   out.ChecksumXXHASH3,
+		ChecksumXXHASH128: out.ChecksumXXHASH128,
 		ChecksumSHA1:      out.ChecksumSHA1,
 		ChecksumSHA256:    out.ChecksumSHA256,
 	})
@@ -344,6 +350,9 @@ func (h *S3Handler) completeMultipartUpload(
 		ChecksumSHA256:    aws.ToString(out.ChecksumSHA256),
 		ChecksumMD5:       aws.ToString(out.ChecksumMD5),
 		ChecksumSHA512:    aws.ToString(out.ChecksumSHA512),
+		ChecksumXXHASH64:  aws.ToString(out.ChecksumXXHASH64),
+		ChecksumXXHASH3:   aws.ToString(out.ChecksumXXHASH3),
+		ChecksumXXHASH128: aws.ToString(out.ChecksumXXHASH128),
 		ChecksumType:      string(out.ChecksumType),
 	}
 
@@ -553,6 +562,9 @@ func (h *S3Handler) listParts(
 			ChecksumCRC64NVME: aws.ToString(p.ChecksumCRC64NVME),
 			ChecksumMD5:       aws.ToString(p.ChecksumMD5),
 			ChecksumSHA512:    aws.ToString(p.ChecksumSHA512),
+			ChecksumXXHASH64:  aws.ToString(p.ChecksumXXHASH64),
+			ChecksumXXHASH3:   aws.ToString(p.ChecksumXXHASH3),
+			ChecksumXXHASH128: aws.ToString(p.ChecksumXXHASH128),
 			ChecksumSHA1:      aws.ToString(p.ChecksumSHA1),
 			ChecksumSHA256:    aws.ToString(p.ChecksumSHA256),
 		})
@@ -591,5 +603,8 @@ func buildCompleteMultipartInput(
 		ChecksumCRC64NVME: extractCRC64NVMEChecksum(r),
 		ChecksumMD5:       extractMD5Checksum(r),
 		ChecksumSHA512:    extractSHA512Checksum(r),
+		ChecksumXXHASH64:  extractXXHASH64Checksum(r),
+		ChecksumXXHASH3:   extractXXHASH3Checksum(r),
+		ChecksumXXHASH128: extractXXHASH128Checksum(r),
 	}
 }

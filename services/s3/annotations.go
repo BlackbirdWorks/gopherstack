@@ -177,6 +177,9 @@ func (b *InMemoryBackend) putAnnotation(
 		crc64nvme: input.ChecksumCRC64NVME,
 		md5:       input.ChecksumMD5,
 		sha512:    input.ChecksumSHA512,
+		xxhash64:  input.ChecksumXXHASH64,
+		xxhash3:   input.ChecksumXXHASH3,
+		xxhash128: input.ChecksumXXHASH128,
 	}
 	checksums.populateComputed(computedChecksumB64, strings.ToUpper(string(input.ChecksumAlgorithm)))
 
@@ -200,6 +203,9 @@ func (b *InMemoryBackend) putAnnotation(
 		ChecksumCRC64NVME: checksums.crc64nvme,
 		ChecksumMD5:       checksums.md5,
 		ChecksumSHA512:    checksums.sha512,
+		ChecksumXXHASH64:  checksums.xxhash64,
+		ChecksumXXHASH3:   checksums.xxhash3,
+		ChecksumXXHASH128: checksums.xxhash128,
 	}
 	ver.Annotations[name] = ann
 
@@ -215,6 +221,9 @@ func (b *InMemoryBackend) putAnnotation(
 		ChecksumCRC64NVME: checksums.crc64nvme,
 		ChecksumMD5:       checksums.md5,
 		ChecksumSHA512:    checksums.sha512,
+		ChecksumXXHASH64:  checksums.xxhash64,
+		ChecksumXXHASH3:   checksums.xxhash3,
+		ChecksumXXHASH128: checksums.xxhash128,
 	}, nil
 }
 
@@ -245,6 +254,12 @@ func finalizeAnnotationChecksum(s3Hasher hash.Hash, input *s3.PutObjectAnnotatio
 		supplied = input.ChecksumMD5
 	case ChecksumSHA512:
 		supplied = input.ChecksumSHA512
+	case ChecksumXXHASH64:
+		supplied = input.ChecksumXXHASH64
+	case ChecksumXXHASH3:
+		supplied = input.ChecksumXXHASH3
+	case ChecksumXXHASH128:
+		supplied = input.ChecksumXXHASH128
 	}
 
 	if supplied != nil && *supplied != "" && computedChecksumB64 != *supplied {
@@ -290,6 +305,9 @@ func (b *InMemoryBackend) GetObjectAnnotation(
 		ChecksumCRC64NVME: ann.ChecksumCRC64NVME,
 		ChecksumMD5:       ann.ChecksumMD5,
 		ChecksumSHA512:    ann.ChecksumSHA512,
+		ChecksumXXHASH64:  ann.ChecksumXXHASH64,
+		ChecksumXXHASH3:   ann.ChecksumXXHASH3,
+		ChecksumXXHASH128: ann.ChecksumXXHASH128,
 	}, nil
 }
 

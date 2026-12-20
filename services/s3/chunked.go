@@ -2,6 +2,7 @@ package s3
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"io"
 	"net/http"
@@ -89,7 +90,8 @@ func maybeDecodeChunkedBody(r *http.Request) *http.Request {
 		return r
 	}
 
-	r.Body = newChunkedReadCloser(r.Body)
+	crc := newChunkedReadCloser(r.Body)
+	r.Body = crc
 
 	// After decoding, the effective payload length is the decoded length, not
 	// the on-the-wire (chunk-framed) Content-Length. Correct both so ETag/size
@@ -106,8 +108,44 @@ func maybeDecodeChunkedBody(r *http.Request) *http.Request {
 	// that framing is a transport detail, not part of the object.
 	r.Header.Del("Content-Encoding")
 
+	hoistTrailerChecksums(r, crc)
+
 	return r
 }
+
+// hoistTrailerChecksums buffers the decoded body of a request that declares
+// x-amz-checksum-* in X-Amz-Trailer and copies the trailer values into request
+// headers, so the header-based checksum verification covers trailer uploads.
+func hoistTrailerChecksums(r *http.Request, crc *chunkedReadCloser) {
+	if !strings.Contains(strings.ToLower(r.Header.Get("X-Amz-Trailer")), "x-amz-checksum-") {
+		return
+	}
+
+	data, err := io.ReadAll(crc)
+	for name, vals := range crc.trailer {
+		if strings.HasPrefix(name, "X-Amz-Checksum-") && len(vals) > 0 && r.Header.Get(name) == "" {
+			r.Header.Set(name, vals[0])
+		}
+	}
+
+	var body io.Reader = bytes.NewReader(data)
+	if err != nil {
+		body = io.MultiReader(body, &errReader{err: err})
+	}
+
+	r.Body = &readCloser{Reader: body, closer: crc.closer}
+}
+
+type errReader struct{ err error }
+
+func (e *errReader) Read([]byte) (int, error) { return 0, e.err }
+
+type readCloser struct {
+	io.Reader
+	closer io.Closer
+}
+
+func (c *readCloser) Close() error { return c.closer.Close() }
 
 // chunkedReader strips aws-chunked framing from an underlying stream, yielding
 // only the concatenated chunk payloads. Chunk signatures and trailer headers
@@ -116,6 +154,7 @@ func maybeDecodeChunkedBody(r *http.Request) *http.Request {
 type chunkedReader struct {
 	br        *bufio.Reader
 	err       error // sticky terminal error
+	trailer   http.Header
 	remaining int64 // bytes left in the current chunk's data segment
 	done      bool  // final zero-length chunk consumed
 }
@@ -127,9 +166,9 @@ type chunkedReadCloser struct {
 	closer io.Closer
 }
 
-func newChunkedReadCloser(body io.ReadCloser) io.ReadCloser {
+func newChunkedReadCloser(body io.ReadCloser) *chunkedReadCloser {
 	return &chunkedReadCloser{
-		chunkedReader: &chunkedReader{br: bufio.NewReader(body)},
+		chunkedReader: &chunkedReader{br: bufio.NewReader(body), trailer: http.Header{}},
 		closer:        body,
 	}
 }
@@ -276,6 +315,10 @@ func (c *chunkedReader) consumeTrailers() error {
 		}
 		if line == "" {
 			return nil
+		}
+
+		if name, val, ok := strings.Cut(line, ":"); ok {
+			c.trailer.Add(strings.TrimSpace(name), strings.TrimSpace(val))
 		}
 	}
 }

@@ -37,13 +37,14 @@ func (h *S3Handler) putBucketVersioning(
 		return
 	}
 
-	if conf.MfaDelete == string(types.MFADeleteEnabled) && r.Header.Get("X-Amz-Mfa") == "" {
-		WriteError(ctx, w, r, ErrAccessDenied)
-
-		return
+	var mfaErr error
+	if conf.MfaDelete == string(types.MFADeleteEnabled) {
+		mfaErr = h.verifyMFAHeader(ctx, r, bucketName)
+	} else {
+		mfaErr = h.requireMFA(ctx, r, bucketName, true)
 	}
 
-	if mfaErr := h.requireMFA(ctx, r, bucketName, true); mfaErr != nil {
+	if mfaErr != nil {
 		WriteError(ctx, w, r, mfaErr)
 
 		return

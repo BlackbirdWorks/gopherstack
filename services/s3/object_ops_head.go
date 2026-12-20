@@ -120,13 +120,6 @@ func (h *S3Handler) writeHeadObjectResponse(
 		LastModified:              out.LastModified,
 		VersionID:                 out.VersionId,
 		StorageClass:              string(out.StorageClass),
-		ChecksumCRC32:             out.ChecksumCRC32,
-		ChecksumCRC32C:            out.ChecksumCRC32C,
-		ChecksumSHA1:              out.ChecksumSHA1,
-		ChecksumSHA256:            out.ChecksumSHA256,
-		ChecksumCRC64NVME:         out.ChecksumCRC64NVME,
-		ChecksumMD5:               out.ChecksumMD5,
-		ChecksumSHA512:            out.ChecksumSHA512,
 		ChecksumType:              string(out.ChecksumType),
 		SSEAlgorithm:              string(out.ServerSideEncryption),
 		SSEKMSKeyID:               aws.ToString(out.SSEKMSKeyId),
@@ -139,6 +132,11 @@ func (h *S3Handler) writeHeadObjectResponse(
 		ObjectLockRetainUntilDate: out.ObjectLockRetainUntilDate,
 		Restore:                   out.Restore,
 	}
+	details.setChecksums(objectChecksums{
+		crc32: out.ChecksumCRC32, crc32c: out.ChecksumCRC32C, sha1: out.ChecksumSHA1, sha256: out.ChecksumSHA256,
+		crc64nvme: out.ChecksumCRC64NVME, md5: out.ChecksumMD5, sha512: out.ChecksumSHA512,
+		xxhash64: out.ChecksumXXHASH64, xxhash3: out.ChecksumXXHASH3, xxhash128: out.ChecksumXXHASH128,
+	})
 
 	h.setCommonHeaders(w, details)
 	setSSEHeaders(w, details)
@@ -188,6 +186,9 @@ type objectPartElem struct {
 	ChecksumCRC64NVME string `xml:"ChecksumCRC64NVME,omitempty"`
 	ChecksumMD5       string `xml:"ChecksumMD5,omitempty"`
 	ChecksumSHA512    string `xml:"ChecksumSHA512,omitempty"`
+	ChecksumXXHASH64  string `xml:"ChecksumXXHASH64,omitempty"`
+	ChecksumXXHASH3   string `xml:"ChecksumXXHASH3,omitempty"`
+	ChecksumXXHASH128 string `xml:"ChecksumXXHASH128,omitempty"`
 	ChecksumSHA1      string `xml:"ChecksumSHA1,omitempty"`
 	ChecksumSHA256    string `xml:"ChecksumSHA256,omitempty"`
 	PartNumber        int32  `xml:"PartNumber"`
@@ -200,6 +201,9 @@ type attrsChecksumElem struct {
 	ChecksumCRC64NVME string `xml:"ChecksumCRC64NVME,omitempty"`
 	ChecksumMD5       string `xml:"ChecksumMD5,omitempty"`
 	ChecksumSHA512    string `xml:"ChecksumSHA512,omitempty"`
+	ChecksumXXHASH64  string `xml:"ChecksumXXHASH64,omitempty"`
+	ChecksumXXHASH3   string `xml:"ChecksumXXHASH3,omitempty"`
+	ChecksumXXHASH128 string `xml:"ChecksumXXHASH128,omitempty"`
 	ChecksumSHA1      string `xml:"ChecksumSHA1,omitempty"`
 	ChecksumSHA256    string `xml:"ChecksumSHA256,omitempty"`
 	ChecksumType      string `xml:"ChecksumType,omitempty"`
@@ -216,6 +220,9 @@ func buildAttrsChecksumElem(checksum map[string]string) *attrsChecksumElem {
 		ChecksumCRC64NVME: checksum["ChecksumCRC64NVME"],
 		ChecksumMD5:       checksum["ChecksumMD5"],
 		ChecksumSHA512:    checksum["ChecksumSHA512"],
+		ChecksumXXHASH64:  checksum["ChecksumXXHASH64"],
+		ChecksumXXHASH3:   checksum["ChecksumXXHASH3"],
+		ChecksumXXHASH128: checksum["ChecksumXXHASH128"],
 		ChecksumSHA1:      checksum["ChecksumSHA1"],
 		ChecksumSHA256:    checksum["ChecksumSHA256"],
 		ChecksumType:      checksum["ChecksumType"],
@@ -262,6 +269,15 @@ func buildObjectPartElem(p StoredObjectPart) objectPartElem {
 	}
 	if p.ChecksumSHA512 != nil {
 		pe.ChecksumSHA512 = *p.ChecksumSHA512
+	}
+	if p.ChecksumXXHASH64 != nil {
+		pe.ChecksumXXHASH64 = *p.ChecksumXXHASH64
+	}
+	if p.ChecksumXXHASH3 != nil {
+		pe.ChecksumXXHASH3 = *p.ChecksumXXHASH3
+	}
+	if p.ChecksumXXHASH128 != nil {
+		pe.ChecksumXXHASH128 = *p.ChecksumXXHASH128
 	}
 	if p.ChecksumSHA1 != nil {
 		pe.ChecksumSHA1 = *p.ChecksumSHA1

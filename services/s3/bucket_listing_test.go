@@ -452,7 +452,7 @@ func TestHandler_ListObjectVersions(t *testing.T) {
 				serveS3Handler(handler, rec, req)
 				require.Equal(t, http.StatusOK, rec.Code)
 				body := rec.Body.String()
-				assert.Contains(t, body, "<ListVersionsResult>")
+				assert.Contains(t, body, "<ListVersionsResult")
 				assert.Contains(t, body, "<Key>key</Key>")
 				assert.Contains(t, body, "<VersionId>")
 				assert.Equal(t, 2, strings.Count(body, "<Version>"))

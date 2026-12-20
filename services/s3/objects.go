@@ -90,6 +90,15 @@ func extractObjectChecksums(ver *StoredObjectVersion) map[string]string {
 	if ver.ChecksumSHA512 != nil {
 		c["ChecksumSHA512"] = *ver.ChecksumSHA512
 	}
+	if ver.ChecksumXXHASH64 != nil {
+		c["ChecksumXXHASH64"] = *ver.ChecksumXXHASH64
+	}
+	if ver.ChecksumXXHASH3 != nil {
+		c["ChecksumXXHASH3"] = *ver.ChecksumXXHASH3
+	}
+	if ver.ChecksumXXHASH128 != nil {
+		c["ChecksumXXHASH128"] = *ver.ChecksumXXHASH128
+	}
 	if ver.ChecksumType != "" && len(c) > 0 {
 		c["ChecksumType"] = string(ver.ChecksumType)
 	}
@@ -366,15 +375,7 @@ func (b *InMemoryBackend) PutObject(
 		return nil, err
 	}
 
-	checksums := objectChecksums{
-		crc32:     input.ChecksumCRC32,
-		crc32c:    input.ChecksumCRC32C,
-		sha1:      input.ChecksumSHA1,
-		sha256:    input.ChecksumSHA256,
-		crc64nvme: input.ChecksumCRC64NVME,
-		md5:       input.ChecksumMD5,
-		sha512:    input.ChecksumSHA512,
-	}
+	checksums := checksumsFromInput(input)
 
 	// When the client specifies a checksum algorithm but omits the checksum value
 	// (requesting server-side computation), populate the computed value.
@@ -441,6 +442,9 @@ func (b *InMemoryBackend) PutObject(
 		ChecksumCRC64NVME: checksums.crc64nvme,
 		ChecksumMD5:       checksums.md5,
 		ChecksumSHA512:    checksums.sha512,
+		ChecksumXXHASH64:  checksums.xxhash64,
+		ChecksumXXHASH3:   checksums.xxhash3,
+		ChecksumXXHASH128: checksums.xxhash128,
 		ChecksumType:      newVersion.ChecksumType,
 	}, nil
 }
@@ -484,6 +488,9 @@ func buildStoredObjectVersion(
 		ChecksumCRC64NVME:       checksums.crc64nvme,
 		ChecksumMD5:             checksums.md5,
 		ChecksumSHA512:          checksums.sha512,
+		ChecksumXXHASH64:        checksums.xxhash64,
+		ChecksumXXHASH3:         checksums.xxhash3,
+		ChecksumXXHASH128:       checksums.xxhash128,
 		ChecksumAlgorithm:       input.ChecksumAlgorithm,
 		SSEAlgorithm:            sse.Algorithm,
 		SSEKMSKeyID:             sse.KMSKeyID,
@@ -567,6 +574,12 @@ func (b *InMemoryBackend) finalizeChecksum(
 		supplied = input.ChecksumMD5
 	case ChecksumSHA512:
 		supplied = input.ChecksumSHA512
+	case ChecksumXXHASH64:
+		supplied = input.ChecksumXXHASH64
+	case ChecksumXXHASH3:
+		supplied = input.ChecksumXXHASH3
+	case ChecksumXXHASH128:
+		supplied = input.ChecksumXXHASH128
 	}
 
 	if supplied != nil && *supplied != "" && computedChecksumB64 != *supplied {
@@ -919,6 +932,9 @@ func buildGetObjectOutput(
 		ChecksumCRC64NVME:         ver.ChecksumCRC64NVME,
 		ChecksumMD5:               ver.ChecksumMD5,
 		ChecksumSHA512:            ver.ChecksumSHA512,
+		ChecksumXXHASH64:          ver.ChecksumXXHASH64,
+		ChecksumXXHASH3:           ver.ChecksumXXHASH3,
+		ChecksumXXHASH128:         ver.ChecksumXXHASH128,
 		ChecksumType:              ver.ChecksumType,
 		ServerSideEncryption:      types.ServerSideEncryption(ver.SSEAlgorithm),
 		SSEKMSKeyId:               ptrconv.NilIfEmpty(ver.SSEKMSKeyID),
@@ -1110,6 +1126,9 @@ func (b *InMemoryBackend) buildHeadObjectOutput(bucketName, key string, ver *Sto
 		ChecksumCRC64NVME:         ver.ChecksumCRC64NVME,
 		ChecksumMD5:               ver.ChecksumMD5,
 		ChecksumSHA512:            ver.ChecksumSHA512,
+		ChecksumXXHASH64:          ver.ChecksumXXHASH64,
+		ChecksumXXHASH3:           ver.ChecksumXXHASH3,
+		ChecksumXXHASH128:         ver.ChecksumXXHASH128,
 		ChecksumType:              ver.ChecksumType,
 		StorageClass:              types.StorageClass(sc),
 		ServerSideEncryption:      types.ServerSideEncryption(ver.SSEAlgorithm),
@@ -1171,6 +1190,12 @@ func suppliedPartChecksum(input *s3.UploadPartInput, algo string) *string {
 		return input.ChecksumMD5
 	case ChecksumSHA512:
 		return input.ChecksumSHA512
+	case ChecksumXXHASH64:
+		return input.ChecksumXXHASH64
+	case ChecksumXXHASH3:
+		return input.ChecksumXXHASH3
+	case ChecksumXXHASH128:
+		return input.ChecksumXXHASH128
 	case ChecksumSHA1:
 		return input.ChecksumSHA1
 	case ChecksumSHA256:
@@ -1193,6 +1218,12 @@ func setPartChecksum(input *s3.UploadPartInput, algo, checksum string) {
 		input.ChecksumMD5 = cs
 	case ChecksumSHA512:
 		input.ChecksumSHA512 = cs
+	case ChecksumXXHASH64:
+		input.ChecksumXXHASH64 = cs
+	case ChecksumXXHASH3:
+		input.ChecksumXXHASH3 = cs
+	case ChecksumXXHASH128:
+		input.ChecksumXXHASH128 = cs
 	case ChecksumSHA1:
 		input.ChecksumSHA1 = cs
 	case ChecksumSHA256:

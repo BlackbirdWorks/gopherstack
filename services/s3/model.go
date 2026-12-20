@@ -72,6 +72,9 @@ type CopyObjectResult struct {
 	ChecksumCRC64NVME string   `xml:"ChecksumCRC64NVME,omitempty"`
 	ChecksumMD5       string   `xml:"ChecksumMD5,omitempty"`
 	ChecksumSHA512    string   `xml:"ChecksumSHA512,omitempty"`
+	ChecksumXXHASH64  string   `xml:"ChecksumXXHASH64,omitempty"`
+	ChecksumXXHASH3   string   `xml:"ChecksumXXHASH3,omitempty"`
+	ChecksumXXHASH128 string   `xml:"ChecksumXXHASH128,omitempty"`
 	ChecksumSHA1      string   `xml:"ChecksumSHA1,omitempty"`
 	ChecksumSHA256    string   `xml:"ChecksumSHA256,omitempty"`
 }
@@ -287,6 +290,9 @@ type CompleteMultipartUploadResult struct {
 	ChecksumSHA256    string `xml:"ChecksumSHA256,omitempty"`
 	ChecksumMD5       string `xml:"ChecksumMD5,omitempty"`
 	ChecksumSHA512    string `xml:"ChecksumSHA512,omitempty"`
+	ChecksumXXHASH64  string `xml:"ChecksumXXHASH64,omitempty"`
+	ChecksumXXHASH3   string `xml:"ChecksumXXHASH3,omitempty"`
+	ChecksumXXHASH128 string `xml:"ChecksumXXHASH128,omitempty"`
 	ChecksumType      string `xml:"ChecksumType,omitempty"`
 }
 
@@ -449,6 +455,9 @@ type PartXML struct {
 	ChecksumCRC64NVME string `xml:"ChecksumCRC64NVME,omitempty"`
 	ChecksumMD5       string `xml:"ChecksumMD5,omitempty"`
 	ChecksumSHA512    string `xml:"ChecksumSHA512,omitempty"`
+	ChecksumXXHASH64  string `xml:"ChecksumXXHASH64,omitempty"`
+	ChecksumXXHASH3   string `xml:"ChecksumXXHASH3,omitempty"`
+	ChecksumXXHASH128 string `xml:"ChecksumXXHASH128,omitempty"`
 	ChecksumSHA1      string `xml:"ChecksumSHA1,omitempty"`
 	ChecksumSHA256    string `xml:"ChecksumSHA256,omitempty"`
 	Size              int64  `xml:"Size"`

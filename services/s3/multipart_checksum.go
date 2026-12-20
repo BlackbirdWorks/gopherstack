@@ -43,6 +43,12 @@ func partChecksumValue(p StoredObjectPart, algo string) string {
 		v = p.ChecksumMD5
 	case ChecksumSHA512:
 		v = p.ChecksumSHA512
+	case ChecksumXXHASH64:
+		v = p.ChecksumXXHASH64
+	case ChecksumXXHASH3:
+		v = p.ChecksumXXHASH3
+	case ChecksumXXHASH128:
+		v = p.ChecksumXXHASH128
 	}
 
 	return aws.ToString(v)
@@ -124,6 +130,12 @@ func setVersionChecksum(v *StoredObjectVersion, algo, value string) {
 		v.ChecksumMD5 = cs
 	case ChecksumSHA512:
 		v.ChecksumSHA512 = cs
+	case ChecksumXXHASH64:
+		v.ChecksumXXHASH64 = cs
+	case ChecksumXXHASH3:
+		v.ChecksumXXHASH3 = cs
+	case ChecksumXXHASH128:
+		v.ChecksumXXHASH128 = cs
 	}
 }
 
@@ -147,6 +159,9 @@ func verifyCompleteChecksum(
 		ChecksumSHA256:    input.ChecksumSHA256,
 		ChecksumMD5:       input.ChecksumMD5,
 		ChecksumSHA512:    input.ChecksumSHA512,
+		ChecksumXXHASH64:  input.ChecksumXXHASH64,
+		ChecksumXXHASH3:   input.ChecksumXXHASH3,
+		ChecksumXXHASH128: input.ChecksumXXHASH128,
 	}
 
 	for name, v := range supplied {
@@ -180,6 +195,12 @@ func setCompleteOutputChecksum(out *s3.CompleteMultipartUploadOutput, algo, valu
 		out.ChecksumMD5 = cs
 	case ChecksumSHA512:
 		out.ChecksumSHA512 = cs
+	case ChecksumXXHASH64:
+		out.ChecksumXXHASH64 = cs
+	case ChecksumXXHASH3:
+		out.ChecksumXXHASH3 = cs
+	case ChecksumXXHASH128:
+		out.ChecksumXXHASH128 = cs
 	}
 }
 

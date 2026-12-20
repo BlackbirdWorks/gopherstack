@@ -30,6 +30,9 @@ func (h *S3Handler) setPutObjectResponseHeaders(w http.ResponseWriter, ver *s3.P
 		ChecksumCRC64NVME: ver.ChecksumCRC64NVME,
 		ChecksumMD5:       ver.ChecksumMD5,
 		ChecksumSHA512:    ver.ChecksumSHA512,
+		ChecksumXXHASH64:  ver.ChecksumXXHASH64,
+		ChecksumXXHASH3:   ver.ChecksumXXHASH3,
+		ChecksumXXHASH128: ver.ChecksumXXHASH128,
 		ChecksumType:      string(ver.ChecksumType),
 	}
 	h.setChecksumHeaders(w, details)
@@ -195,6 +198,7 @@ func (h *S3Handler) applyWriteOffset(ctx context.Context, r *http.Request, in *s
 	in.ContentLength = nil
 	in.ChecksumCRC32, in.ChecksumCRC32C, in.ChecksumSHA1, in.ChecksumSHA256, in.ChecksumCRC64NVME = nil, nil, nil, nil, nil
 	in.ChecksumMD5, in.ChecksumSHA512 = nil, nil
+	in.ChecksumXXHASH64, in.ChecksumXXHASH3, in.ChecksumXXHASH128 = nil, nil, nil
 
 	return true, nil
 }
@@ -294,6 +298,9 @@ func buildPutObjectInput(
 		ChecksumCRC64NVME: extra.crc64nvme,
 		ChecksumMD5:       extra.md5,
 		ChecksumSHA512:    extra.sha512,
+		ChecksumXXHASH64:  extra.xxhash64,
+		ChecksumXXHASH3:   extra.xxhash3,
+		ChecksumXXHASH128: extra.xxhash128,
 		Tagging:           aws.String(r.Header.Get("X-Amz-Tagging")),
 		IfMatch:           ptrconv.NilIfEmpty(r.Header.Get("If-Match")),
 		IfNoneMatch:       ptrconv.NilIfEmpty(r.Header.Get("If-None-Match")),

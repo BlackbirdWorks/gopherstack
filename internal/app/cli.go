@@ -3241,6 +3241,7 @@ func buildEchoServer(
 	e.GET(logger.RequestsEndpointPath, buildRequestsHandler(logger.GlobalRingBuffer))
 	registerLocalstackDevEndpoints(e, services)
 	registerECSTaskEndpoints(e, services)
+	registerCredentialEndpoints(e, services)
 	registerIAMPolicyStreamEndpoints(e, cli.IAMPolicyStream())
 	registerEC2IMDSEndpoints(e, services)
 	registerSSOEndpoints(e, services)

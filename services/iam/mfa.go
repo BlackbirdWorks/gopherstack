@@ -2,6 +2,7 @@ package iam
 
 import (
 	"crypto/rand"
+	"encoding/base32"
 	"encoding/base64"
 	"fmt"
 	"sort"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/gopherstack/pkgs/arn"
 	"github.com/blackbirdworks/gopherstack/pkgs/page"
+	"github.com/blackbirdworks/gopherstack/pkgs/totp"
 )
 
 // EnableMFADevice links a virtual MFA device to a user.
@@ -197,10 +199,13 @@ func (b *InMemoryBackend) CreateVirtualMFADeviceFull(
 		return nil, fmt.Errorf("%w: virtual MFA device %q already exists", ErrUserAlreadyExists, virtualMFADeviceName)
 	}
 
-	// Generate a fake 20-byte seed and encode as base64 (mock base32 approximation).
+	// Base32StringSeed is a blob holding the base32 text of the seed, so the wire
+	// value is base64(base32(seed)).
 	seedBytes := make([]byte, mfaSeedBytes)
 	_, _ = rand.Read(seedBytes)
-	base32Seed := base64.StdEncoding.EncodeToString(seedBytes)
+	base32Seed := base64.StdEncoding.EncodeToString(
+		[]byte(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(seedBytes)),
+	)
 
 	// Generate a minimal fake QR code PNG (random bytes base64-encoded).
 	qrBytes := make([]byte, mfaQRCodeBytes)
@@ -326,4 +331,42 @@ func (b *InMemoryBackend) CreateVirtualMFADevice(virtualMFADeviceName, path stri
 	b.virtualMFADevices.Put(&device)
 
 	return &device, nil
+}
+
+// ValidateMFAToken reports whether code is the TOTP of the enabled virtual MFA
+// device serialNumber at time at, within one adjacent 30 s step. It returns
+// ErrMFADeviceNotFound for an unknown or unassigned device and
+// ErrInvalidAuthenticationCode for a wrong code.
+func (b *InMemoryBackend) ValidateMFAToken(serialNumber, code string, at time.Time) error {
+	b.mu.RLock("ValidateMFAToken")
+	dev, ok := b.virtualMFADevices.Get(serialNumber)
+	b.mu.RUnlock()
+
+	if !ok || dev.Status != MFAStatusEnabled {
+		return fmt.Errorf("%w: %q", ErrMFADeviceNotFound, serialNumber)
+	}
+
+	seed, err := base64.StdEncoding.DecodeString(dev.Base32StringSeed)
+	if err != nil || len(seed) == 0 {
+		return fmt.Errorf("%w: device %q has no seed", ErrInvalidAuthenticationCode, serialNumber)
+	}
+
+	if !totp.Verify(totpSecret(seed), code, at) {
+		return fmt.Errorf("%w: code does not match device %q", ErrInvalidAuthenticationCode, serialNumber)
+	}
+
+	return nil
+}
+
+// totpSecret returns the base32 secret for a decoded stored seed. Devices
+// persisted before the seed became base64(base32 text) hold the raw random
+// bytes, so anything that is not base32 text is encoded here.
+func totpSecret(seed []byte) string {
+	for _, c := range seed {
+		if (c < 'A' || c > 'Z') && (c < '2' || c > '7') {
+			return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(seed)
+		}
+	}
+
+	return string(seed)
 }

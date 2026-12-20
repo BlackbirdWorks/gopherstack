@@ -226,6 +226,9 @@ func (b *InMemoryBackend) UploadPart(
 		ChecksumCRC64NVME: input.ChecksumCRC64NVME,
 		ChecksumMD5:       input.ChecksumMD5,
 		ChecksumSHA512:    input.ChecksumSHA512,
+		ChecksumXXHASH64:  input.ChecksumXXHASH64,
+		ChecksumXXHASH3:   input.ChecksumXXHASH3,
+		ChecksumXXHASH128: input.ChecksumXXHASH128,
 		ChecksumSHA1:      input.ChecksumSHA1,
 		ChecksumSHA256:    input.ChecksumSHA256,
 	}); sErr != nil {
@@ -239,6 +242,9 @@ func (b *InMemoryBackend) UploadPart(
 		ChecksumCRC64NVME: input.ChecksumCRC64NVME,
 		ChecksumMD5:       input.ChecksumMD5,
 		ChecksumSHA512:    input.ChecksumSHA512,
+		ChecksumXXHASH64:  input.ChecksumXXHASH64,
+		ChecksumXXHASH3:   input.ChecksumXXHASH3,
+		ChecksumXXHASH128: input.ChecksumXXHASH128,
 		ChecksumSHA1:      input.ChecksumSHA1,
 		ChecksumSHA256:    input.ChecksumSHA256,
 	}, nil
@@ -446,6 +452,9 @@ func (b *InMemoryBackend) validateAndExtractPart(
 		ChecksumCRC64NVME: storedPart.ChecksumCRC64NVME,
 		ChecksumMD5:       storedPart.ChecksumMD5,
 		ChecksumSHA512:    storedPart.ChecksumSHA512,
+		ChecksumXXHASH64:  storedPart.ChecksumXXHASH64,
+		ChecksumXXHASH3:   storedPart.ChecksumXXHASH3,
+		ChecksumXXHASH128: storedPart.ChecksumXXHASH128,
 		ChecksumSHA1:      storedPart.ChecksumSHA1,
 		ChecksumSHA256:    storedPart.ChecksumSHA256,
 	}
@@ -1067,6 +1076,9 @@ func (b *InMemoryBackend) ListParts(
 				ChecksumCRC64NVME: p.ChecksumCRC64NVME,
 				ChecksumMD5:       p.ChecksumMD5,
 				ChecksumSHA512:    p.ChecksumSHA512,
+				ChecksumXXHASH64:  p.ChecksumXXHASH64,
+				ChecksumXXHASH3:   p.ChecksumXXHASH3,
+				ChecksumXXHASH128: p.ChecksumXXHASH128,
 				ChecksumSHA1:      p.ChecksumSHA1,
 				ChecksumSHA256:    p.ChecksumSHA256,
 			})
@@ -1142,6 +1154,12 @@ func inferChecksumAlgo(input *s3.UploadPartInput) string {
 		return ChecksumMD5
 	case input.ChecksumSHA512 != nil:
 		return ChecksumSHA512
+	case input.ChecksumXXHASH64 != nil:
+		return ChecksumXXHASH64
+	case input.ChecksumXXHASH3 != nil:
+		return ChecksumXXHASH3
+	case input.ChecksumXXHASH128 != nil:
+		return ChecksumXXHASH128
 	case input.ChecksumSHA1 != nil:
 		return ChecksumSHA1
 	case input.ChecksumSHA256 != nil:
@@ -1163,6 +1181,10 @@ func newS3Hasher(algo string) hash.Hash {
 		return md5.New() //nolint:gosec // S3 checksum algorithm, not a security use of MD5
 	case ChecksumSHA512:
 		return sha512.New()
+	case ChecksumXXHASH64, ChecksumXXHASH3, ChecksumXXHASH128:
+		h, _ := newHasherForAlgo(strings.ToUpper(algo))
+
+		return h
 	case ChecksumSHA1:
 		//nolint:gosec // SHA1 supported
 		return sha1.New()

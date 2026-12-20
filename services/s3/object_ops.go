@@ -14,6 +14,9 @@ type objectCommonDetails struct {
 	ChecksumMD5               *string
 	ChecksumType              string
 	ChecksumSHA512            *string
+	ChecksumXXHASH64          *string
+	ChecksumXXHASH3           *string
+	ChecksumXXHASH128         *string
 	ContentType               *string
 	ContentLength             *int64
 	LastModified              *time.Time
@@ -34,6 +37,12 @@ type objectCommonDetails struct {
 	ObjectLockLegalHoldStatus string
 	SSEAlgorithm              string
 	StorageClass              string
+}
+
+func (d *objectCommonDetails) setChecksums(c objectChecksums) {
+	d.ChecksumCRC32, d.ChecksumCRC32C, d.ChecksumSHA1, d.ChecksumSHA256 = c.crc32, c.crc32c, c.sha1, c.sha256
+	d.ChecksumCRC64NVME, d.ChecksumMD5, d.ChecksumSHA512 = c.crc64nvme, c.md5, c.sha512
+	d.ChecksumXXHASH64, d.ChecksumXXHASH3, d.ChecksumXXHASH128 = c.xxhash64, c.xxhash3, c.xxhash128
 }
 
 func (h *S3Handler) handleObjectOperation(
