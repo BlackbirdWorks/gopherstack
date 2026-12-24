@@ -40,15 +40,10 @@ jobs:
           swap-storage: false
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        run: |
-          if mountpoint -q /mnt; then base=/mnt; else base="$RUNNER_TEMP"; fi
-          sudo mkdir -p "$base/gotmp" "$base/gocache"
-          sudo chown -R "$(id -u):$(id -g)" "$base/gotmp" "$base/gocache"
-          {
-            echo "GOTMPDIR=$base/gotmp"
-            echo "TMPDIR=$base/gotmp"
-            echo "GOCACHE=$base/gocache"
-          } >> "$GITHUB_ENV"
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
+        with:
+          sudo: "true"
+          vars: GOTMPDIR,TMPDIR,GOCACHE
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -58,7 +53,7 @@ jobs:
           cache: true
 
       - name: Download Go modules (retry proxy stream errors)
-        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        uses: BlackbirdWorks/toolkit@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
         with:
           args: retry --attempts 5 --pause 15s -- go mod download
 

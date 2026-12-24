@@ -76,18 +76,10 @@ jobs:
           swap-storage: true
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        run: |
-          # /tmp is a small tmpfs on hosted runners; use /mnt when mounted, else the root disk.
-          if mountpoint -q /mnt; then base=/mnt; else base="$RUNNER_TEMP"; fi
-          sudo mkdir -p "$base/gotmp" "$base/gocache"
-          sudo chown -R "$(id -u):$(id -g)" "$base/gotmp" "$base/gocache"
-          {
-            echo "GOTMPDIR=$base/gotmp"
-            echo "TMPDIR=$base/gotmp"
-            echo "GOCACHE=$base/gocache"
-            echo "GOLANGCI_LINT_CACHE=$base/lintcache"
-          } >> "$GITHUB_ENV"
-          df -h / /tmp "$base" || true
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
+        with:
+          sudo: "true"
+          vars: GOTMPDIR,TMPDIR,GOCACHE,GOLANGCI_LINT_CACHE
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -97,32 +89,26 @@ jobs:
           cache: true
 
       - name: Download Go modules (retry proxy stream errors)
-        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        uses: BlackbirdWorks/toolkit@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
         with:
           args: retry --attempts 5 --pause 15s -- go mod download
 
       # Safety net: a shard peaks near 10 GB on a 16 GB runner; kept until real-runner numbers show it is unneeded.
       - name: Add swap
-        run: |
-          sudo swapoff -a || true
-          sudo fallocate -l 16G /mnt/lint.swap
-          sudo chmod 600 /mnt/lint.swap
-          sudo mkswap /mnt/lint.swap
-          sudo swapon /mnt/lint.swap
+        uses: BlackbirdWorks/toolkit@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
+        with:
+          args: runner swap --size 16G --path /mnt/lint.swap --replace --sudo
 
-      - name: Read golangci-lint version
-        id: golangci-lint-version
-        run: |
-          echo "version=$(sed -n 's/^  GOLANGCI_LINT_VERSION: \(.*\)$/\1/p' Taskfile.yml)" >> "$GITHUB_OUTPUT"
-
+      # Version and release URL come from .github/tools.yaml (reads GOLANGCI_LINT_VERSION in Taskfile.yml); SHA-256 verified.
       - name: Install golangci-lint
-        # install.sh pinned to the commit of tag v2.16.0; update with GOLANGCI_LINT_VERSION in Taskfile.yml
-        run: |
-          curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/4142a21e995c290ebc506d2009f7d12be660f01d/install.sh | sh -s -- -b "$(go env GOPATH)/bin" "v${{ steps.golangci-lint-version.outputs.version }}"
+        uses: BlackbirdWorks/toolkit/actions/tool-install@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
+        with:
+          manifest: .github/tools.yaml
+          tools: golangci-lint
 
       - name: Verify shard split covers every package
         if: matrix.shard == 0
-        uses: BlackbirdWorks/toolkit/actions/shard@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        uses: BlackbirdWorks/toolkit/actions/shard@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
         with:
           check: "true"
           strategy: loc
@@ -132,7 +118,7 @@ jobs:
 
       - name: Compute lint shard packages
         id: lint-pkgs
-        uses: BlackbirdWorks/toolkit/actions/shard@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        uses: BlackbirdWorks/toolkit/actions/shard@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
         with:
           strategy: loc
           index: ${{ matrix.shard }}
@@ -140,6 +126,7 @@ jobs:
           golangci-config: .golangci.yml
           format: rel
 
+      # `toolkit` is on PATH from the modules step above.
       - name: Run golangci-lint (shard of changed packages, or of the full repo on lint/config change)
         env:
           GOMAXPROCS: 4
@@ -154,7 +141,7 @@ jobs:
           full=1
           if [[ "$GITHUB_REF" != refs/heads/main ]] && git rev-parse --verify -q origin/main >/dev/null 2>&1; then
             merge_base=$(git merge-base HEAD origin/main)
-            if git diff --name-only "$merge_base" HEAD -- .golangci.yml go.mod .github/workflows/ci.yml scripts/lint-changed.sh | grep -q .; then
+            if git diff --name-only "$merge_base" HEAD -- .golangci.yml go.mod .github/workflows/ci.yml .github/tools.yaml | grep -q .; then
               echo "lint: lint config, go.mod or lint infrastructure changed vs origin/main — full lint"
             else
               full=0
@@ -165,9 +152,10 @@ jobs:
             mapfile -t pkgs < "$shard_list"
             cmd=(golangci-lint run --timeout 20m --concurrency 4 "${pkgs[@]}")
           else
-            bash scripts/lint-changed.sh --list --only "$shard_list" > "$RUNNER_TEMP/changed-pkgs.txt"
+            lint_args=(lint changed --exclude-dirs testdata,vendor,desktop/ --only "$shard_list")
+            toolkit "${lint_args[@]}" --list > "$RUNNER_TEMP/changed-pkgs.txt"
             mapfile -t pkgs < "$RUNNER_TEMP/changed-pkgs.txt"
-            cmd=(env LINT_CONCURRENCY=4 LINT_TIMEOUT=20m LINT_BATCH=100 bash scripts/lint-changed.sh --only "$shard_list")
+            cmd=(toolkit "${lint_args[@]}" --concurrency 4 --timeout 20m --batch-size 100)
           fi
 
           if [[ "${#pkgs[@]}" -eq 0 ]]; then
@@ -190,7 +178,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Require every lint shard to succeed
-        uses: BlackbirdWorks/toolkit/actions/ci-ok@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        uses: BlackbirdWorks/toolkit/actions/ci-ok@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
         with:
           needs: ${{ toJSON(needs) }}
           summary: "true"
@@ -216,17 +204,10 @@ jobs:
           swap-storage: false
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        run: |
-          # /tmp is a small tmpfs on hosted runners; use /mnt when mounted, else the root disk.
-          if mountpoint -q /mnt; then base=/mnt; else base="$RUNNER_TEMP"; fi
-          sudo mkdir -p "$base/gotmp" "$base/gocache"
-          sudo chown -R "$(id -u):$(id -g)" "$base/gotmp" "$base/gocache"
-          {
-            echo "GOTMPDIR=$base/gotmp"
-            echo "TMPDIR=$base/gotmp"
-            echo "GOCACHE=$base/gocache"
-          } >> "$GITHUB_ENV"
-          df -h / /tmp "$base" || true
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
+        with:
+          sudo: "true"
+          vars: GOTMPDIR,TMPDIR,GOCACHE
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -236,7 +217,7 @@ jobs:
           cache: true
 
       - name: Download Go modules (retry proxy stream errors)
-        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        uses: BlackbirdWorks/toolkit@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
         with:
           args: retry --attempts 5 --pause 15s -- go mod download
 
@@ -271,17 +252,10 @@ jobs:
           token: ${{ env.GH_CI_TOKEN }}
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        run: |
-          # /tmp is a small tmpfs on hosted runners; use /mnt when mounted, else the root disk.
-          if mountpoint -q /mnt; then base=/mnt; else base="$RUNNER_TEMP"; fi
-          sudo mkdir -p "$base/gotmp" "$base/gocache"
-          sudo chown -R "$(id -u):$(id -g)" "$base/gotmp" "$base/gocache"
-          {
-            echo "GOTMPDIR=$base/gotmp"
-            echo "TMPDIR=$base/gotmp"
-            echo "GOCACHE=$base/gocache"
-          } >> "$GITHUB_ENV"
-          df -h / /tmp "$base" || true
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
+        with:
+          sudo: "true"
+          vars: GOTMPDIR,TMPDIR,GOCACHE
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -291,7 +265,7 @@ jobs:
           cache: true
 
       - name: Download Go modules (retry proxy stream errors)
-        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        uses: BlackbirdWorks/toolkit@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
         with:
           args: retry --attempts 5 --pause 15s -- go mod download
 
@@ -306,17 +280,10 @@ jobs:
           token: ${{ env.GH_CI_TOKEN }}
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        run: |
-          # /tmp is a small tmpfs on hosted runners; use /mnt when mounted, else the root disk.
-          if mountpoint -q /mnt; then base=/mnt; else base="$RUNNER_TEMP"; fi
-          sudo mkdir -p "$base/gotmp" "$base/gocache"
-          sudo chown -R "$(id -u):$(id -g)" "$base/gotmp" "$base/gocache"
-          {
-            echo "GOTMPDIR=$base/gotmp"
-            echo "TMPDIR=$base/gotmp"
-            echo "GOCACHE=$base/gocache"
-          } >> "$GITHUB_ENV"
-          df -h / /tmp "$base" || true
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
+        with:
+          sudo: "true"
+          vars: GOTMPDIR,TMPDIR,GOCACHE
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -326,7 +293,7 @@ jobs:
           cache: true
 
       - name: Download Go modules (retry proxy stream errors)
-        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        uses: BlackbirdWorks/toolkit@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
         with:
           args: retry --attempts 5 --pause 15s -- go mod download
 
@@ -358,7 +325,9 @@ jobs:
         run: task docs
 
       - name: Fail if docs are out of date
-        run: git diff --exit-code
+        uses: BlackbirdWorks/toolkit@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
+        with:
+          args: github drift --mode fail --paths .
 
   govulncheck:
     runs-on: ubuntu-latest
@@ -384,17 +353,10 @@ jobs:
           swap-storage: false
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        run: |
-          # /tmp is a small tmpfs on hosted runners; use /mnt when mounted, else the root disk.
-          if mountpoint -q /mnt; then base=/mnt; else base="$RUNNER_TEMP"; fi
-          sudo mkdir -p "$base/gotmp" "$base/gocache"
-          sudo chown -R "$(id -u):$(id -g)" "$base/gotmp" "$base/gocache"
-          {
-            echo "GOTMPDIR=$base/gotmp"
-            echo "TMPDIR=$base/gotmp"
-            echo "GOCACHE=$base/gocache"
-          } >> "$GITHUB_ENV"
-          df -h / /tmp "$base" || true
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
+        with:
+          sudo: "true"
+          vars: GOTMPDIR,TMPDIR,GOCACHE
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -404,7 +366,7 @@ jobs:
           cache: true
 
       - name: Download Go modules (retry proxy stream errors)
-        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        uses: BlackbirdWorks/toolkit@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
         with:
           args: retry --attempts 5 --pause 15s -- go mod download
 
@@ -422,12 +384,9 @@ jobs:
       # Binary mode emits identical stacks (schema requires unique items) and no
       # locations (code scanning requires one); anchor to go.mod:1 like source mode.
       - name: Normalize SARIF for code scanning
-        run: |
-          jq '.runs[].results[] |= (
-            (if .stacks then .stacks |= unique else . end)
-            | (if (.locations // []) | length == 0
-               then .locations = [{physicalLocation: {artifactLocation: {uri: "go.mod"}, region: {startLine: 1}}}]
-               else . end))' govulncheck-raw.sarif > govulncheck.sarif
+        uses: BlackbirdWorks/toolkit@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
+        with:
+          args: check sarif-normalize govulncheck-raw.sarif --output govulncheck.sarif
 
       - name: Upload govulncheck SARIF
         if: always()
@@ -455,17 +414,10 @@ jobs:
           swap-storage: false
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        run: |
-          # /tmp is a small tmpfs on hosted runners; use /mnt when mounted, else the root disk.
-          if mountpoint -q /mnt; then base=/mnt; else base="$RUNNER_TEMP"; fi
-          sudo mkdir -p "$base/gotmp" "$base/gocache"
-          sudo chown -R "$(id -u):$(id -g)" "$base/gotmp" "$base/gocache"
-          {
-            echo "GOTMPDIR=$base/gotmp"
-            echo "TMPDIR=$base/gotmp"
-            echo "GOCACHE=$base/gocache"
-          } >> "$GITHUB_ENV"
-          df -h / /tmp "$base" || true
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
+        with:
+          sudo: "true"
+          vars: GOTMPDIR,TMPDIR,GOCACHE
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -475,7 +427,7 @@ jobs:
           cache: true
 
       - name: Download Go modules (retry proxy stream errors)
-        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        uses: BlackbirdWorks/toolkit@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
         with:
           args: retry --attempts 5 --pause 15s -- go mod download
 
@@ -514,17 +466,10 @@ jobs:
           swap-storage: false
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        run: |
-          # /tmp is a small tmpfs on hosted runners; use /mnt when mounted, else the root disk.
-          if mountpoint -q /mnt; then base=/mnt; else base="$RUNNER_TEMP"; fi
-          sudo mkdir -p "$base/gotmp" "$base/gocache"
-          sudo chown -R "$(id -u):$(id -g)" "$base/gotmp" "$base/gocache"
-          {
-            echo "GOTMPDIR=$base/gotmp"
-            echo "TMPDIR=$base/gotmp"
-            echo "GOCACHE=$base/gocache"
-          } >> "$GITHUB_ENV"
-          df -h / /tmp "$base" || true
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
+        with:
+          sudo: "true"
+          vars: GOTMPDIR,TMPDIR,GOCACHE
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -534,7 +479,7 @@ jobs:
           cache: true
 
       - name: Download Go modules (retry proxy stream errors)
-        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        uses: BlackbirdWorks/toolkit@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
         with:
           args: retry --attempts 5 --pause 15s -- go mod download
 
@@ -553,7 +498,7 @@ jobs:
       # packages each chunk tests are split.
       - name: Compute package shard for chunk
         id: pkgs
-        uses: BlackbirdWorks/toolkit/actions/shard@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        uses: BlackbirdWorks/toolkit/actions/shard@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
         with:
           index: ${{ matrix.chunk }}
           total: "4"
@@ -564,9 +509,9 @@ jobs:
       # pull mid-test surfaces as a failed DB instance (gopherstack-vl8f4).
       - name: Pre-pull RDS engine images
         if: contains(steps.pkgs.outputs.pkgs, 'services/rds ') || endsWith(steps.pkgs.outputs.pkgs, 'services/rds')
-        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        uses: BlackbirdWorks/toolkit/actions/docker-pull@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
         with:
-          args: docker pull postgres:17 postgis/postgis:17-3.5 pgvector/pgvector:0.8.6-pg17-bookworm mysql:8.4 mariadb:11.4
+          images: postgres:17 postgis/postgis:17-3.5 pgvector/pgvector:0.8.6-pg17-bookworm mysql:8.4 mariadb:11.4
 
       - name: Run Unit Tests (chunk ${{ matrix.chunk }})
         env:
@@ -617,17 +562,10 @@ jobs:
           swap-storage: false
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        run: |
-          # /tmp is a small tmpfs on hosted runners; use /mnt when mounted, else the root disk.
-          if mountpoint -q /mnt; then base=/mnt; else base="$RUNNER_TEMP"; fi
-          sudo mkdir -p "$base/gotmp" "$base/gocache"
-          sudo chown -R "$(id -u):$(id -g)" "$base/gotmp" "$base/gocache"
-          {
-            echo "GOTMPDIR=$base/gotmp"
-            echo "TMPDIR=$base/gotmp"
-            echo "GOCACHE=$base/gocache"
-          } >> "$GITHUB_ENV"
-          df -h / /tmp "$base" || true
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
+        with:
+          sudo: "true"
+          vars: GOTMPDIR,TMPDIR,GOCACHE
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -637,7 +575,7 @@ jobs:
           cache: true
 
       - name: Download Go modules (retry proxy stream errors)
-        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        uses: BlackbirdWorks/toolkit@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
         with:
           args: retry --attempts 5 --pause 15s -- go mod download
 
@@ -679,17 +617,10 @@ jobs:
           swap-storage: false
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        run: |
-          # /tmp is a small tmpfs on hosted runners; use /mnt when mounted, else the root disk.
-          if mountpoint -q /mnt; then base=/mnt; else base="$RUNNER_TEMP"; fi
-          sudo mkdir -p "$base/gotmp" "$base/gocache"
-          sudo chown -R "$(id -u):$(id -g)" "$base/gotmp" "$base/gocache"
-          {
-            echo "GOTMPDIR=$base/gotmp"
-            echo "TMPDIR=$base/gotmp"
-            echo "GOCACHE=$base/gocache"
-          } >> "$GITHUB_ENV"
-          df -h / /tmp "$base" || true
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
+        with:
+          sudo: "true"
+          vars: GOTMPDIR,TMPDIR,GOCACHE
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -699,7 +630,7 @@ jobs:
           cache: true
 
       - name: Download Go modules (retry proxy stream errors)
-        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        uses: BlackbirdWorks/toolkit@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
         with:
           args: retry --attempts 5 --pause 15s -- go mod download
 
@@ -714,7 +645,7 @@ jobs:
 
       - name: Compute test pattern for chunk
         id: tests
-        uses: BlackbirdWorks/toolkit/actions/shard@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        uses: BlackbirdWorks/toolkit/actions/shard@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
         with:
           mode: tests
           index: ${{ matrix.chunk }}
@@ -766,17 +697,10 @@ jobs:
           swap-storage: false
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        run: |
-          # /tmp is a small tmpfs on hosted runners; use /mnt when mounted, else the root disk.
-          if mountpoint -q /mnt; then base=/mnt; else base="$RUNNER_TEMP"; fi
-          sudo mkdir -p "$base/gotmp" "$base/gocache"
-          sudo chown -R "$(id -u):$(id -g)" "$base/gotmp" "$base/gocache"
-          {
-            echo "GOTMPDIR=$base/gotmp"
-            echo "TMPDIR=$base/gotmp"
-            echo "GOCACHE=$base/gocache"
-          } >> "$GITHUB_ENV"
-          df -h / /tmp "$base" || true
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
+        with:
+          sudo: "true"
+          vars: GOTMPDIR,TMPDIR,GOCACHE
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -863,17 +787,10 @@ jobs:
           swap-storage: false
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        run: |
-          # /tmp is a small tmpfs on hosted runners; use /mnt when mounted, else the root disk.
-          if mountpoint -q /mnt; then base=/mnt; else base="$RUNNER_TEMP"; fi
-          sudo mkdir -p "$base/gotmp" "$base/gocache"
-          sudo chown -R "$(id -u):$(id -g)" "$base/gotmp" "$base/gocache"
-          {
-            echo "GOTMPDIR=$base/gotmp"
-            echo "TMPDIR=$base/gotmp"
-            echo "GOCACHE=$base/gocache"
-          } >> "$GITHUB_ENV"
-          df -h / /tmp "$base" || true
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
+        with:
+          sudo: "true"
+          vars: GOTMPDIR,TMPDIR,GOCACHE
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -883,7 +800,7 @@ jobs:
           cache: true
 
       - name: Download Go modules (retry proxy stream errors)
-        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        uses: BlackbirdWorks/toolkit@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
         with:
           args: retry --attempts 5 --pause 15s -- go mod download
 
@@ -928,7 +845,7 @@ jobs:
       # directory deeper, so each needs its own path (the scan is not recursive).
       - name: Compute test pattern for chunk
         id: tests
-        uses: BlackbirdWorks/toolkit/actions/shard@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        uses: BlackbirdWorks/toolkit/actions/shard@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
         with:
           mode: tests
           index: ${{ matrix.chunk }}
@@ -972,17 +889,10 @@ jobs:
           swap-storage: false
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        run: |
-          # /tmp is a small tmpfs on hosted runners; use /mnt when mounted, else the root disk.
-          if mountpoint -q /mnt; then base=/mnt; else base="$RUNNER_TEMP"; fi
-          sudo mkdir -p "$base/gotmp" "$base/gocache"
-          sudo chown -R "$(id -u):$(id -g)" "$base/gotmp" "$base/gocache"
-          {
-            echo "GOTMPDIR=$base/gotmp"
-            echo "TMPDIR=$base/gotmp"
-            echo "GOCACHE=$base/gocache"
-          } >> "$GITHUB_ENV"
-          df -h / /tmp "$base" || true
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
+        with:
+          sudo: "true"
+          vars: GOTMPDIR,TMPDIR,GOCACHE
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -992,7 +902,7 @@ jobs:
           cache: true
 
       - name: Download Go modules (retry proxy stream errors)
-        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        uses: BlackbirdWorks/toolkit@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
         with:
           args: retry --attempts 5 --pause 15s -- go mod download
 
@@ -1033,14 +943,21 @@ jobs:
           go build -o "$RUNNER_TEMP/gopherstack" .
           test/e2e/crosssdk/run_aws_suites.sh "$RUNNER_TEMP/gopherstack"
 
+      - name: Compute coverpkg list
+        id: pkgs
+        uses: BlackbirdWorks/toolkit/actions/shard@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
+        with:
+          total: "1"
+          emit-coverpkgs: "true"
+          coverpkg-exclude: '(test/|/demo$|/modules/|/teststack$)'
+
       - name: Run E2E Tests
         env:
           GOFLAGS: -pgo=off
         run: |
-          COVERPKGS=$(go list ./... | grep -v -E '(test/|/demo$|/modules/|/teststack$)' | tr '\n' ',' | sed 's/,$//')
           go tool gotestsum --format pkgname -- \
             -race -parallel 4 -shuffle on -timeout 20m -tags=e2e \
-            -coverpkg="$COVERPKGS" -coverprofile=e2e-coverage.out -covermode=atomic \
+            -coverpkg="${{ steps.pkgs.outputs.coverpkgs }}" -coverprofile=e2e-coverage.out -covermode=atomic \
             ./test/e2e/...
 
       - name: Upload Coverage Artifact
@@ -1101,17 +1018,10 @@ jobs:
           fetch-depth: 0
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        run: |
-          # /tmp is a small tmpfs on hosted runners; use /mnt when mounted, else the root disk.
-          if mountpoint -q /mnt; then base=/mnt; else base="$RUNNER_TEMP"; fi
-          sudo mkdir -p "$base/gotmp" "$base/gocache"
-          sudo chown -R "$(id -u):$(id -g)" "$base/gotmp" "$base/gocache"
-          {
-            echo "GOTMPDIR=$base/gotmp"
-            echo "TMPDIR=$base/gotmp"
-            echo "GOCACHE=$base/gocache"
-          } >> "$GITHUB_ENV"
-          df -h / /tmp "$base" || true
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
+        with:
+          sudo: "true"
+          vars: GOTMPDIR,TMPDIR,GOCACHE
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -1121,7 +1031,7 @@ jobs:
           cache: true
 
       - name: Download Go modules (retry proxy stream errors)
-        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        uses: BlackbirdWorks/toolkit@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
         with:
           args: retry --attempts 5 --pause 15s -- go mod download
 
@@ -1134,16 +1044,19 @@ jobs:
       # Every test job runs with a wide -coverpkg, so each profile already holds a
       # block for every package; merge dedupes on block key and sums counts.
       - name: Merge Coverage Profiles
-        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        uses: BlackbirdWorks/toolkit@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
         with:
           args: coverage merge --output coverage.out *-coverage.out
 
       - name: Check Coverage Thresholds
         id: coverage
-        uses: vladopajic/go-test-coverage@ea9375dbb658d88563d407afcf2a02463c81edea # v2
+        uses: BlackbirdWorks/toolkit/actions/coverage@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
         with:
-          profile: coverage.out
-          config: .testcoverage.yml
+          profiles: coverage.out
+          # Statement coverage, the metric the previous gate used; keep in
+          # step with threshold.total in .testcoverage.yml.
+          min-stmt: "80"
+          write-step-summary: "false"
 
       # Uploads the merged unit+integration+e2e profile, so the Codecov badge
       # matches the coverage reported in the PR comment above. Fork PRs cannot
@@ -1162,7 +1075,7 @@ jobs:
         id: coverage-report
         if: always() && github.event_name == 'pull_request'
         continue-on-error: true
-        uses: BlackbirdWorks/toolkit/actions/coverage@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        uses: BlackbirdWorks/toolkit/actions/coverage@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
         with:
           profiles: coverage.out
           diff-base: origin/${{ github.base_ref }}
@@ -1171,7 +1084,9 @@ jobs:
 
       - name: Post coverage comment
         if: always() && github.event_name == 'pull_request' && hashFiles('coverage-summary.md') != ''
-        env:
-          GH_TOKEN: ${{ env.GH_CI_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: toolkit github pr-comment --pr "$PR_NUMBER" --marker '<!-- gopherstack-coverage-report -->' --body-file coverage-summary.md
+        uses: BlackbirdWorks/toolkit/actions/pr-comment@d4f56e9a9b711a280206f179e52ee004a2b70fb47c5289dab34cec65dd7ae6da # v0.2.0
+        with:
+          pr: ${{ github.event.pull_request.number }}
+          marker: '<!-- gopherstack-coverage-report -->'
+          body-file: coverage-summary.md
+          token: ${{ env.GH_CI_TOKEN }}
