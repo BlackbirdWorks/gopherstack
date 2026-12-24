@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/gopherstack/pkgs/httputils"
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 	"github.com/blackbirdworks/gopherstack/pkgs/ptrconv"
+	"github.com/blackbirdworks/gopherstack/pkgs/xmlappend"
 )
 
 // listObjectAnnotationsResult is the XML body of a ListObjectAnnotations
@@ -29,8 +30,8 @@ type listObjectAnnotationsResult struct {
 	XMLName               xml.Name             `xml:"ListObjectAnnotationsResult"`
 	Xmlns                 string               `xml:"xmlns,attr"`
 	Bucket                string               `xml:"Bucket"`
-	Key                   string               `xml:"Key"`
-	AnnotationPrefix      string               `xml:"AnnotationPrefix,omitempty"`
+	Key                   xmlappend.Text       `xml:"Key"`
+	AnnotationPrefix      xmlappend.Text       `xml:"AnnotationPrefix,omitempty"`
 	ContinuationToken     string               `xml:"ContinuationToken,omitempty"`
 	NextContinuationToken string               `xml:"NextContinuationToken,omitempty"`
 	Annotations           []annotationEntryXML `xml:"Annotations>AnnotationEntry"`
@@ -56,10 +57,10 @@ type annotationEntryXML struct {
 // decodes AnnotationName and Key from body children; everything else on
 // PutObjectAnnotationOutput is header-bound).
 type putObjectAnnotationResult struct {
-	XMLName        xml.Name `xml:"PutObjectAnnotationResult"`
-	Xmlns          string   `xml:"xmlns,attr"`
-	AnnotationName string   `xml:"AnnotationName"`
-	Key            string   `xml:"Key"`
+	XMLName        xml.Name       `xml:"PutObjectAnnotationResult"`
+	Xmlns          string         `xml:"xmlns,attr"`
+	AnnotationName string         `xml:"AnnotationName"`
+	Key            xmlappend.Text `xml:"Key"`
 }
 
 func (h *S3Handler) putObjectAnnotation(
@@ -120,7 +121,7 @@ func (h *S3Handler) putObjectAnnotation(
 	httputils.WriteXML(ctx, w, http.StatusOK, putObjectAnnotationResult{
 		Xmlns:          xmlNamespaceS3,
 		AnnotationName: aws.ToString(out.AnnotationName),
-		Key:            aws.ToString(out.Key),
+		Key:            xmlappend.Text(aws.ToString(out.Key)),
 	})
 }
 
@@ -252,8 +253,8 @@ func buildListObjectAnnotationsResult(
 	return listObjectAnnotationsResult{
 		Xmlns:                 xmlNamespaceS3,
 		Bucket:                bucketName,
-		Key:                   key,
-		AnnotationPrefix:      aws.ToString(out.AnnotationPrefix),
+		Key:                   xmlappend.Text(key),
+		AnnotationPrefix:      xmlappend.Text(aws.ToString(out.AnnotationPrefix)),
 		ContinuationToken:     aws.ToString(out.ContinuationToken),
 		NextContinuationToken: aws.ToString(out.NextContinuationToken),
 		MaxAnnotationResults:  aws.ToInt32(out.MaxAnnotationResults),

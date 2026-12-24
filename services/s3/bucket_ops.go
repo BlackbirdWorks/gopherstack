@@ -16,6 +16,7 @@ import (
 
 	"github.com/blackbirdworks/gopherstack/pkgs/httputils"
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
+	"github.com/blackbirdworks/gopherstack/pkgs/xmlappend"
 )
 
 // createBucketConfiguration is the XML body of a CreateBucket request.
@@ -532,7 +533,7 @@ func writeCreateBucketError(ctx context.Context, w http.ResponseWriter, r *http.
 		httputils.WriteS3ErrorResponse(ctx, w, r, ErrorResponse{
 			Code:     "BucketAlreadyOwnedByYou",
 			Message:  "Your previous request to create the named bucket succeeded and you already own it.",
-			Resource: r.URL.Path,
+			Resource: xmlappend.Text(r.URL.Path),
 		}, http.StatusConflict)
 
 		return true
@@ -544,7 +545,7 @@ func writeCreateBucketError(ctx context.Context, w http.ResponseWriter, r *http.
 			Message: "The requested bucket name is not available. " +
 				"The bucket namespace is shared by all users of the system. " +
 				"Select a different name and try again.",
-			Resource: r.URL.Path,
+			Resource: xmlappend.Text(r.URL.Path),
 		}, http.StatusConflict)
 
 		return true

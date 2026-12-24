@@ -58,12 +58,9 @@ jobs:
           cache: true
 
       - name: Download Go modules (retry proxy stream errors)
-        run: |
-          for i in 1 2 3 4 5; do
-            go mod download && exit 0
-            sleep $((i * 15))
-          done
-          exit 1
+        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          args: retry --attempts 5 --pause 15s -- go mod download
 
       - name: Install Task
         uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0

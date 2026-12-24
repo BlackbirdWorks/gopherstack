@@ -3,6 +3,8 @@ package s3
 import (
 	"errors"
 	"regexp"
+
+	"github.com/blackbirdworks/gopherstack/pkgs/xmlappend"
 )
 
 // versionIDPattern covers the emulator's 32-hex ids, its decimal-nanosecond
@@ -42,12 +44,12 @@ func applyVersionDetail(resp *ErrorResponse, err error) {
 
 	if errors.Is(ve.base, ErrInvalidVersionID) {
 		resp.ArgumentName = "versionId"
-		resp.ArgumentValue = ve.versionID
+		resp.ArgumentValue = xmlappend.Text(ve.versionID)
 
 		return
 	}
 
-	resp.Key = ve.key
+	resp.Key = xmlappend.Text(ve.key)
 	resp.VersionID = ve.versionID
 }
 

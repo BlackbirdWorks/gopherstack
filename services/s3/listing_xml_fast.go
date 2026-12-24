@@ -5,13 +5,13 @@ import (
 	"context"
 	"net/http"
 	"strconv"
-	"unicode/utf8"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
+	"github.com/blackbirdworks/gopherstack/pkgs/xmlappend"
 )
 
 // Hand-encodes the List(Objects|ObjectsV2) XML body -- encoding/xml reflection
-// was ~45% of ListObjectsV2's CPU. Must stay byte-identical to xml.Encoder.Encode.
+// was ~45% of ListObjectsV2's CPU. Must stay byte-identical to xml.Encoder.Encode of the xmlappend.Text-typed model.
 
 // writeXMLElem writes tag containing s, always present (no omitempty).
 func writeXMLElem(buf *bytes.Buffer, tag, s string) {
@@ -67,66 +67,10 @@ func writeXMLBool(buf *bytes.Buffer, tag string, v bool) {
 	buf.WriteByte('>')
 }
 
-// escapeXMLString mirrors encoding/xml printer.EscapeString's escaping table,
-// so hand-written output stays byte-identical to reflection-based marshaling.
+// escapeXMLString escapes s exactly as xmlappend.Text marshals, keeping the hand-written
+// encoders byte-identical to reflection-based marshaling.
 func escapeXMLString(buf *bytes.Buffer, s string) {
-	last := 0
-	for i := 0; i < len(s); {
-		if plainXMLByte(s[i]) {
-			i++
-
-			continue
-		}
-
-		r, width := utf8.DecodeRuneInString(s[i:])
-		i += width
-
-		var esc string
-		switch r {
-		case '"':
-			esc = "&#34;"
-		case '\'':
-			esc = "&#39;"
-		case '&':
-			esc = "&amp;"
-		case '<':
-			esc = "&lt;"
-		case '>':
-			esc = "&gt;"
-		case '\t':
-			esc = "&#x9;"
-		case '\n':
-			esc = "&#xA;"
-		case '\r':
-			esc = "&#xD;"
-		default:
-			if !isValidXMLChar(r) || (r == 0xFFFD && width == 1) {
-				esc = "�"
-
-				break
-			}
-
-			continue
-		}
-
-		buf.WriteString(s[last : i-width])
-		buf.WriteString(esc)
-		last = i
-	}
-	buf.WriteString(s[last:])
-}
-
-// plainXMLByte reports whether c is ASCII that needs no escaping.
-func plainXMLByte(c byte) bool {
-	return c >= 0x20 && c < utf8.RuneSelf && c != '"' && c != '\'' && c != '&' && c != '<' && c != '>'
-}
-
-// isValidXMLChar mirrors encoding/xml's isInCharacterRange.
-func isValidXMLChar(r rune) bool {
-	return r == 0x09 || r == 0x0A || r == 0x0D ||
-		r >= 0x20 && r <= 0xD7FF ||
-		r >= 0xE000 && r <= 0xFFFD ||
-		r >= 0x10000 && r <= 0x10FFFF
+	buf.Write(xmlappend.AppendText(buf.AvailableBuffer(), s))
 }
 
 func writeOwnerXML(buf *bytes.Buffer, o *Owner) {
@@ -148,7 +92,7 @@ func writeObjectXML(buf *bytes.Buffer, o *ObjectXML) {
 		writeXMLBool(buf, "IsRestoreInProgress", o.RestoreStatus.IsRestoreInProgress)
 		buf.WriteString("</RestoreStatus>")
 	}
-	writeXMLElem(buf, "Key", o.Key)
+	writeXMLElem(buf, "Key", string(o.Key))
 	writeXMLElem(buf, "LastModified", o.LastModified)
 	writeXMLElem(buf, "ETag", o.ETag)
 	writeXMLElem(buf, "StorageClass", o.StorageClass)
@@ -159,7 +103,7 @@ func writeObjectXML(buf *bytes.Buffer, o *ObjectXML) {
 
 func writeCommonPrefixXML(buf *bytes.Buffer, cp *CommonPrefixXML) {
 	buf.WriteString("<CommonPrefixes>")
-	writeXMLElem(buf, "Prefix", cp.Prefix)
+	writeXMLElem(buf, "Prefix", string(cp.Prefix))
 	buf.WriteString("</CommonPrefixes>")
 }
 
@@ -167,11 +111,11 @@ func writeCommonPrefixXML(buf *bytes.Buffer, cp *CommonPrefixXML) {
 // order and omitempty behavior mirror ListBucketV2Result's xml tags exactly.
 func writeListBucketV2XML(buf *bytes.Buffer, r *ListBucketV2Result) {
 	buf.WriteString("<ListBucketResult>")
-	writeXMLElemOmitEmpty(buf, "StartAfter", r.StartAfter)
-	writeXMLElem(buf, "Prefix", r.Prefix)
-	writeXMLElemOmitEmpty(buf, "Delimiter", r.Delimiter)
-	writeXMLElemOmitEmpty(buf, "ContinuationToken", r.ContinuationToken)
-	writeXMLElemOmitEmpty(buf, "NextContinuationToken", r.NextContinuationToken)
+	writeXMLElemOmitEmpty(buf, "StartAfter", string(r.StartAfter))
+	writeXMLElem(buf, "Prefix", string(r.Prefix))
+	writeXMLElemOmitEmpty(buf, "Delimiter", string(r.Delimiter))
+	writeXMLElemOmitEmpty(buf, "ContinuationToken", string(r.ContinuationToken))
+	writeXMLElemOmitEmpty(buf, "NextContinuationToken", string(r.NextContinuationToken))
 	writeXMLElem(buf, "Name", r.Name)
 	writeXMLElemOmitEmpty(buf, "EncodingType", r.EncodingType)
 	for i := range r.Contents {
@@ -191,10 +135,10 @@ func writeListBucketV2XML(buf *bytes.Buffer, r *ListBucketV2Result) {
 func writeListBucketXML(buf *bytes.Buffer, r *ListBucketResult) {
 	buf.WriteString("<ListBucketResult>")
 	writeXMLElem(buf, "Name", r.Name)
-	writeXMLElem(buf, "Prefix", r.Prefix)
-	writeXMLElemOmitEmpty(buf, "Delimiter", r.Delimiter)
-	writeXMLElemOmitEmpty(buf, "Marker", r.Marker)
-	writeXMLElemOmitEmpty(buf, "NextMarker", r.NextMarker)
+	writeXMLElem(buf, "Prefix", string(r.Prefix))
+	writeXMLElemOmitEmpty(buf, "Delimiter", string(r.Delimiter))
+	writeXMLElemOmitEmpty(buf, "Marker", string(r.Marker))
+	writeXMLElemOmitEmpty(buf, "NextMarker", string(r.NextMarker))
 	writeXMLElemOmitEmpty(buf, "EncodingType", r.EncodingType)
 	for i := range r.Contents {
 		writeObjectXML(buf, &r.Contents[i])

@@ -7,6 +7,7 @@ import (
 
 	"github.com/blackbirdworks/gopherstack/pkgs/awserr"
 	"github.com/blackbirdworks/gopherstack/pkgs/httputils"
+	"github.com/blackbirdworks/gopherstack/pkgs/xmlappend"
 )
 
 var (
@@ -561,7 +562,7 @@ func configErrorTable() []s3ErrorEntry {
 func WriteError(ctx context.Context, w http.ResponseWriter, r *http.Request, err error) {
 	for _, e := range errorTable() {
 		if errors.Is(err, e.err) {
-			resp := ErrorResponse{Code: e.info.code, Message: e.info.message}
+			resp := ErrorResponse{Code: e.info.code, Message: xmlappend.Text(e.info.message)}
 			applyVersionDetail(&resp, err)
 			httputils.WriteS3ErrorResponse(ctx, w, r, resp, e.info.status)
 

@@ -16,6 +16,7 @@ import (
 
 	"github.com/blackbirdworks/gopherstack/pkgs/httputils"
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
+	"github.com/blackbirdworks/gopherstack/pkgs/xmlappend"
 )
 
 func (h *S3Handler) getObject(
@@ -398,7 +399,7 @@ func (h *S3Handler) writeInvalidRange(
 		Message:          "The requested range is not satisfiable",
 		RangeRequested:   rangeHeader,
 		ActualObjectSize: size,
-		Resource:         r.URL.Path,
+		Resource:         xmlappend.Text(r.URL.Path),
 	}, http.StatusRequestedRangeNotSatisfiable)
 }
 

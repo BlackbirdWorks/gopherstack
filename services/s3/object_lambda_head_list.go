@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/gopherstack/pkgs/httputils"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
+	"github.com/blackbirdworks/gopherstack/pkgs/xmlappend"
 )
 
 const (
@@ -294,7 +295,7 @@ func (h *S3Handler) handleObjectLambdaList(
 		httputils.WriteXML(ctx, w, res.StatusCode, res.ListBucketResult.xmlResult(action))
 	case res.ErrorCode != "":
 		httputils.WriteXML(ctx, w, res.StatusCode, ErrorResponse{
-			Code: res.ErrorCode, Message: res.ErrorMessage, Resource: r.URL.Path,
+			Code: res.ErrorCode, Message: xmlappend.Text(res.ErrorMessage), Resource: xmlappend.Text(r.URL.Path),
 		})
 	default:
 		w.WriteHeader(res.StatusCode)
@@ -305,7 +306,7 @@ func (b *objectLambdaListBody) xmlResult(action string) any {
 	contents := make([]ObjectXML, 0, len(b.Contents))
 	for _, c := range b.Contents {
 		o := ObjectXML{
-			Key: c.Key, LastModified: c.LastModified, ETag: c.ETag, Size: c.Size,
+			Key: xmlappend.Text(c.Key), LastModified: c.LastModified, ETag: c.ETag, Size: c.Size,
 			StorageClass: c.StorageClass, ChecksumAlgorithm: c.ChecksumAlgorithm,
 		}
 		if c.Owner != nil {
@@ -317,21 +318,38 @@ func (b *objectLambdaListBody) xmlResult(action string) any {
 
 	prefixes := make([]CommonPrefixXML, 0, len(b.CommonPrefixes))
 	for _, p := range b.CommonPrefixes {
-		prefixes = append(prefixes, CommonPrefixXML{Prefix: p.Prefix})
+		prefixes = append(prefixes, CommonPrefixXML{Prefix: xmlappend.Text(p.Prefix)})
 	}
 
 	if action == objectLambdaActionListObjectsV2 {
 		return ListBucketV2Result{
-			XMLName: xml.Name{Local: "ListBucketResult"}, Name: b.Name, Prefix: b.Prefix, StartAfter: b.StartAfter,
-			ContinuationToken: b.ContinuationToken, NextContinuationToken: b.NextContinuationToken,
-			Delimiter: b.Delimiter, EncodingType: b.EncodingType, Contents: contents, CommonPrefixes: prefixes,
-			KeyCount: b.KeyCount, MaxKeys: b.MaxKeys, IsTruncated: b.IsTruncated,
+			XMLName:               xml.Name{Local: "ListBucketResult"},
+			Name:                  b.Name,
+			Prefix:                xmlappend.Text(b.Prefix),
+			StartAfter:            xmlappend.Text(b.StartAfter),
+			ContinuationToken:     xmlappend.Text(b.ContinuationToken),
+			NextContinuationToken: xmlappend.Text(b.NextContinuationToken),
+			Delimiter:             xmlappend.Text(b.Delimiter),
+			EncodingType:          b.EncodingType,
+			Contents:              contents,
+			CommonPrefixes:        prefixes,
+			KeyCount:              b.KeyCount,
+			MaxKeys:               b.MaxKeys,
+			IsTruncated:           b.IsTruncated,
 		}
 	}
 
 	return ListBucketResult{
-		XMLName: xml.Name{Local: "ListBucketResult"}, Name: b.Name, Prefix: b.Prefix, Marker: b.Marker,
-		NextMarker: b.NextMarker, Delimiter: b.Delimiter, EncodingType: b.EncodingType, Contents: contents,
-		CommonPrefixes: prefixes, MaxKeys: b.MaxKeys, IsTruncated: b.IsTruncated,
+		XMLName:        xml.Name{Local: "ListBucketResult"},
+		Name:           b.Name,
+		Prefix:         xmlappend.Text(b.Prefix),
+		Marker:         xmlappend.Text(b.Marker),
+		NextMarker:     xmlappend.Text(b.NextMarker),
+		Delimiter:      xmlappend.Text(b.Delimiter),
+		EncodingType:   b.EncodingType,
+		Contents:       contents,
+		CommonPrefixes: prefixes,
+		MaxKeys:        b.MaxKeys,
+		IsTruncated:    b.IsTruncated,
 	}
 }

@@ -3,6 +3,8 @@ package s3
 import (
 	"encoding/xml"
 	"time"
+
+	"github.com/blackbirdworks/gopherstack/pkgs/xmlappend"
 )
 
 type ListAllMyBucketsResult struct {
@@ -30,10 +32,10 @@ type BucketXML struct {
 type ListBucketResult struct {
 	XMLName        xml.Name          `xml:"ListBucketResult"`
 	Name           string            `xml:"Name"`
-	Prefix         string            `xml:"Prefix"`
-	Delimiter      string            `xml:"Delimiter,omitempty"`
-	Marker         string            `xml:"Marker,omitempty"`
-	NextMarker     string            `xml:"NextMarker,omitempty"`
+	Prefix         xmlappend.Text    `xml:"Prefix"`
+	Delimiter      xmlappend.Text    `xml:"Delimiter,omitempty"`
+	Marker         xmlappend.Text    `xml:"Marker,omitempty"`
+	NextMarker     xmlappend.Text    `xml:"NextMarker,omitempty"`
 	EncodingType   string            `xml:"EncodingType,omitempty"`
 	Contents       []ObjectXML       `xml:"Contents"`
 	CommonPrefixes []CommonPrefixXML `xml:"CommonPrefixes,omitempty"`
@@ -44,11 +46,11 @@ type ListBucketResult struct {
 // ListBucketV2Result is the XML response for ListObjectsV2.
 type ListBucketV2Result struct {
 	XMLName               xml.Name          `xml:"ListBucketResult"`
-	StartAfter            string            `xml:"StartAfter,omitempty"`
-	Prefix                string            `xml:"Prefix"`
-	Delimiter             string            `xml:"Delimiter,omitempty"`
-	ContinuationToken     string            `xml:"ContinuationToken,omitempty"`
-	NextContinuationToken string            `xml:"NextContinuationToken,omitempty"`
+	StartAfter            xmlappend.Text    `xml:"StartAfter,omitempty"`
+	Prefix                xmlappend.Text    `xml:"Prefix"`
+	Delimiter             xmlappend.Text    `xml:"Delimiter,omitempty"`
+	ContinuationToken     xmlappend.Text    `xml:"ContinuationToken,omitempty"`
+	NextContinuationToken xmlappend.Text    `xml:"NextContinuationToken,omitempty"`
 	Name                  string            `xml:"Name"`
 	EncodingType          string            `xml:"EncodingType,omitempty"`
 	Contents              []ObjectXML       `xml:"Contents"`
@@ -60,7 +62,7 @@ type ListBucketV2Result struct {
 
 // CommonPrefixXML represents a common prefix entry in a listing response.
 type CommonPrefixXML struct {
-	Prefix string `xml:"Prefix"`
+	Prefix xmlappend.Text `xml:"Prefix"`
 }
 
 type CopyObjectResult struct {
@@ -87,7 +89,7 @@ type RestoreStatusXML struct {
 type ObjectXML struct {
 	Owner             *Owner            `xml:"Owner"`
 	RestoreStatus     *RestoreStatusXML `xml:"RestoreStatus,omitempty"`
-	Key               string            `xml:"Key"`
+	Key               xmlappend.Text    `xml:"Key"`
 	LastModified      string            `xml:"LastModified"`
 	ETag              string            `xml:"ETag"`
 	StorageClass      string            `xml:"StorageClass"`
@@ -182,17 +184,17 @@ type Tag struct {
 }
 
 type ErrorResponse struct {
-	XMLName xml.Name `xml:"Error"`
-	Code    string   `xml:"Code"`
-	Message string   `xml:"Message"`
+	XMLName xml.Name       `xml:"Error"`
+	Code    string         `xml:"Code"`
+	Message xmlappend.Text `xml:"Message"`
 	// ArgumentName/ArgumentValue (InvalidArgument) and Key/VersionID
 	// (NoSuchVersion) are omitted when empty.
-	ArgumentName  string `xml:"ArgumentName,omitempty"`
-	ArgumentValue string `xml:"ArgumentValue,omitempty"`
-	Key           string `xml:"Key,omitempty"`
-	VersionID     string `xml:"VersionId,omitempty"`
-	Resource      string `xml:"Resource"`
-	RequestID     string `xml:"RequestId"`
+	ArgumentName  string         `xml:"ArgumentName,omitempty"`
+	ArgumentValue xmlappend.Text `xml:"ArgumentValue,omitempty"`
+	Key           xmlappend.Text `xml:"Key,omitempty"`
+	VersionID     string         `xml:"VersionId,omitempty"`
+	Resource      xmlappend.Text `xml:"Resource"`
+	RequestID     string         `xml:"RequestId"`
 }
 
 // InvalidRangeError is the XML body S3 returns with a 416 response when a Range
@@ -201,12 +203,12 @@ type ErrorResponse struct {
 // which carries the actual object size and the rejected range so clients can
 // recover without an extra HeadObject round-trip.
 type InvalidRangeError struct {
-	XMLName        xml.Name `xml:"Error"`
-	Code           string   `xml:"Code"`
-	Message        string   `xml:"Message"`
-	Resource       string   `xml:"Resource"`
-	RequestID      string   `xml:"RequestId"`
-	RangeRequested string   `xml:"RangeRequested"`
+	XMLName        xml.Name       `xml:"Error"`
+	Code           string         `xml:"Code"`
+	Message        xmlappend.Text `xml:"Message"`
+	Resource       xmlappend.Text `xml:"Resource"`
+	RequestID      string         `xml:"RequestId"`
+	RangeRequested string         `xml:"RangeRequested"`
 	// ActualObjectSize is last so its 8-byte int sits after the pointer-bearing
 	// string fields, keeping the GC pointer-scan region contiguous.
 	ActualObjectSize int64 `xml:"ActualObjectSize"`
@@ -222,12 +224,12 @@ type LocationConstraintResponse struct {
 type ListVersionsResult struct {
 	XMLName             xml.Name           `xml:"ListVersionsResult"`
 	Name                string             `xml:"Name"`
-	Prefix              string             `xml:"Prefix"`
-	KeyMarker           string             `xml:"KeyMarker"`
+	Prefix              xmlappend.Text     `xml:"Prefix"`
+	KeyMarker           xmlappend.Text     `xml:"KeyMarker"`
 	VersionIDMarker     string             `xml:"VersionIdMarker"`
-	NextKeyMarker       string             `xml:"NextKeyMarker,omitempty"`
+	NextKeyMarker       xmlappend.Text     `xml:"NextKeyMarker,omitempty"`
 	NextVersionIDMarker string             `xml:"NextVersionIdMarker,omitempty"`
-	Delimiter           string             `xml:"Delimiter,omitempty"`
+	Delimiter           xmlappend.Text     `xml:"Delimiter,omitempty"`
 	EncodingType        string             `xml:"EncodingType,omitempty"`
 	CommonPrefixes      []CommonPrefixXML  `xml:"CommonPrefixes"`
 	Versions            []ObjectVersionXML `xml:"Version"`
@@ -239,7 +241,7 @@ type ListVersionsResult struct {
 type ObjectVersionXML struct {
 	Owner             *Owner            `xml:"Owner"`
 	RestoreStatus     *RestoreStatusXML `xml:"RestoreStatus,omitempty"`
-	Key               string            `xml:"Key"`
+	Key               xmlappend.Text    `xml:"Key"`
 	VersionID         string            `xml:"VersionId"`
 	LastModified      string            `xml:"LastModified"`
 	ETag              string            `xml:"ETag"`
@@ -250,20 +252,20 @@ type ObjectVersionXML struct {
 }
 
 type DeleteMarkerXML struct {
-	Owner        *Owner `xml:"Owner"`
-	Key          string `xml:"Key"`
-	VersionID    string `xml:"VersionId"`
-	LastModified string `xml:"LastModified"`
-	IsLatest     bool   `xml:"IsLatest"`
+	Owner        *Owner         `xml:"Owner"`
+	Key          xmlappend.Text `xml:"Key"`
+	VersionID    string         `xml:"VersionId"`
+	LastModified string         `xml:"LastModified"`
+	IsLatest     bool           `xml:"IsLatest"`
 }
 
 // Multipart Upload Structures
 
 type InitiateMultipartUploadResult struct {
-	XMLName  xml.Name `xml:"InitiateMultipartUploadResult"`
-	Bucket   string   `xml:"Bucket"`
-	Key      string   `xml:"Key"`
-	UploadID string   `xml:"UploadId"`
+	XMLName  xml.Name       `xml:"InitiateMultipartUploadResult"`
+	Bucket   string         `xml:"Bucket"`
+	Key      xmlappend.Text `xml:"Key"`
+	UploadID string         `xml:"UploadId"`
 }
 
 type CompleteMultipartUpload struct {
@@ -277,11 +279,11 @@ type CompletedPartXML struct {
 }
 
 type CompleteMultipartUploadResult struct {
-	XMLName  xml.Name `xml:"CompleteMultipartUploadResult"`
-	Location string   `xml:"Location"`
-	Bucket   string   `xml:"Bucket"`
-	Key      string   `xml:"Key"`
-	ETag     string   `xml:"ETag"`
+	XMLName  xml.Name       `xml:"CompleteMultipartUploadResult"`
+	Location xmlappend.Text `xml:"Location"`
+	Bucket   string         `xml:"Bucket"`
+	Key      xmlappend.Text `xml:"Key"`
+	ETag     string         `xml:"ETag"`
 
 	ChecksumCRC32     string `xml:"ChecksumCRC32,omitempty"`
 	ChecksumCRC32C    string `xml:"ChecksumCRC32C,omitempty"`
@@ -322,17 +324,17 @@ type DeleteResult struct {
 }
 
 type DeletedXML struct {
-	VersionID             *string `xml:"VersionId,omitempty"`
-	DeleteMarkerVersionID *string `xml:"DeleteMarkerVersionId,omitempty"`
-	Key                   string  `xml:"Key"`
-	DeleteMarker          bool    `xml:"DeleteMarker,omitempty"`
+	VersionID             *string        `xml:"VersionId,omitempty"`
+	DeleteMarkerVersionID *string        `xml:"DeleteMarkerVersionId,omitempty"`
+	Key                   xmlappend.Text `xml:"Key"`
+	DeleteMarker          bool           `xml:"DeleteMarker,omitempty"`
 }
 
 type DeleteErrorXML struct {
-	VersionID *string `xml:"VersionId,omitempty"`
-	Key       string  `xml:"Key"`
-	Code      string  `xml:"Code"`
-	Message   string  `xml:"Message"`
+	VersionID *string        `xml:"VersionId,omitempty"`
+	Key       xmlappend.Text `xml:"Key"`
+	Code      string         `xml:"Code"`
+	Message   xmlappend.Text `xml:"Message"`
 }
 
 // AccessControlPolicy is the XML response for GetBucketAcl.
@@ -373,11 +375,11 @@ type ListMultipartUploadsResult struct {
 	XMLName            xml.Name          `xml:"ListMultipartUploadsResult"`
 	Xmlns              string            `xml:"xmlns,attr,omitempty"`
 	Bucket             string            `xml:"Bucket"`
-	Delimiter          string            `xml:"Delimiter,omitempty"`
-	Prefix             string            `xml:"Prefix"`
-	KeyMarker          string            `xml:"KeyMarker,omitempty"`
+	Delimiter          xmlappend.Text    `xml:"Delimiter,omitempty"`
+	Prefix             xmlappend.Text    `xml:"Prefix"`
+	KeyMarker          xmlappend.Text    `xml:"KeyMarker,omitempty"`
 	UploadIDMarker     string            `xml:"UploadIdMarker,omitempty"`
-	NextKeyMarker      string            `xml:"NextKeyMarker,omitempty"`
+	NextKeyMarker      xmlappend.Text    `xml:"NextKeyMarker,omitempty"`
 	NextUploadIDMarker string            `xml:"NextUploadIdMarker,omitempty"`
 	EncodingType       string            `xml:"EncodingType,omitempty"`
 	Uploads            []MultipartUpload `xml:"Upload"`
@@ -388,12 +390,12 @@ type ListMultipartUploadsResult struct {
 
 // MultipartUpload describes a single in-progress multipart upload.
 type MultipartUpload struct {
-	Initiated    time.Time `xml:"Initiated"`
-	Owner        *Owner    `xml:"Owner,omitempty"`
-	Initiator    *Owner    `xml:"Initiator,omitempty"`
-	Key          string    `xml:"Key"`
-	UploadID     string    `xml:"UploadId"`
-	StorageClass string    `xml:"StorageClass,omitempty"`
+	Initiated    time.Time      `xml:"Initiated"`
+	Owner        *Owner         `xml:"Owner,omitempty"`
+	Initiator    *Owner         `xml:"Initiator,omitempty"`
+	Key          xmlappend.Text `xml:"Key"`
+	UploadID     string         `xml:"UploadId"`
+	StorageClass string         `xml:"StorageClass,omitempty"`
 }
 
 // ObjectLockConfiguration is the XML body for PutObjectLockConfiguration / GetObjectLockConfiguration.
@@ -435,16 +437,16 @@ type ObjectLegalHold struct {
 //
 
 type ListPartsResult struct {
-	XMLName              xml.Name  `xml:"ListPartsResult"`
-	Xmlns                string    `xml:"xmlns,attr,omitempty"`
-	Bucket               string    `xml:"Bucket"`
-	Key                  string    `xml:"Key"`
-	UploadID             string    `xml:"UploadId"`
-	NextPartNumberMarker string    `xml:"NextPartNumberMarker,omitempty"`
-	Parts                []PartXML `xml:"Part"`
-	PartNumberMarker     int       `xml:"PartNumberMarker"`
-	MaxParts             int       `xml:"MaxParts"`
-	IsTruncated          bool      `xml:"IsTruncated"`
+	XMLName              xml.Name       `xml:"ListPartsResult"`
+	Xmlns                string         `xml:"xmlns,attr,omitempty"`
+	Bucket               string         `xml:"Bucket"`
+	Key                  xmlappend.Text `xml:"Key"`
+	UploadID             string         `xml:"UploadId"`
+	NextPartNumberMarker string         `xml:"NextPartNumberMarker,omitempty"`
+	Parts                []PartXML      `xml:"Part"`
+	PartNumberMarker     int            `xml:"PartNumberMarker"`
+	MaxParts             int            `xml:"MaxParts"`
+	IsTruncated          bool           `xml:"IsTruncated"`
 }
 
 // PartXML describes a single uploaded part in a multipart upload.

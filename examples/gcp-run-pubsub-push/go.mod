@@ -3,8 +3,8 @@ module example.com/gcp-run-pubsub-push
 go 1.27.5
 
 require (
-	cloud.google.com/go/pubsub/v2 v2.7.0
-	cloud.google.com/go/run v1.23.0
+	cloud.google.com/go/pubsub/v2 v2.9.0
+	cloud.google.com/go/run v1.25.0
 	google.golang.org/api v0.317.0
 	google.golang.org/grpc v1.85.0
 )

@@ -1,6 +1,6 @@
 ---
 service: gcpcompute
-sdk_module: cloud.google.com/go/compute@v1.72.0
+sdk_module: cloud.google.com/go/compute@v1.76.0
 last_audit_commit: cf047c847
 last_audit_date: 2026-10-26
 overall: B

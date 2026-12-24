@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/httputils"
+	"github.com/blackbirdworks/gopherstack/pkgs/xmlappend"
 )
 
 // Header-based AWS authentication (SigV4 and legacy SigV2). This mirrors the
@@ -171,7 +172,7 @@ func (h *S3Handler) writeSignatureError(
 ) {
 	httputils.WriteS3ErrorResponse(ctx, w, r, ErrorResponse{
 		Code:    errSignatureMismatch,
-		Message: msg,
+		Message: xmlappend.Text(msg),
 	}, http.StatusForbidden)
 }
 

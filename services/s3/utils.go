@@ -20,17 +20,18 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/httputils"
+	"github.com/blackbirdworks/gopherstack/pkgs/xmlappend"
 )
 
 // encodeListKey URL-encodes v when the request asked for encoding-type=url, which
 // is what the AWS SDK URL-decodes on receipt. Returns v unchanged otherwise.
 // Apply to Key/Prefix/Delimiter/markers — NOT to opaque continuation tokens.
-func encodeListKey(encodingType, v string) string {
+func encodeListKey(encodingType, v string) xmlappend.Text {
 	if strings.EqualFold(encodingType, "url") {
-		return url.QueryEscape(v)
+		return xmlappend.Text(url.QueryEscape(v))
 	}
 
-	return v
+	return xmlappend.Text(v)
 }
 
 func parseUserMetadata(h http.Header) map[string]string {

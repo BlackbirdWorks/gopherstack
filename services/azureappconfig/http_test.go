@@ -43,6 +43,12 @@ func TestHTTP_StatusAndHeaders(t *testing.T) {
 		{name: "missing api-version", method: http.MethodGet, path: "/kv", status: http.StatusBadRequest},
 		{name: "unsupported api-version", method: http.MethodGet, path: "/kv?api-version=1999", status: 400},
 		{name: "list empty", method: http.MethodGet, path: "/kv?" + av, status: http.StatusOK},
+		{
+			name:   "list at sdk v2.3 api-version",
+			method: http.MethodGet,
+			path:   "/kv?api-version=2026-04-01",
+			status: http.StatusOK,
+		},
 		{name: "get missing", method: http.MethodGet, path: "/kv/nope?" + av, status: http.StatusNotFound},
 		{name: "delete missing", method: http.MethodDelete, path: "/kv/nope?" + av, status: http.StatusNoContent},
 		{name: "unknown route", method: http.MethodGet, path: "/nothing?" + av, status: http.StatusNotFound},

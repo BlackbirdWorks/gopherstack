@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/httputils"
+	"github.com/blackbirdworks/gopherstack/pkgs/xmlappend"
 )
 
 func (h *S3Handler) putBucketLifecycleConfiguration(
@@ -23,7 +24,9 @@ func (h *S3Handler) putBucketLifecycleConfiguration(
 		return
 	}
 	if code, msg := validateLifecycleConfiguration(body); code != "" {
-		httputils.WriteS3ErrorResponse(ctx, w, r, ErrorResponse{Code: code, Message: msg}, http.StatusBadRequest)
+		httputils.WriteS3ErrorResponse(
+			ctx, w, r, ErrorResponse{Code: code, Message: xmlappend.Text(msg)}, http.StatusBadRequest,
+		)
 
 		return
 	}

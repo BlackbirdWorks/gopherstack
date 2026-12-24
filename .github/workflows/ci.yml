@@ -29,7 +29,7 @@ jobs:
           token: ${{ env.GH_CI_TOKEN }}
 
       - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '24'
           cache: npm
@@ -97,12 +97,9 @@ jobs:
           cache: true
 
       - name: Download Go modules (retry proxy stream errors)
-        run: |
-          for i in 1 2 3 4 5; do
-            go mod download && exit 0
-            sleep $((i * 15))
-          done
-          exit 1
+        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          args: retry --attempts 5 --pause 15s -- go mod download
 
       # Safety net: a shard peaks near 10 GB on a 16 GB runner; kept until real-runner numbers show it is unneeded.
       - name: Add swap
@@ -125,22 +122,39 @@ jobs:
 
       - name: Verify shard split covers every package
         if: matrix.shard == 0
-        run: bash scripts/lint-shard.sh check 8
+        uses: BlackbirdWorks/toolkit/actions/shard@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          check: "true"
+          strategy: loc
+          total: "8"
+          golangci-config: .golangci.yml
+          format: rel
+
+      - name: Compute lint shard packages
+        id: lint-pkgs
+        uses: BlackbirdWorks/toolkit/actions/shard@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          strategy: loc
+          index: ${{ matrix.shard }}
+          total: "8"
+          golangci-config: .golangci.yml
+          format: rel
 
       - name: Run golangci-lint (shard of changed packages, or of the full repo on lint/config change)
         env:
           GOMAXPROCS: 4
           GOMEMLIMIT: 11GiB
           SHARD: ${{ matrix.shard }}
+          SHARD_PKGS: ${{ steps.lint-pkgs.outputs.pkgs }}
         run: |
           set -euo pipefail
           shard_list="$RUNNER_TEMP/shard-pkgs.txt"
-          bash scripts/lint-shard.sh list "$SHARD" 8 > "$shard_list"
+          printf '%s\n' $SHARD_PKGS | LC_ALL=C sort > "$shard_list"
 
           full=1
           if [[ "$GITHUB_REF" != refs/heads/main ]] && git rev-parse --verify -q origin/main >/dev/null 2>&1; then
             merge_base=$(git merge-base HEAD origin/main)
-            if git diff --name-only "$merge_base" HEAD -- .golangci.yml go.mod .github/workflows/ci.yml scripts/lint-shard.sh scripts/lint-changed.sh | grep -q .; then
+            if git diff --name-only "$merge_base" HEAD -- .golangci.yml go.mod .github/workflows/ci.yml scripts/lint-changed.sh | grep -q .; then
               echo "lint: lint config, go.mod or lint infrastructure changed vs origin/main — full lint"
             else
               full=0
@@ -176,11 +190,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Require every lint shard to succeed
-        env:
-          RESULT: ${{ needs.lint-shard.result }}
-        run: |
-          echo "lint-shard result: $RESULT"
-          [[ "$RESULT" == success ]]
+        uses: BlackbirdWorks/toolkit/actions/ci-ok@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          needs: ${{ toJSON(needs) }}
+          summary: "true"
 
   # Fails fast on tag-gated compile breaks (e2e, integration) before the slow
   # e2e/integration/terraform jobs run any tests -- see gopherstack-0bpp.
@@ -223,12 +236,9 @@ jobs:
           cache: true
 
       - name: Download Go modules (retry proxy stream errors)
-        run: |
-          for i in 1 2 3 4 5; do
-            go mod download && exit 0
-            sleep $((i * 15))
-          done
-          exit 1
+        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          args: retry --attempts 5 --pause 15s -- go mod download
 
       - name: Install Task
         uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
@@ -281,12 +291,9 @@ jobs:
           cache: true
 
       - name: Download Go modules (retry proxy stream errors)
-        run: |
-          for i in 1 2 3 4 5; do
-            go mod download && exit 0
-            sleep $((i * 15))
-          done
-          exit 1
+        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          args: retry --attempts 5 --pause 15s -- go mod download
 
       - name: go fix (modernize)
         run: go fix -diff ./...
@@ -319,12 +326,9 @@ jobs:
           cache: true
 
       - name: Download Go modules (retry proxy stream errors)
-        run: |
-          for i in 1 2 3 4 5; do
-            go mod download && exit 0
-            sleep $((i * 15))
-          done
-          exit 1
+        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          args: retry --attempts 5 --pause 15s -- go mod download
 
       - name: Install Task
         uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
@@ -400,12 +404,9 @@ jobs:
           cache: true
 
       - name: Download Go modules (retry proxy stream errors)
-        run: |
-          for i in 1 2 3 4 5; do
-            go mod download && exit 0
-            sleep $((i * 15))
-          done
-          exit 1
+        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          args: retry --attempts 5 --pause 15s -- go mod download
 
       - name: Install govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@19b0bb6a272792b9afa8a6983c3e9b9a1816947f
@@ -474,12 +475,9 @@ jobs:
           cache: true
 
       - name: Download Go modules (retry proxy stream errors)
-        run: |
-          for i in 1 2 3 4 5; do
-            go mod download && exit 0
-            sleep $((i * 15))
-          done
-          exit 1
+        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          args: retry --attempts 5 --pause 15s -- go mod download
 
       - name: Install Task
         uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
@@ -536,12 +534,9 @@ jobs:
           cache: true
 
       - name: Download Go modules (retry proxy stream errors)
-        run: |
-          for i in 1 2 3 4 5; do
-            go mod download && exit 0
-            sleep $((i * 15))
-          done
-          exit 1
+        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          args: retry --attempts 5 --pause 15s -- go mod download
 
       # cmd/errcodeaudit/cmd/errtargetaudit read pinned SDK modules straight
       # off disk as ground truth, without importing them -- round-robin
@@ -553,38 +548,25 @@ jobs:
       - name: Download full Go module cache
         run: go mod download
 
+      # -coverpkg stays the full, unfiltered package set on every chunk so
+      # the thresholds in .testcoverage.yml are unchanged by sharding; only the
+      # packages each chunk tests are split.
       - name: Compute package shard for chunk
         id: pkgs
-        run: |
-          TOTAL_CHUNKS=4
-          CHUNK=${{ matrix.chunk }}
-          # -coverpkg stays the full, unfiltered package set on every chunk so
-          # cross-package coverage instrumentation (and the thresholds in
-          # .testcoverage.yml, which are calibrated against it) is unchanged
-          # by sharding. Only the set of packages each chunk *tests* is split.
-          COVERPKGS=$(go list ./... | grep -v -E '(test/|/demo$|/modules/|/teststack$)' | tr '\n' ',' | sed 's/,$//')
-          # Round-robin distribute all packages (the same set `./...` would
-          # expand to) across chunks, so every package is tested by exactly
-          # one chunk.
-          ALL_PKGS=$(go list ./...)
-          CHUNK_PKGS=$(echo "$ALL_PKGS" | awk "NR % ${TOTAL_CHUNKS} == ${CHUNK}")
-          COUNT=$(echo "$CHUNK_PKGS" | grep -c .)
-          PKG_ARGS=$(echo "$CHUNK_PKGS" | tr '\n' ' ')
-          {
-            echo "coverpkgs=$COVERPKGS"
-            echo "pkgs=$PKG_ARGS"
-          } >> "$GITHUB_OUTPUT"
-          echo "Running $COUNT packages in chunk $CHUNK of $TOTAL_CHUNKS"
+        uses: BlackbirdWorks/toolkit/actions/shard@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          index: ${{ matrix.chunk }}
+          total: "4"
+          emit-coverpkgs: "true"
+          coverpkg-exclude: '(test/|/demo$|/modules/|/teststack$)'
 
       # services/rds docker tests pull these on demand; a throttled or dropped
       # pull mid-test surfaces as a failed DB instance (gopherstack-vl8f4).
       - name: Pre-pull RDS engine images
         if: contains(steps.pkgs.outputs.pkgs, 'services/rds ') || endsWith(steps.pkgs.outputs.pkgs, 'services/rds')
-        run: |
-          for img in postgres:17 postgis/postgis:17-3.5 pgvector/pgvector:0.8.6-pg17-bookworm mysql:8.4 mariadb:11.4; do
-            (for i in 1 2 3; do docker pull -q "$img" >/dev/null && exit 0; sleep $((i * 5)); done; echo "pre-pull of $img failed") &
-          done
-          wait
+        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          args: docker pull postgres:17 postgis/postgis:17-3.5 pgvector/pgvector:0.8.6-pg17-bookworm mysql:8.4 mariadb:11.4
 
       - name: Run Unit Tests (chunk ${{ matrix.chunk }})
         env:
@@ -655,12 +637,9 @@ jobs:
           cache: true
 
       - name: Download Go modules (retry proxy stream errors)
-        run: |
-          for i in 1 2 3 4 5; do
-            go mod download && exit 0
-            sleep $((i * 15))
-          done
-          exit 1
+        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          args: retry --attempts 5 --pause 15s -- go mod download
 
       - name: Build static binary
         run: |
@@ -720,12 +699,9 @@ jobs:
           cache: true
 
       - name: Download Go modules (retry proxy stream errors)
-        run: |
-          for i in 1 2 3 4 5; do
-            go mod download && exit 0
-            sleep $((i * 15))
-          done
-          exit 1
+        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          args: retry --attempts 5 --pause 15s -- go mod download
 
       - name: Download binary
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -738,17 +714,12 @@ jobs:
 
       - name: Compute test pattern for chunk
         id: tests
-        run: |
-          TOTAL_CHUNKS=4
-          CHUNK=${{ matrix.chunk }}
-          # Discover all test functions from source (no Docker needed)
-          TESTS=$(grep -rh '^func Test' test/integration/ | sed 's/func \(Test[^ (]*\).*/\1/' | grep -v '^TestMain$' | sort)
-          # Round-robin distribute tests across chunks
-          CHUNK_TESTS=$(echo "$TESTS" | awk "NR % ${TOTAL_CHUNKS} == ${CHUNK}")
-          COUNT=$(echo "$CHUNK_TESTS" | wc -l | tr -d ' ')
-          PATTERN=$(echo "$CHUNK_TESTS" | tr '\n' '|' | sed 's/|$//')
-          echo "pattern=^(${PATTERN})$" >> "$GITHUB_OUTPUT"
-          echo "Running $COUNT tests in chunk $CHUNK of $TOTAL_CHUNKS"
+        uses: BlackbirdWorks/toolkit/actions/shard@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          mode: tests
+          index: ${{ matrix.chunk }}
+          total: "4"
+          paths: test/integration/...
 
       - name: Run Integration Tests (chunk ${{ matrix.chunk }})
         env:
@@ -912,12 +883,9 @@ jobs:
           cache: true
 
       - name: Download Go modules (retry proxy stream errors)
-        run: |
-          for i in 1 2 3 4 5; do
-            go mod download && exit 0
-            sleep $((i * 15))
-          done
-          exit 1
+        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          args: retry --attempts 5 --pause 15s -- go mod download
 
       - name: Download binary
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -956,26 +924,16 @@ jobs:
           path: /tmp/gopherstack-tofu-google-provider-cache
           key: tofu-providers-${{ runner.os }}-google8.5.0
 
+      # test/terraform/azure and test/terraform/gcp are separate packages one
+      # directory deeper, so each needs its own path (the scan is not recursive).
       - name: Compute test pattern for chunk
         id: tests
-        run: |
-          TOTAL_CHUNKS=8
-          CHUNK=${{ matrix.chunk }}
-          # Discover all test functions from source (no Docker needed).
-          # test/terraform/azure is a separate package one directory deeper
-          # (AZURE.md section 10.10), so it needs its own glob term -- a bare
-          # test/terraform/*_test.go never matched it, meaning the Azure
-          # Terraform suite (M7/M8) never actually ran in CI despite
-          # `./test/terraform/...` being the -v target below.
-          TESTS=$(grep -rh '^func Test' test/terraform/*_test.go test/terraform/azure/*_test.go \
-            test/terraform/gcp/*_test.go \
-            | sed 's/func \(Test[^ (]*\).*/\1/' | sort -u)
-          # Round-robin distribute tests across chunks
-          CHUNK_TESTS=$(echo "$TESTS" | awk "NR % ${TOTAL_CHUNKS} == ${CHUNK}")
-          COUNT=$(echo "$CHUNK_TESTS" | wc -l | tr -d ' ')
-          PATTERN=$(echo "$CHUNK_TESTS" | tr '\n' '|' | sed 's/|$//')
-          echo "pattern=^(${PATTERN})$" >> "$GITHUB_OUTPUT"
-          echo "Running $COUNT tests in chunk $CHUNK of $TOTAL_CHUNKS"
+        uses: BlackbirdWorks/toolkit/actions/shard@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          mode: tests
+          index: ${{ matrix.chunk }}
+          total: "8"
+          paths: test/terraform test/terraform/azure test/terraform/gcp
 
       - name: Run OpenTofu Tests (chunk ${{ matrix.chunk }})
         env:
@@ -1034,15 +992,12 @@ jobs:
           cache: true
 
       - name: Download Go modules (retry proxy stream errors)
-        run: |
-          for i in 1 2 3 4 5; do
-            go mod download && exit 0
-            sleep $((i * 15))
-          done
-          exit 1
+        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          args: retry --attempts 5 --pause 15s -- go mod download
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '24'
           cache: 'npm'
@@ -1116,7 +1071,7 @@ jobs:
           token: ${{ env.GH_CI_TOKEN }}
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '24'
           cache: 'npm'
@@ -1166,12 +1121,9 @@ jobs:
           cache: true
 
       - name: Download Go modules (retry proxy stream errors)
-        run: |
-          for i in 1 2 3 4 5; do
-            go mod download && exit 0
-            sleep $((i * 15))
-          done
-          exit 1
+        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          args: retry --attempts 5 --pause 15s -- go mod download
 
       - name: Download All Coverage Artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -1179,30 +1131,16 @@ jobs:
           pattern: '*-coverage'
           merge-multiple: true
 
+      # Every test job runs with a wide -coverpkg, so each profile already holds a
+      # block for every package; merge dedupes on block key and sums counts.
       - name: Merge Coverage Profiles
-        run: |
-          # Every test job runs with a wide -coverpkg (all instrumented
-          # packages), so each downloaded profile already contains a block
-          # for every package under test -- including ones that job never
-          # exercised. A naive `tail -n +2 ... >> coverage.out` concatenation
-          # therefore duplicates every block once per job (~6x here), which
-          # can blow past downstream tooling's string size limits. covmerge
-          # dedupes on block key and sums counts instead, the same merge
-          # semantics as gocovmerge. See cmd/covmerge for details.
-          shopt -s nullglob
-          files=(*-coverage.out)
-          shopt -u nullglob
-          if [ ${#files[@]} -eq 0 ]; then
-            echo "No coverage profiles found to merge" >&2
-            exit 1
-          fi
-          echo "Merging ${#files[@]} coverage profiles: ${files[*]}"
-          go run ./cmd/covmerge -o coverage.out "${files[@]}"
-          go tool cover -func=coverage.out | tail -1
+        uses: BlackbirdWorks/toolkit@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          args: coverage merge --output coverage.out *-coverage.out
 
       - name: Check Coverage Thresholds
         id: coverage
-        uses: vladopajic/go-test-coverage@6890500b00a7e5862e54662c04ea9fa7c799ce1e # v2
+        uses: vladopajic/go-test-coverage@ea9375dbb658d88563d407afcf2a02463c81edea # v2
         with:
           profile: coverage.out
           config: .testcoverage.yml
@@ -1220,174 +1158,20 @@ jobs:
           files: ./coverage.out
           fail_ci_if_error: false
 
-      - name: Generate Smart Coverage Report
+      - name: Summarize coverage and new-code diff
+        id: coverage-report
         if: always() && github.event_name == 'pull_request'
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        continue-on-error: true
+        uses: BlackbirdWorks/toolkit/actions/coverage@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
         with:
-          github-token: ${{ env.GH_CI_TOKEN }}
-          script: |
-            const fs = require('fs');
-            const { execSync } = require('child_process');
+          profiles: coverage.out
+          diff-base: origin/${{ github.base_ref }}
+          summary: coverage-summary.md
+          target-line: "85"
 
-            let totalCoverage = '0.0%';
-            let newCodeCoverage = 'N/A';
-            let newCodeStats = { covered: 0, total: 0 };
-            let fileBreakdown = [];
-
-            const prNumber = context.issue?.number;
-            const baseRef = context.payload?.pull_request?.base?.ref;
-
-            if (!prNumber || !baseRef) {
-              console.log('No PR context found, skipping coverage comment');
-              return;
-            }
-
-            try {
-              // 1. Total Coverage
-              const totalOutput = execSync('go tool cover -func=coverage.out | grep total | awk \'{print $3}\'').toString().trim();
-              totalCoverage = totalOutput;
-
-              // 2. New Code Coverage (Diff-based)
-              console.log(`Comparing against base ref: ${baseRef}`);
-
-              // Ensure base ref is fetched
-              execSync(`git fetch origin ${baseRef} --depth=1`);
-
-              const diff = execSync(`git diff origin/${baseRef}...HEAD -U0`).toString();
-              const changedLines = {}; // file -> Set of line numbers
-
-              const diffLines = diff.split('\n');
-              let currentFile = null;
-              for (const line of diffLines) {
-                if (line.startsWith('+++ b/')) {
-                  currentFile = line.substring(6);
-                  changedLines[currentFile] = new Set();
-                } else if (line.startsWith('@@ ') && currentFile) {
-                  const match = line.match(/@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/);
-                  if (match) {
-                    const start = parseInt(match[1]);
-                    const count = parseInt(match[2] || '1');
-                    for (let i = 0; i < count; i++) {
-                      changedLines[currentFile].add(start + i);
-                    }
-                  }
-                }
-              }
-
-              // 3. Parse coverage.out and calculate stats. Read line-by-line
-              // via readline instead of fs.readFileSync(...): coverage.out
-              // is a merged, deduplicated profile but can still legitimately
-              // exceed Node's ~512MB max string length on a large enough
-              // codebase, and readFileSync would throw ERR_STRING_TOO_LONG
-              // trying to materialize it as one string.
-              const readline = require('readline');
-              const fileStats = {}; // file -> {covered: 0, total: 0}
-
-              const coverageRl = readline.createInterface({
-                input: fs.createReadStream('coverage.out', { encoding: 'utf8' }),
-                crlfDelay: Infinity,
-              });
-
-              for await (const line of coverageRl) {
-                if (!line || line.startsWith('mode:')) continue;
-
-                const [loc, numStmt, hits] = line.split(' ');
-                const [fullPath, range] = loc.split(':');
-                const [start, end] = range.split(',');
-                const startLine = parseInt(start.split('.')[0]);
-                const endLine = parseInt(end.split('.')[0]);
-                const stmts = parseInt(numStmt);
-                const hitCount = parseInt(hits);
-
-                // Find relative path
-                const relativePath = fullPath.replace(/^github\.com\/[^\/]+\/[^\/]+\//, '');
-
-                if (changedLines[relativePath]) {
-                  if (!fileStats[relativePath]) fileStats[relativePath] = { covered: 0, total: 0 };
-
-                  const fileLines = changedLines[relativePath];
-                  let blockImpacted = false;
-                  for (let l = startLine; l <= endLine; l++) {
-                    if (fileLines.has(l)) {
-                      blockImpacted = true;
-                      break;
-                    }
-                  }
-
-                  if (blockImpacted) {
-                    newCodeStats.total += stmts;
-                    fileStats[relativePath].total += stmts;
-                    if (hitCount > 0) {
-                      newCodeStats.covered += stmts;
-                      fileStats[relativePath].covered += stmts;
-                    }
-                  }
-                }
-              }
-
-              if (newCodeStats.total > 0) {
-                newCodeCoverage = ((newCodeStats.covered / newCodeStats.total) * 100).toFixed(1) + '%';
-              }
-
-              fileBreakdown = Object.entries(fileStats)
-                .map(([file, stats]) => ({
-                  file,
-                  coverage: stats.total > 0 ? ((stats.covered / stats.total) * 100).toFixed(1) + '%' : '0.0%',
-                  lines: `${stats.covered}/${stats.total}`
-                }))
-                .sort((a, b) => a.file.localeCompare(b.file));
-
-            } catch (e) {
-              console.log('Failed to calculate coverage metrics:', e);
-            }
-
-            const header = '## 📊 Code Coverage Report';
-            const totalStatus = parseFloat(totalCoverage) >= 85 ? '✅' : '❌';
-            const newStatus = parseFloat(newCodeCoverage) >= 85 || newCodeCoverage === 'N/A' ? '✅' : '⚠️';
-
-            let fileTable = '';
-            if (fileBreakdown.length > 0) {
-              fileTable = '\n### 📄 Impacted Files Breakdown\n\n' +
-                '| File | New Code Coverage | Lines |\n' +
-                '| :--- | :--- | :--- |\n' +
-                fileBreakdown.map(f => `| \`${f.file}\` | ${f.coverage} | ${f.lines} |`).join('\n');
-            }
-
-            const body = `${header}
-
-            | Metric | Value | Status |
-            | :--- | :--- | :--- |
-            | **Total Coverage** | ${totalCoverage} | ${totalStatus} |
-            | **New Code Coverage** | ${newCodeCoverage} (${newCodeStats.covered}/${newCodeStats.total} stmts) | ${newStatus} |
-            ${fileTable}
-
-            > [!TIP]
-            > This project maintains a minimum coverage threshold of **85%**. Maintain or improve coverage on new code to ensure long-term stability.
-
-            ---
-            *Last updated: ${new Date().toUTCString()}*`;
-
-            const { data: comments } = await github.rest.issues.listComments({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: prNumber,
-            });
-
-            const botComment = comments.find(c => c.body.startsWith(header));
-
-            if (botComment) {
-              await github.rest.issues.updateComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                comment_id: botComment.id,
-                body: body
-              });
-            } else {
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: prNumber,
-                body: body
-              });
-            }
-
+      - name: Post coverage comment
+        if: always() && github.event_name == 'pull_request' && hashFiles('coverage-summary.md') != ''
+        env:
+          GH_TOKEN: ${{ env.GH_CI_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: toolkit github pr-comment --pr "$PR_NUMBER" --marker '<!-- gopherstack-coverage-report -->' --body-file coverage-summary.md

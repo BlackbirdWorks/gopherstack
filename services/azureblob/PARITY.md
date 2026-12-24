@@ -1,6 +1,6 @@
 ---
 service: azureblob
-sdk_module: azure-sdk-for-go/sdk/storage/azblob@v1.8.2
+sdk_module: azure-sdk-for-go/sdk/storage/azblob@v1.8.4
 last_audit_commit: 707a48c80
 last_audit_date: 2026-12-18
 overall: C

@@ -12,6 +12,7 @@ import (
 
 	"github.com/blackbirdworks/gopherstack/pkgs/httputils"
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
+	"github.com/blackbirdworks/gopherstack/pkgs/xmlappend"
 )
 
 // bypassGovernanceRetentionHeader parses the X-Amz-Bypass-Governance-Retention
@@ -199,7 +200,7 @@ func (h *S3Handler) deleteObjects(
 	for _, d := range out.Deleted {
 		if !req.Quiet {
 			resp.Deleted = append(resp.Deleted, DeletedXML{
-				Key:                   aws.ToString(d.Key),
+				Key:                   xmlappend.Text(aws.ToString(d.Key)),
 				VersionID:             d.VersionId,
 				DeleteMarker:          aws.ToBool(d.DeleteMarker),
 				DeleteMarkerVersionID: d.DeleteMarkerVersionId,
@@ -209,9 +210,9 @@ func (h *S3Handler) deleteObjects(
 
 	for _, e := range out.Errors {
 		resp.Errors = append(resp.Errors, DeleteErrorXML{
-			Key:       aws.ToString(e.Key),
+			Key:       xmlappend.Text(aws.ToString(e.Key)),
 			Code:      aws.ToString(e.Code),
-			Message:   aws.ToString(e.Message),
+			Message:   xmlappend.Text(aws.ToString(e.Message)),
 			VersionID: e.VersionId,
 		})
 	}

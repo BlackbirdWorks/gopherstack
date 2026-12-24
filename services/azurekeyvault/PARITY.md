@@ -1,6 +1,6 @@
 ---
 service: azurekeyvault
-sdk_module: azure-sdk-for-go/sdk/security/keyvault/azkeys@v1.5.0 # azsecrets and azcertificates are pinned at the same v1.5.0
+sdk_module: azure-sdk-for-go/sdk/security/keyvault/azkeys@v1.6.0 # azcertificates v1.6.0, azsecrets v1.5.1
 last_audit_commit: d52fe4ac6
 last_audit_date: 2026-10-18
 overall: B

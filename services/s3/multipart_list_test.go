@@ -111,7 +111,7 @@ func TestHandler_ListMultipartUploads(t *testing.T) {
 
 			if tt.wantKeyPrefix != "" {
 				for _, u := range result.Uploads {
-					assert.True(t, strings.HasPrefix(u.Key, tt.wantKeyPrefix))
+					assert.True(t, strings.HasPrefix(string(u.Key), tt.wantKeyPrefix))
 				}
 			}
 		})
@@ -219,7 +219,7 @@ func TestHandler_ListParts(t *testing.T) {
 			}
 
 			if tt.wantKey != "" {
-				assert.Equal(t, tt.wantKey, result.Key)
+				assert.Equal(t, tt.wantKey, string(result.Key))
 			}
 
 			assert.Equal(t, uploadID, result.UploadID)

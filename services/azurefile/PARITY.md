@@ -1,6 +1,6 @@
 ---
 service: azurefile
-sdk_module: azure-sdk-for-go/sdk/storage/azfile@v1.5.4
+sdk_module: azure-sdk-for-go/sdk/storage/azfile@v1.7.2
 last_audit_commit: 770f2a6d6
 last_audit_date: 2026-10-25
 overall: B
