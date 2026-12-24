@@ -140,6 +140,7 @@ var resourceTypePrefixes = []resourceTypePrefix{
 
 	// ---- client VPN / FPGA / mac / misc ----
 	{"cvpn-endpoint-", "client-vpn-endpoint"},
+	{keyPairIDPrefix, "key-pair"},
 	{"afi-", "fpga-image"},
 	{"agfi-", "fpga-image"},
 	{"macmodtask-", "mac-modification-task"},
@@ -203,7 +204,7 @@ func (b *InMemoryBackend) resourceExistsCoreLocked(id string) bool {
 	ok = ok || b.securityGroups.Has(id)
 	ok = ok || b.vpcs.Has(id)
 	ok = ok || b.subnets.Has(id)
-	ok = ok || b.keyPairs.Has(id)
+	ok = ok || b.keyPairIDExistsLocked(id)
 	ok = ok || b.volumes.Has(id)
 	ok = ok || b.replaceRootVolumeTasks.Has(id)
 	ok = ok || b.addresses.Has(id)

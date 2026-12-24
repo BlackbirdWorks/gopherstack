@@ -156,4 +156,6 @@ func newKeyPairFingerprint() string {
 
 func newApplicationStatusCheckID() string { return "asc-" + newHexUUID(ec2IDHexLen) }
 
-func newKeyPairID() string { return "key-" + newHexUUID(ec2IDHexLen) }
+const keyPairIDPrefix = "key-"
+
+func newKeyPairID() string { return keyPairIDPrefix + newHexUUID(ec2IDHexLen) }

@@ -540,6 +540,11 @@ func withRuleIDs(rules []SecurityGroupRule) []SecurityGroupRule {
 }
 
 func (r SecurityGroupRule) detail(groupID string, egress bool, ruleID string) *SecurityGroupRuleDetail {
+	from, to := r.FromPort, r.ToPort
+	if r.Protocol == "-1" {
+		from, to = allPortsSentinel, allPortsSentinel
+	}
+
 	return &SecurityGroupRuleDetail{
 		SecurityGroupRuleID: ruleID,
 		GroupID:             groupID,
@@ -550,8 +555,8 @@ func (r SecurityGroupRule) detail(groupID string, egress bool, ruleID string) *S
 		ReferencedGroupID:   r.SourceGroupID,
 		ReferencedGroupUser: r.SourceGroupOwnerID,
 		Description:         r.Description,
-		FromPort:            r.FromPort,
-		ToPort:              r.ToPort,
+		FromPort:            from,
+		ToPort:              to,
 		IsEgress:            egress,
 	}
 }

@@ -215,6 +215,7 @@ func (b *InMemoryBackend) Restore(ctx context.Context, data []byte) error {
 
 	b.restoreCoreFields(&snap)
 	b.assignLegacyRuleIDsLocked()
+	b.migrateKeyPairTagsLocked()
 	b.restoreExtendedFields(&snap)
 	b.recomputeIpamPrefixListResolverCurrentVersionsLocked()
 	b.rebuildSecondaryIndexesLocked()

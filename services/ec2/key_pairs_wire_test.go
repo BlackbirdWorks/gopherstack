@@ -2,6 +2,7 @@ package ec2_test
 
 import (
 	"net/http"
+	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -70,7 +71,11 @@ func TestKeyPairWire(t *testing.T) {
 			require.Equal(t, http.StatusOK, setupRec.Code, setupRec.Body.String())
 
 			if tt.name == "post_create_tags_visible_on_describe" {
-				tagBody := "Action=CreateTags&Version=2016-11-15&ResourceId.1=post-tagged-key" +
+				idRe := regexp.MustCompile(`<keyPairId>(key-[0-9a-f]+)</keyPairId>`)
+				idMatch := idRe.FindStringSubmatch(setupRec.Body.String())
+				require.Len(t, idMatch, 2)
+
+				tagBody := "Action=CreateTags&Version=2016-11-15&ResourceId.1=" + idMatch[1] +
 					"&Tag.1.Key=Owner&Tag.1.Value=team-a"
 				tagRec := postForm(t, h, tagBody)
 				require.Equal(t, http.StatusOK, tagRec.Code, tagRec.Body.String())

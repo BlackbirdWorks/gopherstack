@@ -173,7 +173,7 @@ func (b *InMemoryBackend) CreateKeyPairWithFormat(
 		PublicKey:   authorized,
 	}
 	b.keyPairs.Put(kp)
-	b.setTagsLocked(kp.Name, tags)
+	b.setTagsLocked(kp.KeyPairID, tags)
 
 	return kp, nil
 }
@@ -222,7 +222,7 @@ func (b *InMemoryBackend) ImportKeyPair(name, publicKeyMaterial string, tags map
 		PublicKey:   strings.TrimSpace(publicKeyMaterial),
 	}
 	b.keyPairs.Put(kp)
-	b.setTagsLocked(kp.Name, tags)
+	b.setTagsLocked(kp.KeyPairID, tags)
 
 	return kp, nil
 }
@@ -267,13 +267,53 @@ func (b *InMemoryBackend) DeleteKeyPair(name string) error {
 	b.mu.Lock("DeleteKeyPair")
 	defer b.mu.Unlock()
 
-	if _, ok := b.keyPairs.Get(name); !ok {
+	kp, ok := b.keyPairs.Get(name)
+	if !ok {
 		return fmt.Errorf("%w: %s", ErrKeyPairNotFound, name)
 	}
+
 	b.keyPairs.Delete(name)
-	delete(b.tags, name)
+	delete(b.tags, kp.KeyPairID)
 
 	return nil
+}
+
+// keyPairIDExistsLocked reports whether id is the KeyPairId of a stored key pair.
+// Must be called with b.mu held.
+func (b *InMemoryBackend) keyPairIDExistsLocked(id string) bool {
+	if !strings.HasPrefix(id, keyPairIDPrefix) {
+		return false
+	}
+
+	for _, kp := range b.keyPairs.All() {
+		if kp.KeyPairID == id {
+			return true
+		}
+	}
+
+	return false
+}
+
+// migrateKeyPairTagsLocked moves tags that older snapshots stored under the key
+// name to the KeyPairId, and gives key pairs saved without an id one.
+// Must be called with b.mu held.
+func (b *InMemoryBackend) migrateKeyPairTagsLocked() {
+	for _, kp := range b.keyPairs.All() {
+		if kp.KeyPairID == "" {
+			kp.KeyPairID = newKeyPairID()
+		}
+
+		legacy, ok := b.tags[kp.Name]
+		if !ok {
+			continue
+		}
+
+		if _, has := b.tags[kp.KeyPairID]; !has {
+			b.tags[kp.KeyPairID] = legacy
+		}
+
+		delete(b.tags, kp.Name)
+	}
 }
 
 // ---- Instance type offerings ----

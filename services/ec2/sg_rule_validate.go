@@ -15,6 +15,9 @@ const (
 	maxICMPType = 255
 	maxProtoNum = 255
 
+	// allPortsSentinel is the From/ToPort AWS reports for rules with IpProtocol -1.
+	allPortsSentinel = -1
+
 	protoAll = "all"
 )
 
