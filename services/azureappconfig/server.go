@@ -18,6 +18,7 @@ import (
 
 var apiVersions = map[string]bool{ //nolint:gochecknoglobals // supported api-version set, read-only
 	"1.0": true, "2022-11-01-preview": true, "2023-10-01": true, "2023-11-01": true, "2024-09-01": true,
+	"2026-04-01": true,
 }
 
 // request is one parsed data-plane call.
