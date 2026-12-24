@@ -5,7 +5,7 @@ vars:
   VERSION_PKG: github.com/blackbirdworks/gopherstack/pkgs/version
   BUILD_VERSION:
     sh: git describe --tags --always --dirty 2>/dev/null || echo "dev"
-  # Single source of truth for the golangci-lint version. ci.yml and
+  # Single source of truth for the golangci-lint version. .github/tools.yaml and
   # copilot-setup-steps.yml sed this line (keep it at 2-space indent, unquoted).
   GOLANGCI_LINT_VERSION: 2.16.0
 
