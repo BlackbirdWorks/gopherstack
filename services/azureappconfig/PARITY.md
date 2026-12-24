@@ -1,6 +1,6 @@
 ---
 service: azureappconfig
-sdk_module: azure-sdk-for-go/sdk/data/azappconfig/v2@v2.2.0   # go.mod dependency (test-only): drives the HMAC data plane in sdk_test.go and auth_test.go
+sdk_module: azure-sdk-for-go/sdk/data/azappconfig/v2@v2.3.1   # go.mod dependency (test-only): drives the HMAC data plane in sdk_test.go and auth_test.go
 last_audit_commit: b1f3fa139
 last_audit_date: 2026-10-21
 overall: B
