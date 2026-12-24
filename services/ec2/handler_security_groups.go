@@ -4,6 +4,8 @@ import (
 	"encoding/xml"
 	"fmt"
 	"net/url"
+	"slices"
+	"strings"
 
 	tagspkg "github.com/blackbirdworks/gopherstack/pkgs/tags"
 )
@@ -320,7 +322,12 @@ func (h *Handler) handleDescribeSecurityGroupRules(vals url.Values, reqID string
 	} else {
 		groupIDs := filters["group-id"]
 		if len(groupIDs) == 0 {
-			groupIDs = []string{""}
+			all := h.Backend.DescribeSecurityGroups(nil)
+			slices.SortFunc(all, func(x, y *SecurityGroup) int { return strings.Compare(x.ID, y.ID) })
+
+			for _, sg := range all {
+				groupIDs = append(groupIDs, sg.ID)
+			}
 		}
 
 		for _, groupID := range groupIDs {
@@ -333,6 +340,8 @@ func (h *Handler) handleDescribeSecurityGroupRules(vals url.Values, reqID string
 		}
 	}
 
+	rules = applySecurityGroupRuleFilters(rules, filters)
+
 	maxResults, offset, err := parseEC2Pagination(
 		vals, ec2PageMinSecurityGroupRules, ec2PageMaxDefault, ec2PageMaxDefault,
 	)
@@ -343,22 +352,7 @@ func (h *Handler) handleDescribeSecurityGroupRules(vals url.Values, reqID string
 	var nextToken string
 	rules, nextToken = pageSlice(rules, offset, maxResults)
 
-	items := make([]sgRuleDetailItem, 0, len(rules))
-	for _, r := range rules {
-		items = append(items, sgRuleDetailItem{
-			SecurityGroupRuleID: r.SecurityGroupRuleID,
-			GroupID:             r.GroupID,
-			Protocol:            r.Protocol,
-			CIDRIPv4:            r.CIDRIPv4,
-			CIDRIPv6:            r.CIDRIPv6,
-			PrefixListID:        r.PrefixListID,
-			ReferencedGroupInfo: referencedGroupInfoFor(r),
-			Description:         r.Description,
-			FromPort:            r.FromPort,
-			ToPort:              r.ToPort,
-			IsEgress:            r.IsEgress,
-		})
-	}
+	items := sgRuleDetailItemsFrom(rules)
 
 	return &describeSecurityGroupRulesResponse{
 		Xmlns:     ec2XMLNS,
@@ -566,36 +560,6 @@ func appendPermissionTargets(
 	}
 }
 
-// newlyAddedRuleDetails re-reads a security group's rules after an Authorize
-// call and returns the last n of the requested direction. Authorize appends
-// rather than inserts and rejects duplicates (validateSecurityGroupRules), so
-// the tail of the direction-filtered, index-ordered list is exactly the set
-// just added.
-func newlyAddedRuleDetails(
-	b Backend,
-	groupID string,
-	n int,
-	egress bool,
-) ([]*SecurityGroupRuleDetail, error) {
-	all, err := b.DescribeSecurityGroupRules(groupID)
-	if err != nil {
-		return nil, err
-	}
-
-	filtered := make([]*SecurityGroupRuleDetail, 0, len(all))
-	for _, d := range all {
-		if d.IsEgress == egress {
-			filtered = append(filtered, d)
-		}
-	}
-
-	if n > len(filtered) {
-		n = len(filtered)
-	}
-
-	return filtered[len(filtered)-n:], nil
-}
-
 func sgRuleDetailItemsFrom(details []*SecurityGroupRuleDetail) []sgRuleDetailItem {
 	items := make([]sgRuleDetailItem, 0, len(details))
 	for _, d := range details {
@@ -611,10 +575,43 @@ func sgRuleDetailItemsFrom(details []*SecurityGroupRuleDetail) []sgRuleDetailIte
 			FromPort:            d.FromPort,
 			ToPort:              d.ToPort,
 			IsEgress:            d.IsEgress,
+			TagSet:              tagItemsFromMap(d.Tags),
 		})
 	}
 
 	return items
+}
+
+// applySecurityGroupRuleFilters applies the DescribeSecurityGroupRules filters
+// (group-id, security-group-rule-id, tag-key, tag:<key>) to rules.
+func applySecurityGroupRuleFilters(
+	rules []*SecurityGroupRuleDetail,
+	filters map[string][]string,
+) []*SecurityGroupRuleDetail {
+	return applyFilterList(rules, filters, func(d *SecurityGroupRuleDetail, name string, values []string) bool {
+		switch name {
+		case filterKeyGroupID:
+			return anyEqual(d.GroupID, values)
+		case "security-group-rule-id":
+			return anyEqual(d.SecurityGroupRuleID, values)
+		case filterKeyTagKey:
+			for k := range d.Tags {
+				if anyEqual(k, values) {
+					return true
+				}
+			}
+
+			return false
+		}
+
+		if tagKey, ok := strings.CutPrefix(name, "tag:"); ok {
+			v, has := d.Tags[tagKey]
+
+			return has && anyEqual(v, values)
+		}
+
+		return true
+	})
 }
 
 // resolveSecurityGroupID returns the GroupId parameter, or resolves
@@ -688,11 +685,9 @@ func (h *Handler) handleAuthorizeSecurityGroupIngress(vals url.Values, reqID str
 		return nil, fmt.Errorf("%w: the request must contain the parameter IpPermissions", ErrMissingParameter)
 	}
 
-	if err = h.Backend.AuthorizeSecurityGroupIngress(groupID, rules); err != nil {
-		return nil, err
-	}
-
-	added, err := newlyAddedRuleDetails(h.Backend, groupID, len(rules), false)
+	added, err := h.Backend.AuthorizeSecurityGroupRules(
+		groupID, false, rules, parseTagSpecification(vals, "security-group-rule"),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -716,11 +711,9 @@ func (h *Handler) handleAuthorizeSecurityGroupEgress(vals url.Values, reqID stri
 		return nil, fmt.Errorf("%w: the request must contain the parameter IpPermissions", ErrMissingParameter)
 	}
 
-	if err := h.Backend.AuthorizeSecurityGroupEgress(groupID, rules); err != nil {
-		return nil, err
-	}
-
-	added, err := newlyAddedRuleDetails(h.Backend, groupID, len(rules), true)
+	added, err := h.Backend.AuthorizeSecurityGroupRules(
+		groupID, true, rules, parseTagSpecification(vals, "security-group-rule"),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -737,6 +730,20 @@ func (h *Handler) handleRevokeSecurityGroupIngress(vals url.Values, reqID string
 	groupID, err := h.resolveSecurityGroupID(vals)
 	if err != nil {
 		return nil, err
+	}
+
+	if ruleIDs := parseMemberList(vals, "SecurityGroupRuleId"); len(ruleIDs) > 0 {
+		revoked, revokeErr := h.Backend.RevokeSecurityGroupRulesByID(groupID, false, ruleIDs)
+		if revokeErr != nil {
+			return nil, revokeErr
+		}
+
+		return &revokeSecurityGroupIngressResponse{
+			Xmlns:                       ec2XMLNS,
+			RequestID:                   reqID,
+			Return:                      true,
+			RevokedSecurityGroupRuleSet: sgRuleDetailSet{Items: sgRuleDetailItemsFrom(revoked)},
+		}, nil
 	}
 
 	rules := parseIPPermissions(vals)
@@ -876,9 +883,17 @@ func (h *Handler) handleRevokeSecurityGroupEgress(vals url.Values, reqID string)
 		return nil, fmt.Errorf("%w: GroupId is required", ErrInvalidParameter)
 	}
 
-	rules := parseIPPermissions(vals)
+	var (
+		revoked []*SecurityGroupRuleDetail
+		err     error
+	)
 
-	revoked, err := h.Backend.RevokeSecurityGroupEgress(groupID, rules)
+	if ruleIDs := parseMemberList(vals, "SecurityGroupRuleId"); len(ruleIDs) > 0 {
+		revoked, err = h.Backend.RevokeSecurityGroupRulesByID(groupID, true, ruleIDs)
+	} else {
+		revoked, err = h.Backend.RevokeSecurityGroupEgress(groupID, parseIPPermissions(vals))
+	}
+
 	if err != nil {
 		return nil, err
 	}

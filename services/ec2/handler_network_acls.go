@@ -76,14 +76,15 @@ type createNetworkACLResponse struct {
 }
 
 type sgRuleDetailItem struct {
+	ReferencedGroupInfo *referencedGroupInfoItem `xml:"referencedGroupInfo,omitempty"`
 	SecurityGroupRuleID string                   `xml:"securityGroupRuleId"`
 	GroupID             string                   `xml:"groupId"`
 	Protocol            string                   `xml:"ipProtocol"`
 	CIDRIPv4            string                   `xml:"cidrIpv4,omitempty"`
 	CIDRIPv6            string                   `xml:"cidrIpv6,omitempty"`
 	PrefixListID        string                   `xml:"prefixListId,omitempty"`
-	ReferencedGroupInfo *referencedGroupInfoItem `xml:"referencedGroupInfo,omitempty"`
 	Description         string                   `xml:"description,omitempty"`
+	TagSet              []simpleTagItem          `xml:"tagSet>item,omitempty"`
 	FromPort            int                      `xml:"fromPort"`
 	ToPort              int                      `xml:"toPort"`
 	IsEgress            bool                     `xml:"isEgress"`

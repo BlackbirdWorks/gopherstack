@@ -25,6 +25,7 @@ var resourceTypePrefixes = []resourceTypePrefix{
 	// ---- core (pre-existing) ----
 	{"i-", conversionKindInstance},
 	{"sg-", "security-group"},
+	{securityGroupRuleIDPrefix, "security-group-rule"},
 	{"scr-", "subnet-cidr-reservation"},
 	{"subnet-", "subnet"},
 	{"vol-", conversionKindVolume},
@@ -249,6 +250,7 @@ func (b *InMemoryBackend) resourceExistsVpcAuxLocked(id string) bool {
 	ok = ok || b.carrierGateways.Has(id)
 	ok = ok || b.vpcEncryptionControls.Has(id)
 	ok = ok || b.subnetCidrReservationExistsLocked(id)
+	ok = ok || b.securityGroupRuleExistsLocked(id)
 
 	return ok
 }

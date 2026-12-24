@@ -29,6 +29,10 @@ func (b *InMemoryBackend) CreateTags(resourceIDs []string, tags map[string]strin
 	// Pre-validate: all resource IDs must exist before any tags are written.
 	for _, id := range resourceIDs {
 		if !b.resourceExistsLocked(id) {
+			if strings.HasPrefix(id, securityGroupRuleIDPrefix) {
+				return fmt.Errorf("%w: %s", ErrSecurityGroupRuleNotFound, id)
+			}
+
 			return fmt.Errorf("%w: resource %s does not exist", ErrInvalidParameter, id)
 		}
 	}
