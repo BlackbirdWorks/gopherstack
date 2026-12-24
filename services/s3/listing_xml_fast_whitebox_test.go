@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/gopherstack/pkgs/xmlappend"
 )
 
 // oldEncode is the pre-optimization reflection-based path, kept only here as
@@ -417,11 +419,11 @@ func TestEscapeXMLString_MatchesStdlib(t *testing.T) {
 			t.Parallel()
 
 			type wrapper struct {
-				XMLName xml.Name `xml:"W"`
-				V       string   `xml:"V"`
+				XMLName xml.Name       `xml:"W"`
+				V       xmlappend.Text `xml:"V"`
 			}
 
-			want := oldEncode(t, wrapper{V: tt.in})
+			want := oldEncode(t, wrapper{V: xmlappend.Text(tt.in)})
 
 			var got bytes.Buffer
 			got.WriteString(xml.Header)

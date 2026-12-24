@@ -17,6 +17,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/ptrconv"
+	"github.com/blackbirdworks/gopherstack/pkgs/xmlappend"
 )
 
 // handlePostObject implements browser-style POST form-data uploads to S3: the
@@ -315,20 +316,20 @@ func writePostObjectResponse(
 // encoding/xml (rather than string concatenation) XML-escapes bucket/key
 // values, which may legally contain '&', '<' or '>'.
 type postResponseXML struct {
-	XMLName  xml.Name `xml:"PostResponse"`
-	Location string   `xml:"Location"`
-	Bucket   string   `xml:"Bucket"`
-	Key      string   `xml:"Key"`
-	ETag     string   `xml:"ETag,omitempty"`
+	XMLName  xml.Name       `xml:"PostResponse"`
+	Location xmlappend.Text `xml:"Location"`
+	Bucket   string         `xml:"Bucket"`
+	Key      xmlappend.Text `xml:"Key"`
+	ETag     string         `xml:"ETag,omitempty"`
 }
 
 func postObjectResponseXML(
 	bucketName, key string, etag *string, location string, r *http.Request,
 ) []byte {
 	resp := postResponseXML{
-		Location: "http://" + r.Host + location,
+		Location: xmlappend.Text("http://" + r.Host + location),
 		Bucket:   bucketName,
-		Key:      key,
+		Key:      xmlappend.Text(key),
 		ETag:     aws.ToString(etag),
 	}
 

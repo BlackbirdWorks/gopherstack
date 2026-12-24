@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/gopherstack/pkgs/arn"
 	"github.com/blackbirdworks/gopherstack/pkgs/httputils"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
+	"github.com/blackbirdworks/gopherstack/pkgs/xmlappend"
 )
 
 // validCannedACLs is the complete set of canned ACL strings that AWS S3 accepts
@@ -174,7 +175,7 @@ func (h *S3Handler) putBucketPolicy(
 
 	if bad := foreignPolicyARN(r, body); bad != "" {
 		httputils.WriteS3ErrorResponse(ctx, w, r,
-			ErrorResponse{Code: errMalformedPolicy, Message: "Policy has invalid resource: " + bad},
+			ErrorResponse{Code: errMalformedPolicy, Message: xmlappend.Text("Policy has invalid resource: " + bad)},
 			http.StatusBadRequest)
 
 		return

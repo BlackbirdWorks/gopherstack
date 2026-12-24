@@ -23,6 +23,7 @@ import (
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 	"github.com/blackbirdworks/gopherstack/pkgs/roleauth"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
+	"github.com/blackbirdworks/gopherstack/pkgs/xmlappend"
 )
 
 // regionContextKey is used to store the AWS region in request context.
@@ -430,8 +431,10 @@ func (h *S3Handler) enforceBucketRegion(
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Amz-Bucket-Region", bucketRegion)
 	httputils.WriteS3ErrorResponse(ctx, w, r, ErrorResponse{
-		Code:    "PermanentRedirect",
-		Message: "The bucket is in this region: " + bucketRegion + ". Please use this region to retry the request.",
+		Code: "PermanentRedirect",
+		Message: xmlappend.Text(
+			"The bucket is in this region: " + bucketRegion + ". Please use this region to retry the request.",
+		),
 	}, http.StatusMovedPermanently)
 
 	return false

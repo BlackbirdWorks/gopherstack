@@ -20,6 +20,7 @@ import (
 
 	"github.com/blackbirdworks/gopherstack/pkgs/httputils"
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
+	"github.com/blackbirdworks/gopherstack/pkgs/xmlappend"
 )
 
 // event stream constants for the binary wire format.
@@ -263,7 +264,7 @@ func parseSelectQuery(
 	if err != nil {
 		httputils.WriteS3ErrorResponse(ctx, w, r, ErrorResponse{
 			Code:    "ParseException",
-			Message: fmt.Sprintf("SQL expression is invalid: %v", err),
+			Message: xmlappend.Text(fmt.Sprintf("SQL expression is invalid: %v", err)),
 		}, http.StatusBadRequest)
 
 		return nil, false

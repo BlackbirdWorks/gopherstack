@@ -177,9 +177,18 @@ func decodeDeleteRequest(body io.Reader) (DeleteRequest, error) {
 
 	var req DeleteRequest
 
-	err = xml.NewDecoder(bytes.NewReader(raw)).Decode(&req)
+	masked, ok := maskControlRefs(raw)
 
-	return req, err
+	err = xml.NewDecoder(bytes.NewReader(masked)).Decode(&req)
+	if err != nil || !ok {
+		return req, err
+	}
+
+	for i := range req.Objects {
+		req.Objects[i].Key = unmaskControl(req.Objects[i].Key)
+	}
+
+	return req, nil
 }
 
 // rootOpen consumes an optional XML declaration and the <Delete ...> start tag.

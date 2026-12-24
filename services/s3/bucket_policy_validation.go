@@ -7,6 +7,7 @@ import (
 	"encoding/json/jsontext"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
+	"github.com/blackbirdworks/gopherstack/pkgs/xmlappend"
 )
 
 // validateBucketPolicyDocument checks a PutBucketPolicy request body against the
@@ -164,7 +165,7 @@ func validatePolicyEffect(stmt map[string]jsontext.Value) *ErrorResponse {
 	if err := json.Unmarshal(effectRaw, &effect, jsonx.V1()); err != nil || (effect != "Allow" && effect != "Deny") {
 		return &ErrorResponse{
 			Code:    errMalformedPolicy,
-			Message: "Invalid effect: " + string(effectRaw),
+			Message: xmlappend.Text("Invalid effect: " + string(effectRaw)),
 		}
 	}
 

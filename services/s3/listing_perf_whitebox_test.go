@@ -10,6 +10,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/gopherstack/pkgs/xmlappend"
 )
 
 func TestEscapeXMLString_MatchesEncoder(t *testing.T) {
@@ -40,11 +42,11 @@ func TestEscapeXMLString_MatchesEncoder(t *testing.T) {
 			t.Parallel()
 
 			type payload struct {
-				XMLName xml.Name `xml:"R"`
-				K       string   `xml:"K"`
+				XMLName xml.Name       `xml:"R"`
+				K       xmlappend.Text `xml:"K"`
 			}
 
-			want, err := xml.Marshal(payload{K: tc.in})
+			want, err := xml.Marshal(payload{K: xmlappend.Text(tc.in)})
 			require.NoError(t, err)
 			wantInner := strings.TrimSuffix(strings.TrimPrefix(string(want), "<R>"), "</R>")
 

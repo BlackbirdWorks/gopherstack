@@ -8,6 +8,7 @@ import (
 	"net/url"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/httputils"
+	"github.com/blackbirdworks/gopherstack/pkgs/xmlappend"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -108,12 +109,12 @@ func (h *S3Handler) renderListObjectsV2Response(
 		Name:                  bucketName,
 		Prefix:                encodeListKey(encodingType, q.Get("prefix")),
 		Delimiter:             encodeListKey(encodingType, q.Get("delimiter")),
-		ContinuationToken:     q.Get("continuation-token"),
+		ContinuationToken:     xmlappend.Text(q.Get("continuation-token")),
 		StartAfter:            encodeListKey(encodingType, q.Get("start-after")),
 		MaxKeys:               defaultMaxKeys,
 		EncodingType:          encodingType,
 		IsTruncated:           isTruncated,
-		NextContinuationToken: nextCont,
+		NextContinuationToken: xmlappend.Text(nextCont),
 	}
 	if mk, err := parseMaxKeys(q.Get("max-keys")); err == nil {
 		resp.MaxKeys = int(mk)

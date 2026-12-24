@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/gopherstack/pkgs/httputils"
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 	"github.com/blackbirdworks/gopherstack/pkgs/ptrconv"
+	"github.com/blackbirdworks/gopherstack/pkgs/xmlappend"
 )
 
 func (h *S3Handler) createMultipartUpload(
@@ -112,7 +113,7 @@ func (h *S3Handler) createMultipartUpload(
 
 	resp := InitiateMultipartUploadResult{
 		Bucket:   bucketName,
-		Key:      key,
+		Key:      xmlappend.Text(key),
 		UploadID: *out.UploadId,
 	}
 
@@ -338,9 +339,9 @@ func (h *S3Handler) completeMultipartUpload(
 	}
 
 	resp := CompleteMultipartUploadResult{
-		Location: "/" + bucketName + "/" + key,
+		Location: xmlappend.Text("/" + bucketName + "/" + key),
 		Bucket:   bucketName,
-		Key:      key,
+		Key:      xmlappend.Text(key),
 		ETag:     *out.ETag,
 
 		ChecksumCRC32:     aws.ToString(out.ChecksumCRC32),
@@ -541,7 +542,7 @@ func (h *S3Handler) listParts(
 	result := ListPartsResult{
 		Xmlns:            xmlNamespaceS3,
 		Bucket:           bucketName,
-		Key:              key,
+		Key:              xmlappend.Text(key),
 		UploadID:         uploadID,
 		MaxParts:         int(maxParts),
 		PartNumberMarker: int(partNumberMarker),

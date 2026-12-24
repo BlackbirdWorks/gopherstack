@@ -12,6 +12,7 @@ import (
 	"net/http"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/httputils"
+	"github.com/blackbirdworks/gopherstack/pkgs/xmlappend"
 )
 
 // Static SSE errors. The Go-style "wrapped static" pattern keeps err113 happy
@@ -312,7 +313,7 @@ func (h *S3Handler) checkSSEKMSKey(
 
 	httputils.WriteS3ErrorResponse(ctx, w, r, ErrorResponse{
 		Code:    "KMS.NotFoundException",
-		Message: "Key '" + sse.KMSKeyID + "' does not exist",
+		Message: xmlappend.Text("Key '" + sse.KMSKeyID + "' does not exist"),
 	}, http.StatusBadRequest)
 
 	return false
