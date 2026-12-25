@@ -504,10 +504,8 @@ func (b *InMemoryBackend) DescribeSecurityGroupRules(
 func (b *InMemoryBackend) DescribeSecurityGroupRulesForGroups(
 	groupIDs []string,
 ) ([]*SecurityGroupRuleDetail, error) {
-	for _, id := range groupIDs {
-		if id == "" {
-			return nil, fmt.Errorf("%w: GroupId is required", ErrInvalidParameter)
-		}
+	if slices.Contains(groupIDs, "") {
+		return nil, fmt.Errorf("%w: GroupId is required", ErrInvalidParameter)
 	}
 
 	b.mu.RLock("DescribeSecurityGroupRulesForGroups")

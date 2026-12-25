@@ -18,8 +18,8 @@ func TestRevokeSecurityGroupRules_DuplicateRequestedPermission(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		stored ec2.SecurityGroupRule
 		req    []ec2.SecurityGroupRule
+		stored ec2.SecurityGroupRule
 		egress bool
 	}{
 		{name: "ingress same twice", stored: tcp80, req: []ec2.SecurityGroupRule{tcp80, tcp80}},
@@ -158,15 +158,15 @@ func TestDescribeSecurityGroupRulesForGroups(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			rules, err := b.DescribeSecurityGroupRulesForGroups(tt.ids)
+			rules, descErr := b.DescribeSecurityGroupRulesForGroups(tt.ids)
 
 			if tt.wantErr != nil {
-				require.ErrorIs(t, err, tt.wantErr)
+				require.ErrorIs(t, descErr, tt.wantErr)
 
 				return
 			}
 
-			require.NoError(t, err)
+			require.NoError(t, descErr)
 
 			got := groupsOf(rules)
 			for id, n := range tt.want {
