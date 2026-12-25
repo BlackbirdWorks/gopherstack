@@ -1,7 +1,8 @@
 package ec2_test
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	"github.com/blackbirdworks/gopherstack/services/ec2"
 )
 
@@ -212,21 +214,21 @@ func TestKeyPairTags_RestoreMigratesNameKeyedTags(t *testing.T) {
 	kp, err := src.CreateKeyPair("legacy", map[string]string{"Environment": "production"})
 	require.NoError(t, err)
 
-	var snap map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal(src.Snapshot(t.Context()), &snap))
+	var snap map[string]jsontext.Value
+	require.NoError(t, json.Unmarshal(src.Snapshot(t.Context()), &snap, jsonx.V1()))
 
 	var tags map[string]map[string]string
-	require.NoError(t, json.Unmarshal(snap["tags"], &tags))
+	require.NoError(t, json.Unmarshal(snap["tags"], &tags, jsonx.V1()))
 	require.Contains(t, tags, kp.KeyPairID)
 
 	tags["legacy"] = tags[kp.KeyPairID]
 	delete(tags, kp.KeyPairID)
 
 	var err2 error
-	snap["tags"], err2 = json.Marshal(tags)
+	snap["tags"], err2 = json.Marshal(tags, jsonx.V1())
 	require.NoError(t, err2)
 
-	data, err := json.Marshal(snap)
+	data, err := json.Marshal(snap, jsonx.V1())
 	require.NoError(t, err)
 
 	dst := ec2.NewInMemoryBackend("000000000000", "us-east-1")
