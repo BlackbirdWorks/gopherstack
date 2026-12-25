@@ -620,6 +620,10 @@ func (b *InMemoryBackend) DeleteVpc(id string) error {
 	// The default security group is auto-deleted with the VPC (it never blocks
 	// deletion — see vpcDependencyViolationLocked).
 	for sgID := range b.sgIDsByVPC[id] {
+		if sg, found := b.securityGroups.Get(sgID); found {
+			b.dropGroupRuleTagsLocked(sg)
+		}
+
 		b.securityGroups.Delete(sgID)
 		delete(b.tags, sgID)
 		delete(b.sgVpcAssociations, sgID)

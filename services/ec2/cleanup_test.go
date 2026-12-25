@@ -163,10 +163,16 @@ func TestTagsCleanedUpOnDelete(t *testing.T) {
 				kp, err := b.CreateKeyPair("test-key", nil)
 				require.NoError(t, err)
 
-				return kp.Name
+				return kp.KeyPairID
 			},
 			deleteFn: func(b *ec2.InMemoryBackend, id string) error {
-				return b.DeleteKeyPair(id)
+				for _, kp := range b.DescribeKeyPairs(nil) {
+					if kp.KeyPairID == id {
+						return b.DeleteKeyPair(kp.Name)
+					}
+				}
+
+				return ec2.ErrKeyPairNotFound
 			},
 		},
 		{

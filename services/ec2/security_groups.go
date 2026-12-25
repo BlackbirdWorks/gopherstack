@@ -2,8 +2,10 @@ package ec2
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/arn"
 )
@@ -13,31 +15,9 @@ func (b *InMemoryBackend) AuthorizeSecurityGroupIngress(
 	groupID string,
 	rules []SecurityGroupRule,
 ) error {
-	limit := b.quotaLimit(quotaServiceVPC, quotaRulesPerGroup)
+	_, err := b.AuthorizeSecurityGroupRules(groupID, false, rules, nil)
 
-	b.mu.Lock("AuthorizeSecurityGroupIngress")
-	defer b.mu.Unlock()
-
-	sg, ok := b.securityGroups.Get(groupID)
-	if !ok {
-		return fmt.Errorf("%w: %s", ErrSecurityGroupNotFound, groupID)
-	}
-
-	if err := validateSecurityGroupRules(sg.IngressRules, rules); err != nil {
-		return err
-	}
-
-	if err := b.requireSourceGroupsLocked(rules); err != nil {
-		return err
-	}
-
-	if addExceeds(limit, len(sg.IngressRules), len(rules)) {
-		return quotaExceeded(ErrRulesPerSecurityGroupLimitExceeded, "rules in the security group", limit)
-	}
-
-	sg.IngressRules = append(sg.IngressRules, withRuleIDs(rules)...)
-
-	return nil
+	return err
 }
 
 // AuthorizeSecurityGroupEgress adds egress rules to a security group.
@@ -45,31 +25,57 @@ func (b *InMemoryBackend) AuthorizeSecurityGroupEgress(
 	groupID string,
 	rules []SecurityGroupRule,
 ) error {
+	_, err := b.AuthorizeSecurityGroupRules(groupID, true, rules, nil)
+
+	return err
+}
+
+// AuthorizeSecurityGroupRules adds rules in one direction, tags each new rule
+// with tags, and returns the created rules.
+func (b *InMemoryBackend) AuthorizeSecurityGroupRules(
+	groupID string,
+	egress bool,
+	rules []SecurityGroupRule,
+	tags map[string]string,
+) ([]*SecurityGroupRuleDetail, error) {
 	limit := b.quotaLimit(quotaServiceVPC, quotaRulesPerGroup)
 
-	b.mu.Lock("AuthorizeSecurityGroupEgress")
+	b.mu.Lock("AuthorizeSecurityGroupRules")
 	defer b.mu.Unlock()
 
 	sg, ok := b.securityGroups.Get(groupID)
 	if !ok {
-		return fmt.Errorf("%w: %s", ErrSecurityGroupNotFound, groupID)
+		return nil, fmt.Errorf("%w: %s", ErrSecurityGroupNotFound, groupID)
 	}
 
-	if err := validateSecurityGroupRules(sg.EgressRules, rules); err != nil {
-		return err
+	existing := &sg.IngressRules
+	if egress {
+		existing = &sg.EgressRules
+	}
+
+	if err := validateSecurityGroupRules(*existing, rules); err != nil {
+		return nil, err
 	}
 
 	if err := b.requireSourceGroupsLocked(rules); err != nil {
-		return err
+		return nil, err
 	}
 
-	if addExceeds(limit, len(sg.EgressRules), len(rules)) {
-		return quotaExceeded(ErrRulesPerSecurityGroupLimitExceeded, "rules in the security group", limit)
+	if addExceeds(limit, len(*existing), len(rules)) {
+		return nil, quotaExceeded(ErrRulesPerSecurityGroupLimitExceeded, "rules in the security group", limit)
 	}
 
-	sg.EgressRules = append(sg.EgressRules, withRuleIDs(rules)...)
+	added := withRuleIDs(rules)
+	*existing = append(*existing, added...)
 
-	return nil
+	out := make([]*SecurityGroupRuleDetail, 0, len(added))
+
+	for _, r := range added {
+		b.setTagsLocked(r.ID, tags)
+		out = append(out, b.ruleDetailLocked(groupID, egress, r))
+	}
+
+	return out, nil
 }
 
 // RevokeSecurityGroupIngress removes matching ingress rules from a security group.
@@ -91,27 +97,16 @@ func (b *InMemoryBackend) RevokeSecurityGroupIngress(
 	var revoked []*SecurityGroupRuleDetail
 	var unknown []SecurityGroupRule
 
-	for _, rule := range rules {
-		idx := -1
-		key := ruleKey(rule)
-
-		for i, r := range sg.IngressRules {
-			if ruleKey(r) == key {
-				idx = i
-
-				break
-			}
-		}
-
-		if idx < 0 {
+	for _, rule := range dedupRulesByKey(rules) {
+		kept, removed := b.revokeMatchingLocked(groupID, false, sg.IngressRules, rule)
+		if len(removed) == 0 {
 			unknown = append(unknown, rule)
 
 			continue
 		}
 
-		matched := sg.IngressRules[idx]
-		revoked = append(revoked, matched.detail(groupID, false, ruleIDFor(groupID, false, idx, matched)))
-		sg.IngressRules = removeRule(sg.IngressRules, rule)
+		sg.IngressRules = kept
+		revoked = append(revoked, removed...)
 	}
 
 	return revoked, unknown, nil
@@ -132,6 +127,8 @@ func (b *InMemoryBackend) RevokeSecurityGroupEgress(
 		return nil, fmt.Errorf("%w: %s", ErrSecurityGroupNotFound, groupID)
 	}
 
+	rules = dedupRulesByKey(rules)
+
 	for _, rule := range rules {
 		if !ruleExists(sg.EgressRules, rule) {
 			return nil, fmt.Errorf(
@@ -145,39 +142,58 @@ func (b *InMemoryBackend) RevokeSecurityGroupEgress(
 	revoked := make([]*SecurityGroupRuleDetail, 0, len(rules))
 
 	for _, rule := range rules {
-		key := ruleKey(rule)
-		idx := -1
-
-		for i, r := range sg.EgressRules {
-			if ruleKey(r) == key {
-				idx = i
-
-				break
-			}
-		}
-
-		matched := sg.EgressRules[idx]
-		revoked = append(revoked, matched.detail(groupID, true, ruleIDFor(groupID, true, idx, matched)))
-		sg.EgressRules = removeRule(sg.EgressRules, rule)
+		kept, removed := b.revokeMatchingLocked(groupID, true, sg.EgressRules, rule)
+		sg.EgressRules = kept
+		revoked = append(revoked, removed...)
 	}
 
 	return revoked, nil
 }
 
-// removeRule removes matching SecurityGroupRule entries from a slice. Matching
-// ignores Description (see ruleKey): revoking a rule doesn't require quoting
-// back whatever description it may have been given.
-func removeRule(rules []SecurityGroupRule, target SecurityGroupRule) []SecurityGroupRule {
-	key := ruleKey(target)
-	out := rules[:0]
+// dedupRulesByKey drops requested rules equal under ruleKey, keeping the first.
+func dedupRulesByKey(rules []SecurityGroupRule) []SecurityGroupRule {
+	seen := make(map[SecurityGroupRule]struct{}, len(rules))
+	out := make([]SecurityGroupRule, 0, len(rules))
 
 	for _, r := range rules {
-		if ruleKey(r) != key {
-			out = append(out, r)
+		key := ruleKey(r)
+		if _, dup := seen[key]; dup {
+			continue
 		}
+
+		seen[key] = struct{}{}
+		out = append(out, r)
 	}
 
 	return out
+}
+
+// revokeMatchingLocked removes every rule matching target (ignoring
+// Description, see ruleKey) and returns the remaining rules plus the detail of
+// each removed rule, dropping the removed rules' tags. Must be called with b.mu held.
+func (b *InMemoryBackend) revokeMatchingLocked(
+	groupID string,
+	egress bool,
+	rules []SecurityGroupRule,
+	target SecurityGroupRule,
+) ([]SecurityGroupRule, []*SecurityGroupRuleDetail) {
+	key := ruleKey(target)
+	kept := make([]SecurityGroupRule, 0, len(rules))
+
+	var removed []*SecurityGroupRuleDetail
+
+	for _, r := range rules {
+		if ruleKey(r) != key {
+			kept = append(kept, r)
+
+			continue
+		}
+
+		removed = append(removed, b.ruleDetailLocked(groupID, egress, r))
+		b.dropRuleLocked(r.ID)
+	}
+
+	return kept, removed
 }
 
 // AssociateSecurityGroupVpc extends a security group to an additional VPC.
@@ -479,26 +495,56 @@ func applyRuleDescriptions(stored []SecurityGroupRule, updates []SecurityGroupRu
 func (b *InMemoryBackend) DescribeSecurityGroupRules(
 	groupID string,
 ) ([]*SecurityGroupRuleDetail, error) {
-	if groupID == "" {
+	return b.DescribeSecurityGroupRulesForGroups([]string{groupID})
+}
+
+// DescribeSecurityGroupRulesForGroups returns the rules of the given groups, or
+// of every group (ordered by ID) when groupIDs is empty, under one read lock.
+// An unknown requested group fails the call.
+func (b *InMemoryBackend) DescribeSecurityGroupRulesForGroups(
+	groupIDs []string,
+) ([]*SecurityGroupRuleDetail, error) {
+	if slices.Contains(groupIDs, "") {
 		return nil, fmt.Errorf("%w: GroupId is required", ErrInvalidParameter)
 	}
 
-	b.mu.RLock("DescribeSecurityGroupRules")
+	b.mu.RLock("DescribeSecurityGroupRulesForGroups")
 	defer b.mu.RUnlock()
 
-	sg, ok := b.securityGroups.Get(groupID)
-	if !ok {
-		return nil, fmt.Errorf("%w: %s", ErrSecurityGroupNotFound, groupID)
+	var groups []*SecurityGroup
+
+	if len(groupIDs) == 0 {
+		groups = b.securityGroups.All()
+		slices.SortFunc(groups, func(x, y *SecurityGroup) int { return strings.Compare(x.ID, y.ID) })
+	}
+
+	seen := make(map[string]struct{}, len(groupIDs))
+
+	for _, id := range groupIDs {
+		if _, dup := seen[id]; dup {
+			continue
+		}
+
+		seen[id] = struct{}{}
+
+		sg, ok := b.securityGroups.Get(id)
+		if !ok {
+			return nil, fmt.Errorf("%w: %s", ErrSecurityGroupNotFound, id)
+		}
+
+		groups = append(groups, sg)
 	}
 
 	var out []*SecurityGroupRuleDetail
 
-	for i, r := range sg.IngressRules {
-		out = append(out, r.detail(groupID, false, ruleIDFor(groupID, false, i, r)))
-	}
+	for _, sg := range groups {
+		for _, r := range sg.IngressRules {
+			out = append(out, b.ruleDetailLocked(sg.ID, false, r))
+		}
 
-	for i, r := range sg.EgressRules {
-		out = append(out, r.detail(groupID, true, ruleIDFor(groupID, true, i, r)))
+		for _, r := range sg.EgressRules {
+			out = append(out, b.ruleDetailLocked(sg.ID, true, r))
+		}
 	}
 
 	return out, nil
@@ -533,9 +579,12 @@ func withRuleIDs(rules []SecurityGroupRule) []SecurityGroupRule {
 	return out
 }
 
-// ruleIDFor returns the rule's stable ID, or the positional ID of a rule restored from a
-// snapshot that predates stable IDs.
 func (r SecurityGroupRule) detail(groupID string, egress bool, ruleID string) *SecurityGroupRuleDetail {
+	from, to := r.FromPort, r.ToPort
+	if r.Protocol == "-1" {
+		from, to = allPortsSentinel, allPortsSentinel
+	}
+
 	return &SecurityGroupRuleDetail{
 		SecurityGroupRuleID: ruleID,
 		GroupID:             groupID,
@@ -546,40 +595,137 @@ func (r SecurityGroupRule) detail(groupID string, egress bool, ruleID string) *S
 		ReferencedGroupID:   r.SourceGroupID,
 		ReferencedGroupUser: r.SourceGroupOwnerID,
 		Description:         r.Description,
-		FromPort:            r.FromPort,
-		ToPort:              r.ToPort,
+		FromPort:            from,
+		ToPort:              to,
 		IsEgress:            egress,
 	}
 }
 
-func ruleIDFor(groupID string, egress bool, idx int, r SecurityGroupRule) string {
-	if r.ID != "" {
-		return r.ID
+// ruleDetailLocked builds the wire-facing record for r, including its tags.
+// Must be called with b.mu held.
+func (b *InMemoryBackend) ruleDetailLocked(groupID string, egress bool, r SecurityGroupRule) *SecurityGroupRuleDetail {
+	d := r.detail(groupID, egress, r.ID)
+
+	if t := b.tags[r.ID]; len(t) > 0 {
+		d.Tags = maps.Clone(t)
 	}
 
-	dir := "in"
-	if egress {
-		dir = "out"
+	return d
+}
+
+// dropRuleLocked discards the tags of a removed rule. Must be called with b.mu held.
+func (b *InMemoryBackend) dropRuleLocked(ruleID string) {
+	delete(b.tags, ruleID)
+}
+
+// dropGroupRuleTagsLocked discards the tags of every rule of a deleted group.
+// Must be called with b.mu held.
+func (b *InMemoryBackend) dropGroupRuleTagsLocked(sg *SecurityGroup) {
+	for _, r := range sg.IngressRules {
+		b.dropRuleLocked(r.ID)
 	}
 
-	return fmt.Sprintf("sgr-%s-%s-%d", groupID, dir, idx)
+	for _, r := range sg.EgressRules {
+		b.dropRuleLocked(r.ID)
+	}
+}
+
+// securityGroupRuleExistsLocked reports whether id names a stored rule.
+// Must be called with b.mu held.
+func (b *InMemoryBackend) securityGroupRuleExistsLocked(id string) bool {
+	if !strings.HasPrefix(id, securityGroupRuleIDPrefix) {
+		return false
+	}
+
+	for _, sg := range b.securityGroups.All() {
+		if _, _, found := findRuleLocked(sg, id); found {
+			return true
+		}
+	}
+
+	return false
+}
+
+// assignLegacyRuleIDsLocked gives rules restored from a snapshot that predates
+// stored rule IDs the positional ID earlier versions reported, so IDs clients
+// already hold stay valid and no longer shift when a sibling rule is revoked.
+// Must be called with b.mu held.
+func (b *InMemoryBackend) assignLegacyRuleIDsLocked() {
+	for _, sg := range b.securityGroups.All() {
+		for i := range sg.IngressRules {
+			if sg.IngressRules[i].ID == "" {
+				sg.IngressRules[i].ID = fmt.Sprintf("sgr-%s-in-%d", sg.ID, i)
+			}
+		}
+
+		for i := range sg.EgressRules {
+			if sg.EgressRules[i].ID == "" {
+				sg.EgressRules[i].ID = fmt.Sprintf("sgr-%s-out-%d", sg.ID, i)
+			}
+		}
+	}
 }
 
 // findRuleLocked locates the rule with ruleID in sg, returning its direction and index.
 func findRuleLocked(sg *SecurityGroup, ruleID string) (bool, int, bool) {
 	for i, r := range sg.IngressRules {
-		if ruleIDFor(sg.ID, false, i, r) == ruleID {
+		if r.ID == ruleID {
 			return false, i, true
 		}
 	}
 
 	for i, r := range sg.EgressRules {
-		if ruleIDFor(sg.ID, true, i, r) == ruleID {
+		if r.ID == ruleID {
 			return true, i, true
 		}
 	}
 
 	return false, 0, false
+}
+
+// RevokeSecurityGroupRulesByID removes the rules with the given IDs from one
+// direction of a group (RevokeSecurityGroupIngress/Egress SecurityGroupRuleIds),
+// returning the removed rules. An ID that is not a rule of that direction fails
+// the whole call and removes nothing.
+func (b *InMemoryBackend) RevokeSecurityGroupRulesByID(
+	groupID string,
+	egress bool,
+	ruleIDs []string,
+) ([]*SecurityGroupRuleDetail, error) {
+	b.mu.Lock("RevokeSecurityGroupRulesByID")
+	defer b.mu.Unlock()
+
+	sg, ok := b.securityGroups.Get(groupID)
+	if !ok {
+		return nil, fmt.Errorf("%w: %s", ErrSecurityGroupNotFound, groupID)
+	}
+
+	rules := &sg.IngressRules
+	if egress {
+		rules = &sg.EgressRules
+	}
+
+	ruleIDs = slices.Compact(slices.Sorted(slices.Values(ruleIDs)))
+	revoked := make([]*SecurityGroupRuleDetail, 0, len(ruleIDs))
+
+	for _, id := range ruleIDs {
+		i := slices.IndexFunc(*rules, func(r SecurityGroupRule) bool { return r.ID == id })
+		if i < 0 {
+			return nil, fmt.Errorf("%w: %s", ErrSecurityGroupRuleNotFound, id)
+		}
+
+		revoked = append(revoked, b.ruleDetailLocked(groupID, egress, (*rules)[i]))
+	}
+
+	*rules = slices.DeleteFunc(slices.Clone(*rules), func(r SecurityGroupRule) bool {
+		return slices.Contains(ruleIDs, r.ID)
+	})
+
+	for _, id := range ruleIDs {
+		b.dropRuleLocked(id)
+	}
+
+	return revoked, nil
 }
 
 // DescribeSecurityGroupRulesByIDs returns the security group rules matching
@@ -597,23 +743,22 @@ func (b *InMemoryBackend) DescribeSecurityGroupRulesByIDs(ruleIDs []string) ([]*
 	out := make([]*SecurityGroupRuleDetail, 0, len(ruleIDs))
 
 	for _, sg := range b.securityGroups.All() {
-		out = append(out, matchingRuleDetails(sg, want)...)
+		out = append(out, b.matchingRuleDetails(sg, want)...)
 	}
 
 	return out, nil
 }
 
-func matchingRuleDetails(sg *SecurityGroup, want map[string]struct{}) []*SecurityGroupRuleDetail {
+func (b *InMemoryBackend) matchingRuleDetails(sg *SecurityGroup, want map[string]struct{}) []*SecurityGroupRuleDetail {
 	var out []*SecurityGroupRuleDetail
 
 	collect := func(rules []SecurityGroupRule, egress bool) {
-		for i, r := range rules {
-			id := ruleIDFor(sg.ID, egress, i, r)
-			if _, ok := want[id]; !ok {
+		for _, r := range rules {
+			if _, ok := want[r.ID]; !ok {
 				continue
 			}
 
-			out = append(out, r.detail(sg.ID, egress, id))
+			out = append(out, b.ruleDetailLocked(sg.ID, egress, r))
 		}
 	}
 
@@ -649,10 +794,13 @@ func (b *InMemoryBackend) ModifySecurityGroupRules(
 	}
 
 	for _, u := range updates {
-		egress, idx, found := findRuleLocked(sg, u.SecurityGroupRuleID)
-		if !found {
+		if _, _, found := findRuleLocked(sg, u.SecurityGroupRuleID); !found {
 			return fmt.Errorf("%w: %s", ErrSecurityGroupRuleNotFound, u.SecurityGroupRuleID)
 		}
+	}
+
+	for _, u := range updates {
+		egress, idx, _ := findRuleLocked(sg, u.SecurityGroupRuleID)
 
 		rules := sg.IngressRules
 		if egress {
@@ -840,6 +988,7 @@ func (b *InMemoryBackend) DeleteSecurityGroup(id string) error {
 	}
 
 	b.deindexSGLocked(id, sg.VPCID)
+	b.dropGroupRuleTagsLocked(sg)
 	b.securityGroups.Delete(id)
 	delete(b.tags, id)
 	delete(b.sgVpcAssociations, id)

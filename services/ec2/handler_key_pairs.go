@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -71,7 +72,7 @@ func (h *Handler) handleCreateKeyPair(vals url.Values, reqID string) (any, error
 		KeyName:        kp.Name,
 		KeyFingerprint: kp.Fingerprint,
 		KeyMaterial:    kp.Material,
-		TagSet:         tagItemsFromMap(h.Backend.TagsForResource(kp.Name)),
+		TagSet:         tagItemsFromMap(h.Backend.TagsForResource(kp.KeyPairID)),
 	}, nil
 }
 
@@ -82,6 +83,11 @@ func (h *Handler) handleDescribeKeyPairs(vals url.Values, reqID string) (any, er
 	if err := requireAllIDsPresent(
 		names, kps, func(kp *KeyPair) string { return kp.Name }, ErrKeyPairNotFound,
 	); err != nil {
+		return nil, err
+	}
+
+	kps, err := h.selectKeyPairsByID(kps, parseMemberList(vals, "KeyPairId"))
+	if err != nil {
 		return nil, err
 	}
 
@@ -98,7 +104,7 @@ func (h *Handler) handleDescribeKeyPairs(vals url.Values, reqID string) (any, er
 			KeyFingerprint: kp.Fingerprint,
 			KeyType:        kp.KeyType,
 			CreateTime:     kp.CreateTime,
-			TagSet:         tagItemsFromMap(h.Backend.TagsForResource(kp.Name)),
+			TagSet:         tagItemsFromMap(h.Backend.TagsForResource(kp.KeyPairID)),
 		}
 
 		if includePublicKey {
@@ -115,18 +121,39 @@ func (h *Handler) handleDescribeKeyPairs(vals url.Values, reqID string) (any, er
 	}, nil
 }
 
+// selectKeyPairsByID narrows kps to the requested KeyPairIds; an unknown id fails the call.
+func (h *Handler) selectKeyPairsByID(kps []*KeyPair, ids []string) ([]*KeyPair, error) {
+	if len(ids) == 0 {
+		return kps, nil
+	}
+
+	out := make([]*KeyPair, 0, len(ids))
+
+	for _, kp := range kps {
+		if slices.Contains(ids, kp.KeyPairID) {
+			out = append(out, kp)
+		}
+	}
+
+	if err := requireAllIDsPresent(
+		ids, out, func(kp *KeyPair) string { return kp.KeyPairID }, ErrKeyPairNotFound,
+	); err != nil {
+		return nil, err
+	}
+
+	return out, nil
+}
+
 func (h *Handler) handleDeleteKeyPair(vals url.Values, reqID string) (any, error) {
 	name := vals.Get("KeyName")
-	if name == "" {
-		return nil, fmt.Errorf("%w: KeyName is required", ErrInvalidParameter)
+	id := vals.Get("KeyPairId")
+
+	if name == "" && id == "" {
+		return nil, fmt.Errorf("%w: KeyName or KeyPairId is required", ErrInvalidParameter)
 	}
 
-	var keyPairID string
-	if kps := h.Backend.DescribeKeyPairs([]string{name}); len(kps) == 1 {
-		keyPairID = kps[0].KeyPairID
-	}
-
-	if err := h.Backend.DeleteKeyPair(name); err != nil {
+	keyPairID, err := h.Backend.RemoveKeyPair(name, id)
+	if err != nil {
 		return nil, err
 	}
 
@@ -158,6 +185,6 @@ func (h *Handler) handleImportKeyPair(vals url.Values, reqID string) (any, error
 		KeyPairID:      kp.KeyPairID,
 		KeyName:        kp.Name,
 		KeyFingerprint: kp.Fingerprint,
-		TagSet:         tagItemsFromMap(h.Backend.TagsForResource(kp.Name)),
+		TagSet:         tagItemsFromMap(h.Backend.TagsForResource(kp.KeyPairID)),
 	}, nil
 }

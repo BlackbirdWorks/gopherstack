@@ -104,6 +104,23 @@ type Backend interface {
 	// AuthorizeSecurityGroupEgress appends egress rules to a security group.
 	AuthorizeSecurityGroupEgress(groupID string, rules []SecurityGroupRule) error
 
+	// AuthorizeSecurityGroupRules adds rules in one direction, tags each new rule,
+	// and returns the created rules.
+	AuthorizeSecurityGroupRules(
+		groupID string,
+		egress bool,
+		rules []SecurityGroupRule,
+		tags map[string]string,
+	) ([]*SecurityGroupRuleDetail, error)
+
+	// RevokeSecurityGroupRulesByID removes rules by SecurityGroupRuleId from one
+	// direction of a group and returns them.
+	RevokeSecurityGroupRulesByID(
+		groupID string,
+		egress bool,
+		ruleIDs []string,
+	) ([]*SecurityGroupRuleDetail, error)
+
 	// RevokeSecurityGroupIngress removes matching ingress rules from a security group,
 	// returning the details of the rules actually revoked and the subset of the
 	// requested rules that matched nothing.
@@ -177,6 +194,9 @@ type Backend interface {
 
 	// DeleteKeyPair removes a key pair by name.
 	DeleteKeyPair(name string) error
+
+	// RemoveKeyPair deletes by name, or by KeyPairId when name is empty, atomically.
+	RemoveKeyPair(name, id string) (string, error)
 
 	// ---- EBS volumes ----
 
@@ -346,6 +366,7 @@ type Backend interface {
 
 	// DescribeSecurityGroupRules returns all rules for a security group.
 	DescribeSecurityGroupRules(groupID string) ([]*SecurityGroupRuleDetail, error)
+	DescribeSecurityGroupRulesForGroups(groupIDs []string) ([]*SecurityGroupRuleDetail, error)
 	DescribeSecurityGroupRulesByIDs(ruleIDs []string) ([]*SecurityGroupRuleDetail, error)
 
 	// ModifySecurityGroupRules replaces all rules in the specified direction.

@@ -411,11 +411,7 @@ func keyPairMatchesFilter(kp *KeyPair, filterName string, values []string, b Bac
 	case "fingerprint":
 		return anyEqual(kp.Fingerprint, values)
 	default:
-		// Tags are stored under the key pair's Name (its only real,
-		// stable identifier in this backend — see resourceExistsCoreLocked);
-		// this previously looked up "keypair-"+Name, a key nothing ever
-		// wrote to, so the filter silently never matched.
-		if handled, ok := matchesTagFilter(kp.Name, filterName, values, b); ok {
+		if handled, ok := matchesTagFilter(kp.KeyPairID, filterName, values, b); ok {
 			return handled
 		}
 	}
