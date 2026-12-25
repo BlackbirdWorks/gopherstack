@@ -326,6 +326,42 @@ tasks:
       - bash scripts/gocache-trim.sh --if-low
       - go tool gotestsum --format pkgname -- -race -shuffle on -short ./...
 
+  build-affected:
+    desc: go build only packages affected by the diff (inner loop; full gate is build-check)
+    silent: true
+    cmds:
+      - |
+        pkgs=$(bash scripts/affected.sh --build)
+        if [ -z "$pkgs" ]; then echo "build-affected: nothing affected"; exit 0; fi
+        echo "build-affected: $(echo "$pkgs" | wc -l) package(s)"
+        go build $pkgs
+
+  vet-affected:
+    desc: go vet only packages affected by the diff (inner loop)
+    silent: true
+    cmds:
+      - |
+        pkgs=$(bash scripts/affected.sh --test)
+        if [ -z "$pkgs" ]; then echo "vet-affected: nothing affected"; exit 0; fi
+        echo "vet-affected: $(echo "$pkgs" | wc -l) package(s)"
+        go vet $pkgs
+
+  test-affected:
+    desc: Unit tests (-race -short, cacheable) for packages affected by the diff incl. test importers
+    silent: true
+    cmds:
+      - |
+        pkgs=$(bash scripts/affected.sh --test)
+        if [ -z "$pkgs" ]; then echo "test-affected: nothing affected"; exit 0; fi
+        echo "test-affected: $(echo "$pkgs" | wc -l) package(s)"
+        GORACE="atexit_sleep_ms=0 ${GORACE:-}" go tool gotestsum --format pkgname -- -race -short $pkgs
+
+  affected-test:
+    desc: Selection test for scripts/affected.sh (synthetic module)
+    silent: true
+    cmds:
+      - bash scripts/affected_test.sh
+
   routing-proof:
     desc: Full (non-short) routing proof sweep, -race
     cmds:

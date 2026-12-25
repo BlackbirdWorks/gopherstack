@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/gopherstack/pkgs/sdktest"
 	"github.com/blackbirdworks/gopherstack/services/dynamodb/models"
 	"github.com/blackbirdworks/gopherstack/test/internal/buildcheck"
+	"github.com/blackbirdworks/gopherstack/test/internal/imagecache"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -378,6 +379,15 @@ func TestMain(m *testing.M) {
 			wait.ForListeningPort("8111/tcp").
 				WithStartupTimeout(60*time.Second),
 		),
+	}
+
+	if dockerfile == "Dockerfile.test" {
+		reused, cacheErr := imagecache.Prepare(ctx, &req, preBuiltLinuxBinary, "../../Dockerfile.test")
+		if cacheErr != nil {
+			logger.Warn("image cache unavailable; building image", "error", cacheErr)
+		} else if reused {
+			logger.Info("reusing cached test image for identical binary")
+		}
 	}
 
 	req.ExposedPorts = append(req.ExposedPorts, gcpExposedPorts()...)

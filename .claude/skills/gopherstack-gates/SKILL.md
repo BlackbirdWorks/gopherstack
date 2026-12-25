@@ -16,6 +16,7 @@ description: Pick the narrowest correct build/test/lint command for a gopherstac
 | Anything touching persistence/snapshot | run that service's `persistence_test.go` explicitly |
 | An SDK module bumped in go.mod | `task check-pins` (PARITY.md `sdk_module` pins vs go.mod), then `task docs` |
 | `ui/` or any package-lock changed | `npm --prefix ui ci`, `npm --prefix ui run lint`, `NODE_OPTIONS=--max-old-space-size=8192 npm --prefix ui run check` (= `task ui-lint ui-check`) |
+| Inner loop, any change | `task test-affected` / `task build-affected` / `task vet-affected`: only packages touched by the diff plus reverse deps incl. test importers (`scripts/affected.sh`; go.mod/go.sum/Taskfile/.golangci.yml select all). Cacheable (no `-shuffle`), `GORACE=atexit_sleep_ms=0`. Keep the full gate for pre-PR |
 | Full gate before push | `task lint` → `task test` → `task build-linux` → `task integration-test`, in that order |
 
 A whole-tree `go test ./...` on the `win` WSL2 box (24 cores) fails with `bind: address already in use`: ephemeral
