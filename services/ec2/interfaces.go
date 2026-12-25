@@ -195,6 +195,9 @@ type Backend interface {
 	// DeleteKeyPair removes a key pair by name.
 	DeleteKeyPair(name string) error
 
+	// RemoveKeyPair deletes by name, or by KeyPairId when name is empty, atomically.
+	RemoveKeyPair(name, id string) (string, error)
+
 	// ---- EBS volumes ----
 
 	// CreateVolume creates a new EBS volume, optionally restored from an

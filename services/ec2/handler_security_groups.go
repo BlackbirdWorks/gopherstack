@@ -666,6 +666,16 @@ func (h *Handler) sourceGroupNameRule(vals url.Values) (SecurityGroupRule, bool,
 	return SecurityGroupRule{Protocol: "-1", SourceGroupID: srcID}, true, nil
 }
 
+// ruleTagSpecification parses and validates the security-group-rule TagSpecifications.
+func ruleTagSpecification(vals url.Values) (map[string]string, error) {
+	tags := parseTagSpecification(vals, "security-group-rule")
+	if err := validateTags(tags); err != nil {
+		return nil, err
+	}
+
+	return tags, nil
+}
+
 func (h *Handler) handleAuthorizeSecurityGroupIngress(vals url.Values, reqID string) (any, error) {
 	groupID, err := h.resolveSecurityGroupID(vals)
 	if err != nil {
@@ -685,9 +695,12 @@ func (h *Handler) handleAuthorizeSecurityGroupIngress(vals url.Values, reqID str
 		return nil, fmt.Errorf("%w: the request must contain the parameter IpPermissions", ErrMissingParameter)
 	}
 
-	added, err := h.Backend.AuthorizeSecurityGroupRules(
-		groupID, false, rules, parseTagSpecification(vals, "security-group-rule"),
-	)
+	tags, err := ruleTagSpecification(vals)
+	if err != nil {
+		return nil, err
+	}
+
+	added, err := h.Backend.AuthorizeSecurityGroupRules(groupID, false, rules, tags)
 	if err != nil {
 		return nil, err
 	}
@@ -711,9 +724,12 @@ func (h *Handler) handleAuthorizeSecurityGroupEgress(vals url.Values, reqID stri
 		return nil, fmt.Errorf("%w: the request must contain the parameter IpPermissions", ErrMissingParameter)
 	}
 
-	added, err := h.Backend.AuthorizeSecurityGroupRules(
-		groupID, true, rules, parseTagSpecification(vals, "security-group-rule"),
-	)
+	tags, err := ruleTagSpecification(vals)
+	if err != nil {
+		return nil, err
+	}
+
+	added, err := h.Backend.AuthorizeSecurityGroupRules(groupID, true, rules, tags)
 	if err != nil {
 		return nil, err
 	}

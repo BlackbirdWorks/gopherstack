@@ -52,11 +52,20 @@ func validateSecurityGroupRules(existing, incoming []SecurityGroupRule) error {
 // ruleKey returns the identity-comparable form of a rule: a copy with
 // Description cleared. Description is metadata (see SecurityGroupRule) and
 // must not affect authorize/revoke/duplicate-detection equality checks.
+// All-protocol rules ignore ports, so 0/0, -1/-1 and omitted compare equal.
 func ruleKey(r SecurityGroupRule) SecurityGroupRule {
 	r.Description = ""
 	r.ID = ""
 
+	if isAllProtocol(r.Protocol) {
+		r.Protocol, r.FromPort, r.ToPort = "-1", 0, 0
+	}
+
 	return r
+}
+
+func isAllProtocol(proto string) bool {
+	return proto == "-1" || proto == protoAll || proto == ""
 }
 
 // validateSecurityGroupRule validates a single rule's protocol, ports and CIDR.

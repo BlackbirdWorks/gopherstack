@@ -116,7 +116,7 @@ func (b *InMemoryBackend) RevokeSecurityGroupIngress(
 		}
 
 		revoked = append(revoked, b.ruleDetailLocked(groupID, false, sg.IngressRules[idx]))
-		b.dropRuleLocked(sg.IngressRules[idx].ID)
+		b.dropMatchingRuleTagsLocked(sg.IngressRules, rule)
 		sg.IngressRules = removeRule(sg.IngressRules, rule)
 	}
 
@@ -163,7 +163,7 @@ func (b *InMemoryBackend) RevokeSecurityGroupEgress(
 		}
 
 		revoked = append(revoked, b.ruleDetailLocked(groupID, true, sg.EgressRules[idx]))
-		b.dropRuleLocked(sg.EgressRules[idx].ID)
+		b.dropMatchingRuleTagsLocked(sg.EgressRules, rule)
 		sg.EgressRules = removeRule(sg.EgressRules, rule)
 	}
 
@@ -576,6 +576,18 @@ func (b *InMemoryBackend) ruleDetailLocked(groupID string, egress bool, r Securi
 // dropRuleLocked discards the tags of a removed rule. Must be called with b.mu held.
 func (b *InMemoryBackend) dropRuleLocked(ruleID string) {
 	delete(b.tags, ruleID)
+}
+
+// dropMatchingRuleTagsLocked discards the tags of every rule matching target,
+// the same set removeRule deletes. Must be called with b.mu held.
+func (b *InMemoryBackend) dropMatchingRuleTagsLocked(rules []SecurityGroupRule, target SecurityGroupRule) {
+	key := ruleKey(target)
+
+	for _, r := range rules {
+		if ruleKey(r) == key {
+			b.dropRuleLocked(r.ID)
+		}
+	}
 }
 
 // dropGroupRuleTagsLocked discards the tags of every rule of a deleted group.

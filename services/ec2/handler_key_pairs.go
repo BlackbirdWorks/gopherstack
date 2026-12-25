@@ -152,21 +152,8 @@ func (h *Handler) handleDeleteKeyPair(vals url.Values, reqID string) (any, error
 		return nil, fmt.Errorf("%w: KeyName or KeyPairId is required", ErrInvalidParameter)
 	}
 
-	var keyPairID string
-
-	for _, kp := range h.Backend.DescribeKeyPairs(nil) {
-		if (name != "" && kp.Name == name) || (name == "" && kp.KeyPairID == id) {
-			name, keyPairID = kp.Name, kp.KeyPairID
-
-			break
-		}
-	}
-
-	if name == "" {
-		return nil, fmt.Errorf("%w: %s", ErrKeyPairNotFound, id)
-	}
-
-	if err := h.Backend.DeleteKeyPair(name); err != nil {
+	keyPairID, err := h.Backend.RemoveKeyPair(name, id)
+	if err != nil {
 		return nil, err
 	}
 
