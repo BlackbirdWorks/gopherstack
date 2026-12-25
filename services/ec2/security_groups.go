@@ -605,6 +605,7 @@ func (r SecurityGroupRule) detail(groupID string, egress bool, ruleID string) *S
 // Must be called with b.mu held.
 func (b *InMemoryBackend) ruleDetailLocked(groupID string, egress bool, r SecurityGroupRule) *SecurityGroupRuleDetail {
 	d := r.detail(groupID, egress, r.ID)
+	d.SecurityGroupRuleARN = arn.Build("ec2", b.Region, b.AccountID, "security-group-rule/"+r.ID)
 
 	if t := b.tags[r.ID]; len(t) > 0 {
 		d.Tags = maps.Clone(t)
@@ -664,6 +665,14 @@ func (b *InMemoryBackend) assignLegacyRuleIDsLocked() {
 			}
 		}
 	}
+}
+
+// defaultGroupEgressRuleID is the stable id of the allow-all egress rule on
+// the seeded default security group.
+const defaultGroupEgressRuleID = "sgr-0defa17e9e6000001"
+
+func seededDefaultEgressRules() []SecurityGroupRule {
+	return []SecurityGroupRule{{ID: defaultGroupEgressRuleID, Protocol: "-1", IPRange: cidrAllIPv4}}
 }
 
 // findRuleLocked locates the rule with ruleID in sg, returning its direction and index.
@@ -793,21 +802,43 @@ func (b *InMemoryBackend) ModifySecurityGroupRules(
 		return fmt.Errorf("%w: %s", ErrSecurityGroupNotFound, groupID)
 	}
 
+	planned, err := planRuleUpdatesLocked(sg, updates)
+	if err != nil {
+		return err
+	}
+
+	sg.IngressRules, sg.EgressRules = planned.ingress, planned.egress
+
+	return nil
+}
+
+type plannedRules struct {
+	ingress []SecurityGroupRule
+	egress  []SecurityGroupRule
+}
+
+// planRuleUpdatesLocked applies updates to copies of sg's rule slices and
+// rejects the batch if any updated rule is invalid or equals another rule in
+// its direction. sg is not changed.
+func planRuleUpdatesLocked(sg *SecurityGroup, updates []SecurityGroupRuleUpdate) (plannedRules, error) {
 	for _, u := range updates {
 		if _, _, found := findRuleLocked(sg, u.SecurityGroupRuleID); !found {
-			return fmt.Errorf("%w: %s", ErrSecurityGroupRuleNotFound, u.SecurityGroupRuleID)
+			return plannedRules{}, fmt.Errorf("%w: %s", ErrSecurityGroupRuleNotFound, u.SecurityGroupRuleID)
 		}
 	}
+
+	plan := plannedRules{ingress: slices.Clone(sg.IngressRules), egress: slices.Clone(sg.EgressRules)}
+	updated := make([]SecurityGroupRule, 0, len(updates))
 
 	for _, u := range updates {
 		egress, idx, _ := findRuleLocked(sg, u.SecurityGroupRuleID)
 
-		rules := sg.IngressRules
+		rules := plan.ingress
 		if egress {
-			rules = sg.EgressRules
+			rules = plan.egress
 		}
 
-		rules[idx] = SecurityGroupRule{
+		next := SecurityGroupRule{
 			ID:            u.SecurityGroupRuleID,
 			Protocol:      u.Protocol,
 			IPRange:       u.CIDRIPv4,
@@ -818,9 +849,38 @@ func (b *InMemoryBackend) ModifySecurityGroupRules(
 			FromPort:      u.FromPort,
 			ToPort:        u.ToPort,
 		}
+		if prev := rules[idx]; prev.SourceGroupID == next.SourceGroupID {
+			next.SourceGroupOwnerID = prev.SourceGroupOwnerID
+		}
+
+		if err := validateSecurityGroupRule(next); err != nil {
+			return plannedRules{}, err
+		}
+
+		rules[idx] = next
+		updated = append(updated, next)
 	}
 
-	return nil
+	for _, u := range updated {
+		rules := plan.ingress
+		if egress, _, _ := findRuleLocked(sg, u.ID); egress {
+			rules = plan.egress
+		}
+
+		key, n := ruleKey(u), 0
+
+		for _, r := range rules {
+			if ruleKey(r) == key {
+				n++
+			}
+		}
+
+		if n > 1 {
+			return plannedRules{}, fmt.Errorf("%w: the specified rule already exists", ErrDuplicatePermission)
+		}
+	}
+
+	return plan, nil
 }
 
 // ---- Launch template delete + versions ----

@@ -4,10 +4,41 @@ import (
 	"encoding/xml"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 
 	tagspkg "github.com/blackbirdworks/gopherstack/pkgs/tags"
 )
+
+var tagSpecKeyRE = regexp.MustCompile(`^((?:SpotFleetRequestConfig\.)?TagSpecifications?\.\d+)\.Tag\.(\d+)\.Key$`)
+
+// validateTagSpecifications applies the CreateTags tag rules to every
+// create-time TagSpecification in vals. Request boundary only: backend callers
+// (CloudFormation, Auto Scaling) may set aws: tags directly.
+func validateTagSpecifications(vals url.Values) error {
+	specs := make(map[string]map[string]string)
+
+	for name, vs := range vals {
+		m := tagSpecKeyRE.FindStringSubmatch(name)
+		if m == nil || len(vs) == 0 || vs[0] == "" {
+			continue
+		}
+
+		if specs[m[1]] == nil {
+			specs[m[1]] = make(map[string]string)
+		}
+
+		specs[m[1]][vs[0]] = vals.Get(m[1] + ".Tag." + m[2] + ".Value")
+	}
+
+	for _, tags := range specs {
+		if err := validateTags(tags); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
 
 // validDescribeTagsFilters is the set of filter names accepted by DescribeTags.
 //

@@ -93,10 +93,7 @@ func TestRevokeSecurityGroupRules_ReturnsEveryMatchingRule(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, added, 2)
 
-			require.NoError(t, b.ModifySecurityGroupRules(sg.ID, []ec2.SecurityGroupRuleUpdate{{
-				SecurityGroupRuleID: added[1].SecurityGroupRuleID, Protocol: "tcp", CIDRIPv4: "10.0.0.0/8",
-				FromPort: 80, ToPort: 80, Description: "same permission",
-			}}))
+			duplicateRuleViaSnapshot(t, b, added[1].SecurityGroupRuleID, 80)
 
 			var revoked []*ec2.SecurityGroupRuleDetail
 

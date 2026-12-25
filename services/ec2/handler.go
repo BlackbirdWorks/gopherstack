@@ -700,6 +700,10 @@ func (h *Handler) dispatch(action string, vals url.Values, reqID string) (any, e
 		return nil, fmt.Errorf("%w: %s is not a supported EC2 action", ErrInvalidParameter, action)
 	}
 
+	if err := validateTagSpecifications(vals); err != nil {
+		return nil, err
+	}
+
 	if vals.Get("DryRun") == ec2BooleanTrue {
 		return nil, ErrDryRunOperation
 	}
