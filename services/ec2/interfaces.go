@@ -366,6 +366,7 @@ type Backend interface {
 
 	// DescribeSecurityGroupRules returns all rules for a security group.
 	DescribeSecurityGroupRules(groupID string) ([]*SecurityGroupRuleDetail, error)
+	DescribeSecurityGroupRulesForGroups(groupIDs []string) ([]*SecurityGroupRuleDetail, error)
 	DescribeSecurityGroupRulesByIDs(ruleIDs []string) ([]*SecurityGroupRuleDetail, error)
 
 	// ModifySecurityGroupRules replaces all rules in the specified direction.

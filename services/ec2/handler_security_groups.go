@@ -4,7 +4,6 @@ import (
 	"encoding/xml"
 	"fmt"
 	"net/url"
-	"slices"
 	"strings"
 
 	tagspkg "github.com/blackbirdworks/gopherstack/pkgs/tags"
@@ -320,23 +319,11 @@ func (h *Handler) handleDescribeSecurityGroupRules(vals url.Values, reqID string
 			return nil, err
 		}
 	} else {
-		groupIDs := filters["group-id"]
-		if len(groupIDs) == 0 {
-			all := h.Backend.DescribeSecurityGroups(nil)
-			slices.SortFunc(all, func(x, y *SecurityGroup) int { return strings.Compare(x.ID, y.ID) })
+		var err error
 
-			for _, sg := range all {
-				groupIDs = append(groupIDs, sg.ID)
-			}
-		}
-
-		for _, groupID := range groupIDs {
-			groupRules, err := h.Backend.DescribeSecurityGroupRules(groupID)
-			if err != nil {
-				return nil, err
-			}
-
-			rules = append(rules, groupRules...)
+		rules, err = h.Backend.DescribeSecurityGroupRulesForGroups(filters["group-id"])
+		if err != nil {
+			return nil, err
 		}
 	}
 
