@@ -150,6 +150,7 @@ func TestDescribeSecurityGroupRulesForGroups(t *testing.T) {
 	}{
 		{name: "all groups", want: map[string]int{g2.ID: 2, g1.ID: 1}},
 		{name: "one group", ids: []string{g2.ID}, want: map[string]int{g2.ID: 2}},
+		{name: "repeated group", ids: []string{g2.ID, g2.ID}, want: map[string]int{g2.ID: 2}},
 		{name: "unknown requested", ids: []string{g1.ID, "sg-missing"}, wantErr: ec2.ErrSecurityGroupNotFound},
 		{name: "empty id", ids: []string{""}, wantErr: ec2.ErrInvalidParameter},
 	}
@@ -169,6 +170,10 @@ func TestDescribeSecurityGroupRulesForGroups(t *testing.T) {
 			require.NoError(t, descErr)
 
 			got := groupsOf(rules)
+			if len(tt.ids) > 0 {
+				assert.Equal(t, tt.want, got)
+			}
+
 			for id, n := range tt.want {
 				assert.Equal(t, n, got[id], id)
 			}

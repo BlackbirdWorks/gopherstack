@@ -518,7 +518,15 @@ func (b *InMemoryBackend) DescribeSecurityGroupRulesForGroups(
 		slices.SortFunc(groups, func(x, y *SecurityGroup) int { return strings.Compare(x.ID, y.ID) })
 	}
 
+	seen := make(map[string]struct{}, len(groupIDs))
+
 	for _, id := range groupIDs {
+		if _, dup := seen[id]; dup {
+			continue
+		}
+
+		seen[id] = struct{}{}
+
 		sg, ok := b.securityGroups.Get(id)
 		if !ok {
 			return nil, fmt.Errorf("%w: %s", ErrSecurityGroupNotFound, id)
