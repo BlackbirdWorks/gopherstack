@@ -76,11 +76,16 @@ printf 'package svc\n' >e/testdata/svc/handler.go
 printf 'package g\n' >g/g.go
 printf 'package h\n\nimport _ "ex.test/m/g"\n' >h/h.go
 printf '# guards\n' >README.md
+mkdir -p ea/child/testdata
+printf 'package ea\n\nimport _ "embed"\n\n//go:embed child/testdata/value.txt\nvar V string\n' >ea/ea.go
+printf 'package child\n' >ea/child/child.go
+printf 'v' >ea/child/testdata/value.txt
 mk test/guards
 git add -A && git -c user.email=t@t -c user.name=t commit -qm more
 
 check "testdata md selects owner" "./e" --direct --files e/testdata/svc/PARITY.md
 check "testdata go selects owner" "./e" --direct --files e/testdata/svc/handler.go
+check "testdata embedded by parent selects both" "./ea ./ea/child" --direct --files ea/child/testdata/value.txt
 check "root md selects guards" "./test/guards" --direct --files README.md
 git tag base0 HEAD
 printf 'package d\n\nvar X = 1\n' >d/d.go

@@ -57,11 +57,42 @@ func ruleKey(r SecurityGroupRule) SecurityGroupRule {
 	r.Description = ""
 	r.ID = ""
 
-	if isAllProtocol(r.Protocol) {
-		r.Protocol, r.FromPort, r.ToPort = "-1", 0, 0
+	return normalizeSecurityGroupRule(r)
+}
+
+// normalizeSecurityGroupRule gives r the stored form EC2 reports: every
+// all-protocol alias becomes "-1" with zeroed ports, and tcp/udp/icmp/icmpv6
+// protocol numbers become their names.
+func normalizeSecurityGroupRule(r SecurityGroupRule) SecurityGroupRule {
+	switch r.Protocol {
+	case "6":
+		r.Protocol = protoTCP
+	case "17":
+		r.Protocol = protoUDP
+	case "1":
+		r.Protocol = "icmp"
+	case "58":
+		r.Protocol = "icmpv6"
+	default:
+		if isAllProtocol(r.Protocol) {
+			r.Protocol, r.FromPort, r.ToPort = "-1", 0, 0
+		}
 	}
 
 	return r
+}
+
+func normalizeSecurityGroupRules(rules []SecurityGroupRule) []SecurityGroupRule {
+	if len(rules) == 0 {
+		return rules
+	}
+
+	out := make([]SecurityGroupRule, len(rules))
+	for i, r := range rules {
+		out[i] = normalizeSecurityGroupRule(r)
+	}
+
+	return out
 }
 
 func isAllProtocol(proto string) bool {

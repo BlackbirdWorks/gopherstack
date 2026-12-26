@@ -47,29 +47,7 @@ func registerSpotFleetOps(h *Handler, ops map[string]ec2ActionFn) {
 // serializers.go:65330) -- the same nesting LaunchSpecifications already uses
 // in this handler.
 func parseSpotFleetTagSpecification(vals url.Values) map[string]string {
-	tags := make(map[string]string)
-
-	for i := 1; i <= maxTagsPerRequest; i++ {
-		rt := vals.Get(fmt.Sprintf("SpotFleetRequestConfig.TagSpecification.%d.ResourceType", i))
-		if rt == "" {
-			break
-		}
-
-		if rt != "spot-fleet-request" {
-			continue
-		}
-
-		for j := 1; j <= maxTagsPerRequest; j++ {
-			key := vals.Get(fmt.Sprintf("SpotFleetRequestConfig.TagSpecification.%d.Tag.%d.Key", i, j))
-			if key == "" {
-				break
-			}
-
-			tags[key] = vals.Get(fmt.Sprintf("SpotFleetRequestConfig.TagSpecification.%d.Tag.%d.Value", i, j))
-		}
-	}
-
-	return tags
+	return parseTagSpecTags(vals, "SpotFleetRequestConfig.TagSpecification", "spot-fleet-request")
 }
 
 // handleRequestSpotFleet parses and dispatches a RequestSpotFleet call.

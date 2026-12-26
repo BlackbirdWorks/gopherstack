@@ -3,7 +3,6 @@ package ec2
 import (
 	"cmp"
 	"encoding/xml"
-	"fmt"
 	"net/url"
 	"strconv"
 )
@@ -304,29 +303,7 @@ const timeLayoutISO = "2006-01-02T15:04:05.000Z"
 // CreateTransitGatewayPolicyTable, CreateTransitGatewayRouteTable,
 // CreateTransitGatewayVpcAttachment) belong to other families.
 func parseTagSpecificationPlural(vals url.Values, resourceType string) map[string]string {
-	tags := make(map[string]string)
-
-	for i := 1; i <= maxTagsPerRequest; i++ {
-		rt := vals.Get(fmt.Sprintf("TagSpecifications.%d.ResourceType", i))
-		if rt == "" {
-			break
-		}
-
-		if rt != resourceType {
-			continue
-		}
-
-		for j := 1; j <= maxTagsPerRequest; j++ {
-			key := vals.Get(fmt.Sprintf("TagSpecifications.%d.Tag.%d.Key", i, j))
-			if key == "" {
-				break
-			}
-
-			tags[key] = vals.Get(fmt.Sprintf("TagSpecifications.%d.Tag.%d.Value", i, j))
-		}
-	}
-
-	return tags
+	return parseTagSpecTags(vals, "TagSpecifications", resourceType)
 }
 
 func tgwMulticastDomainToItem(d *TransitGatewayMulticastDomain, tags map[string]string) tgwMulticastDomainItem {

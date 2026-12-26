@@ -53,6 +53,8 @@ func (b *InMemoryBackend) AuthorizeSecurityGroupRules(
 		existing = &sg.EgressRules
 	}
 
+	rules = normalizeSecurityGroupRules(rules)
+
 	if err := validateSecurityGroupRules(*existing, rules); err != nil {
 		return nil, err
 	}
@@ -653,6 +655,9 @@ func (b *InMemoryBackend) securityGroupRuleExistsLocked(id string) bool {
 // Must be called with b.mu held.
 func (b *InMemoryBackend) assignLegacyRuleIDsLocked() {
 	for _, sg := range b.securityGroups.All() {
+		sg.IngressRules = normalizeSecurityGroupRules(sg.IngressRules)
+		sg.EgressRules = normalizeSecurityGroupRules(sg.EgressRules)
+
 		for i := range sg.IngressRules {
 			if sg.IngressRules[i].ID == "" {
 				sg.IngressRules[i].ID = fmt.Sprintf("sgr-%s-in-%d", sg.ID, i)
@@ -838,7 +843,7 @@ func planRuleUpdatesLocked(sg *SecurityGroup, updates []SecurityGroupRuleUpdate)
 			rules = plan.egress
 		}
 
-		next := SecurityGroupRule{
+		next := normalizeSecurityGroupRule(SecurityGroupRule{
 			ID:            u.SecurityGroupRuleID,
 			Protocol:      u.Protocol,
 			IPRange:       u.CIDRIPv4,
@@ -848,7 +853,7 @@ func planRuleUpdatesLocked(sg *SecurityGroup, updates []SecurityGroupRuleUpdate)
 			Description:   u.Description,
 			FromPort:      u.FromPort,
 			ToPort:        u.ToPort,
-		}
+		})
 		if prev := rules[idx]; prev.SourceGroupID == next.SourceGroupID {
 			next.SourceGroupOwnerID = prev.SourceGroupOwnerID
 		}

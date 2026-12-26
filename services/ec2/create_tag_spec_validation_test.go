@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	ec2sdk "github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -137,4 +138,103 @@ func TestCreateTimeTagSpecification_PinnedIDNotCounted(t *testing.T) {
 			assert.Len(t, out.Vpc.Tags, 50)
 		})
 	}
+}
+
+func TestCreateTimeTagSpecification_PluralPinKeyConsumed(t *testing.T) {
+	t.Parallel()
+
+	pinKeys := []string{"gopherstack:id", "_custom_id_"}
+
+	tests := []struct {
+		newClient func(t *testing.T) *ec2sdk.Client
+		create    func(t *testing.T, c *ec2sdk.Client, tags []types.Tag) (string, []types.Tag)
+		name      string
+	}{
+		{
+			name: "capacity reservation",
+			newClient: func(t *testing.T) *ec2sdk.Client {
+				t.Helper()
+
+				c, _ := newFutureCRClient(t)
+
+				return c
+			},
+			create: func(t *testing.T, c *ec2sdk.Client, tags []types.Tag) (string, []types.Tag) {
+				t.Helper()
+
+				in := futureCRInput(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(10 * futureDay))
+				in.TagSpecifications = []types.TagSpecification{
+					{ResourceType: types.ResourceTypeCapacityReservation, Tags: tags},
+				}
+
+				out, err := c.CreateCapacityReservation(t.Context(), in)
+				require.NoError(t, err)
+
+				return aws.ToString(out.CapacityReservation.CapacityReservationId), out.CapacityReservation.Tags
+			},
+		},
+		{
+			name: "tgw route table",
+			newClient: func(t *testing.T) *ec2sdk.Client {
+				t.Helper()
+
+				return newTestEC2Client(t, newHandler())
+			},
+			create: func(t *testing.T, c *ec2sdk.Client, tags []types.Tag) (string, []types.Tag) {
+				t.Helper()
+
+				tgw, err := c.CreateTransitGateway(t.Context(), &ec2sdk.CreateTransitGatewayInput{})
+				require.NoError(t, err)
+
+				out, err := c.CreateTransitGatewayRouteTable(t.Context(), &ec2sdk.CreateTransitGatewayRouteTableInput{
+					TransitGatewayId: tgw.TransitGateway.TransitGatewayId,
+					TagSpecifications: []types.TagSpecification{
+						{ResourceType: types.ResourceTypeTransitGatewayRouteTable, Tags: tags},
+					},
+				})
+				require.NoError(t, err)
+
+				return aws.ToString(out.TransitGatewayRouteTable.TransitGatewayRouteTableId),
+					out.TransitGatewayRouteTable.Tags
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		for _, pinKey := range pinKeys {
+			t.Run(tt.name+" "+pinKey, func(t *testing.T) {
+				t.Parallel()
+
+				tags := make([]types.Tag, 0, 51)
+				for i := range 50 {
+					tags = append(tags, types.Tag{Key: aws.String("k" + strconv.Itoa(i)), Value: aws.String("v")})
+				}
+
+				tags = append(tags, types.Tag{Key: aws.String(pinKey), Value: aws.String("x-0123456789abcdef0")})
+
+				c := tt.newClient(t)
+				id, got := tt.create(t, c, tags)
+				assert.Len(t, got, 50)
+
+				desc, err := c.DescribeTags(t.Context(), &ec2sdk.DescribeTagsInput{
+					Filters: []types.Filter{{Name: aws.String("resource-id"), Values: []string{id}}},
+				})
+				require.NoError(t, err)
+				assert.Len(t, desc.Tags, 50)
+
+				for _, tag := range append(got, tagDescsToTags(desc.Tags)...) {
+					assert.NotEqual(t, pinKey, aws.ToString(tag.Key))
+				}
+			})
+		}
+	}
+}
+
+func tagDescsToTags(in []types.TagDescription) []types.Tag {
+	out := make([]types.Tag, 0, len(in))
+	for _, d := range in {
+		out = append(out, types.Tag{Key: d.Key, Value: d.Value})
+	}
+
+	return out
 }

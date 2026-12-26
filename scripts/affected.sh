@@ -141,6 +141,7 @@ END {
       td = f
       sub(/\/?testdata\/.*$/, "", td)
       mark(walk_up(td == "" ? "." : td), 1)
+      if (f in emb) mark(emb[f], 1)
       continue
     }
     if (f ~ /\.md$/) {
