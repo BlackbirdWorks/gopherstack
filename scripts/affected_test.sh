@@ -20,6 +20,11 @@ printf 'package sub\n' >nested/sub/s.go
 printf 'package b\n\nimport _ "ex.test/m/a"\n' >b/b.go
 printf 'package c_test\n\nimport (\n\t"testing"\n\n\t_ "ex.test/m/a"\n)\n\nfunc TestX(t *testing.T) {}\n' >c/c_test.go
 mk e
+mk examples/y
+printf 'package y\n\nimport _ "ex.test/m/a"\n' >examples/y/y.go
+mkdir -p examples/n/sub
+printf 'module ex.test/n\n\ngo 1.22\n' >examples/n/go.mod
+printf 'package sub\n' >examples/n/sub/s.go
 printf 'x' >e/testdata/f.txt
 git add -A && git -c user.email=t@t -c user.name=t commit -qm init
 
@@ -49,6 +54,11 @@ check "deleted file in live pkg" "./d" --direct --files d/old.go
 check "non-go file selects pkg" "./e" --direct --files e/testdata/f.txt
 check "md ignored" "" --test --files a/README.md
 check "examples excluded" "" --test --files examples/x/x.go
+check "examples not reverse deps by default" "./a ./b ./c" --test --files a/a.go
+check "include-examples direct" "./examples/x" --include-examples --direct --files examples/x/x.go
+check "include-examples reverse dep" "./a ./b ./c ./examples/y" --include-examples --test --files a/a.go
+check "include-examples go.mod" "./a ./b ./c ./d ./e ./examples/x ./examples/y ./t" --include-examples --direct --files go.mod
+check "include-examples nested module excluded" "" --include-examples --test --files examples/n/sub/s.go
 check "nested module excluded" "" --test --files nested/sub/s.go
 check "nothing changed" "" --test --files ""
 out=$(AFFECTED_FILES=$'a/a.go\nd/d.go' bash "$script" --build | tr '\n' ' ')

@@ -289,7 +289,15 @@ jobs:
 
       - name: Detect changes that can affect the desktop build
         id: desktop
-        run: echo "run=$(bash scripts/ci-desktop-affected.sh)" >> "$GITHUB_OUTPUT"
+        run: |
+          # Fail open: a missing/broken detector, or any output other than exactly "false", runs the desktop builds.
+          rc=0
+          out=$(bash scripts/ci-desktop-affected.sh) || rc=$?
+          if [[ "$rc" -ne 0 || "$out" != "false" ]]; then
+            echo "desktop detector: rc=$rc out='$out' -> building desktop"
+            out=true
+          fi
+          echo "run=$out" >> "$GITHUB_OUTPUT"
 
       - name: Install Linux webview dependencies
         if: steps.desktop.outputs.run == 'true'
@@ -366,7 +374,14 @@ jobs:
       - name: go fix (modernize)
         run: |
           set -euo pipefail
-          mapfile -t pkgs < <(bash scripts/ci-modernize-pkgs.sh)
+          rc=0
+          out=$(bash scripts/ci-modernize-pkgs.sh) || rc=$?
+          if [[ "$rc" -ne 0 ]]; then
+            echo "modernize selector failed (rc=$rc) -> whole tree"
+            out='./...'
+          fi
+          mapfile -t pkgs <<<"$out"
+          [[ -n "$out" ]] || pkgs=()
           if [[ "${#pkgs[@]}" -eq 0 ]]; then
             echo "modernize: no Go packages affected by this change" | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
