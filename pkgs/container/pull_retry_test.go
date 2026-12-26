@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -25,6 +26,7 @@ var (
 type scriptedPullAPI struct {
 	*mockAPI
 
+	local     [3]string
 	script    []error
 	platforms []string
 	mu        sync.Mutex
@@ -41,6 +43,10 @@ func (s *scriptedPullAPI) ImagePull(_ context.Context, _ string, o image.PullOpt
 	}
 
 	return io.NopCloser(strings.NewReader("")), nil
+}
+
+func (s *scriptedPullAPI) ImagePlatform(context.Context, string) (string, string, string, error) {
+	return s.local[0], s.local[1], s.local[2], nil
 }
 
 func (s *scriptedPullAPI) attempts() []string {
@@ -61,6 +67,7 @@ func TestDockerRuntime_PlatformPullRetry(t *testing.T) {
 		script       []error
 		cancelAfter  int
 		wantAttempts int
+		cached       bool
 	}{
 		{name: "transient then ok", script: []error{errThrottled, nil}, wantAttempts: 2},
 		{name: "two transient then ok", script: []error{errThrottled, errPullFailure, nil}, wantAttempts: 3},
@@ -68,6 +75,10 @@ func TestDockerRuntime_PlatformPullRetry(t *testing.T) {
 			wantAttempts: 3},
 		{name: "unsupported platform not retried", script: []error{errNoManifest},
 			wantErr: container.ErrPlatformUnsupported, wantAttempts: 1},
+		{name: "cached wrong platform unsupported", script: []error{errNoManifest}, cached: true,
+			wantErr: container.ErrPlatformUnsupported, wantAttempts: 1},
+		{name: "cached wrong platform transient tolerated", cached: true,
+			script: []error{errThrottled, errThrottled, errThrottled}, wantAttempts: 3},
 		{name: "cancel during backoff", script: []error{errThrottled, nil}, cancelAfter: 1,
 			wantErr: errThrottled, wantAttempts: 1},
 	}
@@ -77,7 +88,14 @@ func TestDockerRuntime_PlatformPullRetry(t *testing.T) {
 			t.Parallel()
 
 			synctest.Test(t, func(t *testing.T) {
-				api := &scriptedPullAPI{mockAPI: &mockAPI{}, script: tt.script}
+				api := &scriptedPullAPI{
+					mockAPI: &mockAPI{}, script: tt.script,
+					local: [3]string{"linux", runtime.GOARCH},
+				}
+				if tt.cached {
+					api.images = []image.Summary{{ID: "sha256:abc"}}
+				}
+
 				rt := newRuntime(api)
 
 				ctx, cancel := context.WithCancel(t.Context())

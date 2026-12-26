@@ -631,7 +631,7 @@ func (r *DockerRuntime) ensureImage(ctx context.Context, ref, platform string) e
 		return fmt.Errorf("ensure image %q: %w", ref, perr)
 	}
 
-	if has {
+	if has && !errors.Is(perr, ErrPlatformUnsupported) {
 		return nil
 	}
 
