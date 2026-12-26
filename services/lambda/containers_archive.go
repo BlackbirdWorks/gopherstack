@@ -1,8 +1,14 @@
 package lambda
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/google/uuid"
@@ -13,6 +19,10 @@ import (
 const (
 	codeArchiveAt = lambdaTaskRoot
 	optArchiveAt  = "/opt"
+
+	// CodeDeliveryMount bind-mounts code from the host, CodeDeliveryCopy copies it into the container.
+	CodeDeliveryMount = "mount"
+	CodeDeliveryCopy  = "copy"
 )
 
 // deliversArchives reports whether the runtime has no host bind mounts and takes code as archives (Kubernetes).
@@ -57,6 +67,7 @@ func (b *InMemoryBackend) startArchiveContainer(
 		spec.Archives = append(spec.Archives, container.Archive{Dest: optArchiveAt, Zip: l.zipData})
 	}
 
+	spec.Platform = platformForArchitectures(fn.Architectures)
 	spec.OCIRuntime = b.ociRuntime
 
 	return b.docker.CreateAndStart(ctx, spec)
@@ -90,4 +101,104 @@ func (b *InMemoryBackend) fillCode(ctx context.Context, fn *FunctionConfiguratio
 	}
 
 	return nil
+}
+
+// copiesCode reports whether code and layers are copied into the function container instead of bind-mounted.
+func (b *InMemoryBackend) copiesCode() bool {
+	c, ok := b.docker.(container.ArchiveCopier)
+
+	return ok && codeDeliveryCopies(b.settings.CodeDelivery, c.CopiesArchives(), container.InsideContainer())
+}
+
+// codeDeliveryCopies decides between copying and bind-mounting. A bind mount names a path the daemon must see,
+// which a containerised gopherstack's own temp dir is not; auto therefore copies only when inside a container.
+func codeDeliveryCopies(mode string, canCopy, insideContainer bool) bool {
+	if !canCopy {
+		return false
+	}
+
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case CodeDeliveryCopy:
+		return true
+	case CodeDeliveryMount:
+		return false
+	default:
+		return insideContainer
+	}
+}
+
+// zipDirectory packs dir into a zip, keeping modes and symlinks.
+func zipDirectory(dir string) ([]byte, error) {
+	var buf bytes.Buffer
+
+	zw := zip.NewWriter(&buf)
+
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+
+		rel, relErr := filepath.Rel(dir, p)
+		if relErr != nil || rel == "." {
+			return relErr
+		}
+
+		return addDirEntry(zw, p, filepath.ToSlash(rel), d)
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if err = zw.Close(); err != nil {
+		return nil, fmt.Errorf("close zip: %w", err)
+	}
+
+	return buf.Bytes(), nil
+}
+
+func addDirEntry(zw *zip.Writer, p, rel string, d fs.DirEntry) error {
+	info, err := d.Info()
+	if err != nil {
+		return err
+	}
+
+	hdr, err := zip.FileInfoHeader(info)
+	if err != nil {
+		return err
+	}
+
+	hdr.Name = rel
+	hdr.Method = zip.Deflate
+
+	if d.IsDir() {
+		hdr.Name += "/"
+	}
+
+	w, err := zw.CreateHeader(hdr)
+	if err != nil {
+		return err
+	}
+
+	switch {
+	case d.IsDir():
+		return nil
+	case info.Mode()&fs.ModeSymlink != 0:
+		target, linkErr := os.Readlink(p)
+		if linkErr != nil {
+			return linkErr
+		}
+
+		_, err = io.WriteString(w, target)
+
+		return err
+	default:
+		body, readErr := os.ReadFile(p) // #nosec G304 G122
+		if readErr != nil {
+			return readErr
+		}
+
+		_, err = w.Write(body)
+
+		return err
+	}
 }

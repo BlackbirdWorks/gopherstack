@@ -524,3 +524,58 @@ func (r *KubernetesRuntime) Close() error {
 
 	return nil
 }
+
+// podExit reports whether pod has finished and the exit code of its first container.
+func podExit(pod *corev1.Pod) (int, bool) {
+	if pod.Status.Phase != corev1.PodSucceeded && pod.Status.Phase != corev1.PodFailed {
+		return 0, false
+	}
+
+	for _, cs := range pod.Status.ContainerStatuses {
+		if t := cs.State.Terminated; t != nil {
+			return int(t.ExitCode), true
+		}
+	}
+
+	if pod.Status.Phase == corev1.PodFailed {
+		return 1, true
+	}
+
+	return 0, true
+}
+
+// WaitExit blocks until the Pod succeeded or failed and returns its first container's exit code.
+func (r *KubernetesRuntime) WaitExit(ctx context.Context, containerID string) (int, error) {
+	pods := r.cs.CoreV1().Pods(r.ns)
+
+	w, err := pods.Watch(ctx, metav1.ListOptions{FieldSelector: "metadata.name=" + containerID})
+	if err != nil {
+		return 0, fmt.Errorf("watch pod %q: %w", containerID, err)
+	}
+	defer func() { w.Stop() }()
+
+	cur, err := pods.Get(ctx, containerID, metav1.GetOptions{})
+	if err != nil {
+		return 0, fmt.Errorf("get pod %q: %w", containerID, err)
+	}
+
+	if code, done := podExit(cur); done {
+		return code, nil
+	}
+
+	var code int
+
+	err = r.awaitPod(ctx, containerID, &w, func(p *corev1.Pod) (bool, error) {
+		c, done := podExit(p)
+		if done {
+			code = c
+		}
+
+		return done, nil
+	})
+	if err != nil {
+		return 0, err
+	}
+
+	return code, nil
+}

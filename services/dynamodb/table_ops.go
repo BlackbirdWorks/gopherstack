@@ -436,7 +436,7 @@ func buildCreateTableOutput(
 				WriteCapacityUnits: int(wc),
 			},
 			IndexStatus:    models.TableStatusActive,
-			WarmThroughput: warmThroughputDescription(mergeWarmThroughput(nil, gsi.WarmThroughput)),
+			WarmThroughput: warmThroughputDescription(mergeWarmThroughput(nil, gsi.WarmThroughput), rc, wc),
 		}
 	}
 
@@ -484,7 +484,7 @@ func buildCreateTableOutput(
 	applySSEDescription(td, sseEnabled, sseType, sseKMSMasterKeyArn)
 	applyStreamSpec(td, streamsEnabled, streamARN, streamViewType)
 	td.VectorIndexes = models.ToSDKVectorIndexDescriptions(vectorDescriptionsRLocked(t))
-	td.WarmThroughput = models.ToSDKTableWarmThroughput(warmThroughputDescription(t.WarmThroughput))
+	td.WarmThroughput = models.ToSDKTableWarmThroughput(warmThroughputDescription(t.WarmThroughput, rcu, wcu))
 
 	return &dynamodb.CreateTableOutput{TableDescription: td}
 }
@@ -721,7 +721,7 @@ func buildGSIDescriptions(
 			},
 			IndexStatus:    status,
 			ItemCount:      int(itemCount),
-			WarmThroughput: warmThroughputDescription(gsi.WarmThroughput),
+			WarmThroughput: warmThroughputDescription(gsi.WarmThroughput, rc, wc),
 		}
 	}
 
@@ -965,7 +965,7 @@ func buildTableDescription(tableName *string, table *Table) *types.TableDescript
 	applyStreamSpec(td, s.streamsEnabled, s.streamARN, s.streamViewType)
 	applySSEDescription(td, s.sseEnabled, s.sseType, s.sseKMSMasterKeyArn)
 	td.VectorIndexes = models.ToSDKVectorIndexDescriptions(s.vectorIndexes)
-	td.WarmThroughput = models.ToSDKTableWarmThroughput(warmThroughputDescription(s.warmThroughput))
+	td.WarmThroughput = models.ToSDKTableWarmThroughput(warmThroughputDescription(s.warmThroughput, rcu, wcu))
 
 	return td
 }
@@ -1840,7 +1840,7 @@ func buildUpdateTableOutput(
 				WriteCapacityUnits:     &wc,
 				NumberOfDecreasesToday: aws.Int64(0),
 			},
-			WarmThroughput: gsiWarmThroughputSDK(gsi.WarmThroughput),
+			WarmThroughput: gsiWarmThroughputSDK(gsi.WarmThroughput, rc, wc),
 		})
 	}
 
@@ -1862,7 +1862,7 @@ func buildUpdateTableOutput(
 		},
 	}
 
-	td.WarmThroughput = models.ToSDKTableWarmThroughput(warmThroughputDescription(table.WarmThroughput))
+	td.WarmThroughput = models.ToSDKTableWarmThroughput(warmThroughputDescription(table.WarmThroughput, rcu, wcu))
 
 	if table.TableClass != "" {
 		td.TableClassSummary = &types.TableClassSummary{

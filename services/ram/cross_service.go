@@ -107,7 +107,10 @@ func (b *InMemoryBackend) EnableSharingWithAwsOrganization() error {
 		role, roleErr := iamBk.CreateRole(ramSLRRoleName, ramSLRPath, ramSLRTrustPolicy(), "")
 		switch {
 		case roleErr == nil:
-			if attachErr := iamBk.AttachRolePolicy(role.RoleName, ramSLRManagedPolicyARN); attachErr != nil {
+			if attachErr := iamBk.AttachServiceLinkedRolePolicy(
+				role.RoleName,
+				ramSLRManagedPolicyARN,
+			); attachErr != nil {
 				return attachErr
 			}
 		case !errors.Is(roleErr, iambackend.ErrRoleAlreadyExists):

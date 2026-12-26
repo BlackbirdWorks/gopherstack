@@ -16,7 +16,9 @@ type DeleteResponse = mobyimage.DeleteResponse
 type PullOptions struct {
 	// RegistryAuth is the base64url-encoded AuthConfig JSON sent as X-Registry-Auth.
 	RegistryAuth string
-	All          bool
+	// Platform is "os/arch[/variant]"; empty pulls for the daemon's platform.
+	Platform string
+	All      bool
 }
 
 // ListOptions models the subset of image list options used in this repo.

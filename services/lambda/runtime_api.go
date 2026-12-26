@@ -2,6 +2,7 @@ package lambda
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/blackbirdworks/gopherstack/pkgs/arn"
 	"github.com/blackbirdworks/gopherstack/pkgs/config"
+	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 )
 
@@ -59,10 +61,14 @@ type runtimeServer struct {
 	logCancel      atomic.Pointer[context.CancelFunc]
 	shutdownReason atomic.Pointer[string]
 	closing        chan struct{}
+	exited         chan struct{}
+	exitCancel     atomic.Pointer[context.CancelFunc]
 	pending        sync.Map
 	port           int
+	exitCode       atomic.Int64
 	stopOnce       sync.Once
 	logOnce        sync.Once
+	exitOnce       sync.Once
 	traceActive    atomic.Bool
 }
 
@@ -94,6 +100,7 @@ func newRuntimeServer(port int) *runtimeServer {
 		exts:    newExtensionRegistry(),
 		tel:     newTelemetryHub(),
 		closing: make(chan struct{}),
+		exited:  make(chan struct{}),
 	}
 	s.exts.hub = s.tel
 
@@ -166,6 +173,10 @@ func (s *runtimeServer) stop(ctx context.Context) {
 		(*cancel)()
 	}
 
+	if cancel := s.exitCancel.Load(); cancel != nil {
+		(*cancel)()
+	}
+
 	s.stopOnce.Do(func() {
 		close(s.closing)
 		s.exts.close()
@@ -200,10 +211,22 @@ func (s *runtimeServer) invoke(
 
 	select {
 	case s.queue <- inv:
+	case <-s.exited:
+		return s.exitPayload(reqID), true, reqID, nil
 	case <-ctx.Done():
 		return nil, false, "", ctx.Err()
 	}
 
+	return s.awaitResult(ctx, inv, reqID, timeout)
+}
+
+// awaitResult waits for inv's outcome. A result the container already produced wins over its later exit.
+func (s *runtimeServer) awaitResult(
+	ctx context.Context,
+	inv *pendingInvocation,
+	reqID string,
+	timeout time.Duration,
+) ([]byte, bool, string, error) {
 	timeoutTimer := time.NewTimer(timeout)
 	defer timeoutTimer.Stop()
 
@@ -211,43 +234,79 @@ func (s *runtimeServer) invoke(
 	case res := <-inv.result:
 		return res.payload, res.isError, reqID, nil
 	case <-timeoutTimer.C:
-		// Atomically remove the invocation from the pending map.
-		// If LoadAndDelete returns false, handleInvocationResult already claimed it
-		// and will send on inv.result; wait briefly to avoid losing the result.
-		if _, claimed := s.pending.LoadAndDelete(inv.requestID); !claimed {
-			graceTimer := time.NewTimer(containerResponseGracePeriod)
-
-			select {
-			case res := <-inv.result:
-				if !graceTimer.Stop() {
-					<-graceTimer.C
-				}
-
-				return res.payload, res.isError, reqID, nil
-			case <-graceTimer.C:
-			}
+		if res, ok := s.lateResult(inv); ok {
+			return res.payload, res.isError, reqID, nil
 		}
 
 		s.tel.timedOut(ctx, reqID, time.Now())
 
 		return nil, false, "", fmt.Errorf("%w after %s", ErrInvocationTimeout, timeout)
+	case <-s.exited:
+		select {
+		case res := <-inv.result:
+			return res.payload, res.isError, reqID, nil
+		default:
+		}
+
+		s.pending.Delete(inv.requestID)
+
+		return s.exitPayload(reqID), true, reqID, nil
 	case <-ctx.Done():
-		if _, claimed := s.pending.LoadAndDelete(inv.requestID); !claimed {
-			graceTimer := time.NewTimer(containerResponseGracePeriod)
-
-			select {
-			case res := <-inv.result:
-				if !graceTimer.Stop() {
-					<-graceTimer.C
-				}
-
-				return res.payload, res.isError, reqID, nil
-			case <-graceTimer.C:
-			}
+		if res, ok := s.lateResult(inv); ok {
+			return res.payload, res.isError, reqID, nil
 		}
 
 		return nil, false, "", ctx.Err()
 	}
+}
+
+// lateResult removes inv from pending; if the handler already claimed it, it waits briefly for the result.
+func (s *runtimeServer) lateResult(inv *pendingInvocation) (invocationResult, bool) {
+	if _, claimed := s.pending.LoadAndDelete(inv.requestID); claimed {
+		return invocationResult{}, false
+	}
+
+	graceTimer := time.NewTimer(containerResponseGracePeriod)
+	defer graceTimer.Stop()
+
+	select {
+	case res := <-inv.result:
+		return res, true
+	case <-graceTimer.C:
+		return invocationResult{}, false
+	}
+}
+
+// markExited records that the function's container stopped, failing in-flight and later invocations at once.
+func (s *runtimeServer) markExited(code int) {
+	s.exitOnce.Do(func() {
+		s.exitCode.Store(int64(code))
+		close(s.exited)
+	})
+}
+
+func (s *runtimeServer) hasExited() bool {
+	select {
+	case <-s.exited:
+		return true
+	default:
+		return false
+	}
+}
+
+// exitPayload is the error Lambda reports when the runtime process dies: errorType Runtime.ExitError.
+func (s *runtimeServer) exitPayload(reqID string) []byte {
+	body, _ := json.Marshal(struct {
+		ErrorType    string `json:"errorType"`
+		ErrorMessage string `json:"errorMessage"`
+	}{
+		ErrorType: "Runtime.ExitError",
+		ErrorMessage: fmt.Sprintf(
+			"RequestId: %s Error: Runtime exited with error: exit status %d", reqID, s.exitCode.Load(),
+		),
+	}, jsonx.V1())
+
+	return body
 }
 
 // handleNext serves GET /2018-06-01/runtime/invocation/next.

@@ -29,6 +29,8 @@ aws lambda create-function-url-config --function-name my-function --auth-type NO
 
 Zip functions take `--zip-file` or `--code S3Bucket=...,S3Key=...`. With the magic bucket `hot-reload`, `S3Key` is a local directory mounted into the function, and changes are picked up without redeploying. Disable with `LAMBDA_DISABLE_HOT_RELOAD`.
 
+`Architectures` sets the container platform (`arm64` runs as `linux/arm64`, `x86_64` as `linux/amd64`). A platform other than the host's needs qemu/binfmt emulation; without it the invocation fails with an error naming the architecture. On Docker and Kubernetes, a function process that exits during init or an invocation returns `Runtime.ExitError` with `FunctionError: Unhandled` at once instead of timing out.
+
 ## Supported operations
 
 | Area | Operations |
@@ -58,6 +60,7 @@ Zip functions take `--zip-file` or `--code S3Bucket=...,S3Key=...`. With the mag
 | `--lambda-pool-size` | `LAMBDA_POOL_SIZE` | `3` | Warm containers per function |
 | `--lambda-idle-timeout` | `LAMBDA_IDLE_TIMEOUT` | `10m` | Idle container lifetime |
 | `--lambda-max-runtimes` | `LAMBDA_MAX_RUNTIMES` | `50` | Simultaneous per-function runtimes |
+| `--lambda-code-delivery` | `LAMBDA_CODE_DELIVERY` | `auto` | How zip code and layers reach function containers: `mount` (bind mount), `copy` (copied in through the container API; the files stay writable, unlike the read-only bind mount), or `auto` (`copy` when Gopherstack itself runs in a container) |
 | `--lambda-keep-containers` | `LAMBDA_KEEP_CONTAINERS` | `false` | Keep containers alive for debugging |
 | `--lambda-disable-hot-reload` | `LAMBDA_DISABLE_HOT_RELOAD` | `false` | Disable hot reload |
 | `--lambda-hot-reload-interval-ms` | `LAMBDA_HOT_RELOAD_INTERVAL_MS` | `250` | Minimum time between change scans |

@@ -30,16 +30,30 @@ func mergeWarmThroughput(cur *models.WarmThroughput, in *types.WarmThroughput) *
 	return &out
 }
 
-// warmThroughputDescription reports stored warm throughput as ACTIVE: the
-// emulator applies it immediately, so there is no UPDATING window.
-func warmThroughputDescription(wt *models.WarmThroughput) *models.WarmThroughputDescription {
-	if wt == nil {
-		return nil
+const (
+	defaultWarmReadUnits  int64 = 12000
+	defaultWarmWriteUnits int64 = 4000
+)
+
+// warmThroughputDescription reports warm throughput as ACTIVE (the emulator applies
+// it immediately). Unset units default to max(12000/4000, provisioned); rcu/wcu are 0
+// on-demand.
+func warmThroughputDescription(wt *models.WarmThroughput, rcu, wcu int64) *models.WarmThroughputDescription {
+	read, write := max(defaultWarmReadUnits, rcu), max(defaultWarmWriteUnits, wcu)
+
+	if wt != nil {
+		if wt.ReadUnitsPerSecond != nil {
+			read = *wt.ReadUnitsPerSecond
+		}
+
+		if wt.WriteUnitsPerSecond != nil {
+			write = *wt.WriteUnitsPerSecond
+		}
 	}
 
 	return &models.WarmThroughputDescription{
-		ReadUnitsPerSecond:  wt.ReadUnitsPerSecond,
-		WriteUnitsPerSecond: wt.WriteUnitsPerSecond,
+		ReadUnitsPerSecond:  &read,
+		WriteUnitsPerSecond: &write,
 		Status:              models.TableStatusActive,
 	}
 }
@@ -82,11 +96,10 @@ func validateUpdateIndexWarmThroughput(updates []types.GlobalSecondaryIndexUpdat
 	return nil
 }
 
-func gsiWarmThroughputSDK(wt *models.WarmThroughput) *types.GlobalSecondaryIndexWarmThroughputDescription {
-	d := warmThroughputDescription(wt)
-	if d == nil {
-		return nil
-	}
+func gsiWarmThroughputSDK(
+	wt *models.WarmThroughput, rcu, wcu int64,
+) *types.GlobalSecondaryIndexWarmThroughputDescription {
+	d := warmThroughputDescription(wt, rcu, wcu)
 
 	return &types.GlobalSecondaryIndexWarmThroughputDescription{
 		ReadUnitsPerSecond:  d.ReadUnitsPerSecond,

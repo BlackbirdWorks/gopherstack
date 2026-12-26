@@ -11,6 +11,8 @@ var (
 	ErrRoleNotFound = errors.New("NoSuchEntity: role")
 	// ErrRoleAlreadyExists is returned when creating a role that already exists.
 	ErrRoleAlreadyExists = errors.New("EntityAlreadyExists")
+	// ErrPolicyNotAttachable is returned when attaching a policy that AWS marks as not attachable.
+	ErrPolicyNotAttachable = errors.New("PolicyNotAttachable")
 	// ErrPolicyNotFound is returned when a requested policy does not exist.
 	ErrPolicyNotFound = errors.New("NoSuchEntity: policy")
 	// ErrPolicyAlreadyExists is returned when creating a policy that already exists.

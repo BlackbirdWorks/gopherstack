@@ -675,6 +675,7 @@ var iamErrorMappings = []iamErrorMapping{
 	{ErrUserNotFound, codeNoSuchEntity, http.StatusNotFound},
 	{ErrRoleNotFound, codeNoSuchEntity, http.StatusNotFound},
 	{ErrPolicyNotFound, codeNoSuchEntity, http.StatusNotFound},
+	{ErrPolicyNotAttachable, "PolicyNotAttachable", http.StatusBadRequest},
 	{ErrGroupNotFound, codeNoSuchEntity, http.StatusNotFound},
 	{ErrAccessKeyNotFound, codeNoSuchEntity, http.StatusNotFound},
 	{ErrInstanceProfileNotFound, codeNoSuchEntity, http.StatusNotFound},

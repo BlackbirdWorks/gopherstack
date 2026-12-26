@@ -153,20 +153,34 @@ func (b *InMemoryBackend) cleanupRuntime(ctx context.Context, rt *functionRuntim
 // cleanupTimedOutRuntime removes the named runtime from the runtimes map and
 // asynchronously stops its container and releases its resources. It is called when
 // an invocation times out so that the next invocation creates a fresh container.
-func (b *InMemoryBackend) cleanupTimedOutRuntime(functionName string) {
-	var rt *functionRuntime
-
-	func() {
-		b.mu.Lock("cleanupTimedOutRuntime")
-		defer b.mu.Unlock()
-
-		rt = b.runtimes[functionName]
-		delete(b.runtimes, functionName)
-	}()
+func (b *InMemoryBackend) cleanupTimedOutRuntime(functionName string, expect *runtimeServer) {
+	b.mu.RLock("cleanupTimedOutRuntime")
+	rt := b.runtimes[functionName]
+	b.mu.RUnlock()
 
 	if rt == nil {
 		return
 	}
+
+	if expect != nil {
+		rt.mu.RLock("cleanupTimedOutRuntime.identity")
+		current := rt.srv
+		rt.mu.RUnlock()
+
+		if current != expect {
+			return
+		}
+	}
+
+	b.mu.Lock("cleanupTimedOutRuntime")
+	if b.runtimes[functionName] != rt {
+		b.mu.Unlock()
+
+		return
+	}
+
+	delete(b.runtimes, functionName)
+	b.mu.Unlock()
 
 	rt.mu.RLock("cleanupTimedOutRuntime")
 	if rt.srv != nil {
@@ -274,7 +288,15 @@ func (b *InMemoryBackend) getOrCreateRuntime(
 		// it itself once its cleanup completes, before doing further b.mu work.
 		lockHeld = false
 		startErr := b.handleContainerStartFailure(
-			ctx, fn.FunctionName, rt, srv, port, zipDir, layerDirs, containerID, containerErr,
+			ctx,
+			fn.FunctionName,
+			rt,
+			srv,
+			port,
+			zipDir,
+			layerDirs,
+			containerID,
+			architectureStartError(fn, containerErr),
 		)
 
 		return nil, startErr
@@ -285,12 +307,32 @@ func (b *InMemoryBackend) getOrCreateRuntime(
 	rt.containerID = containerID
 
 	b.attachContainer(srv, containerID)
+	b.watchContainerExit(srv, containerID)
 
 	rt.hotFP = hotFP
 	rt.credsExpire = credsExpire
 	rt.hotCheckedAt = time.Now()
 
 	return srv, nil
+}
+
+// watchContainerExit fails invocations at once when the function's container exits, instead of timing out.
+func (b *InMemoryBackend) watchContainerExit(srv *runtimeServer, containerID string) {
+	waiter, ok := b.docker.(container.ExitWaiter)
+	if !ok || srv == nil || containerID == "" {
+		return
+	}
+
+	ctx, cancel := context.WithCancel(b.ctx)
+	srv.exitCancel.Store(&cancel)
+
+	go func() {
+		defer cancel()
+
+		if code, err := waiter.WaitExit(ctx, containerID); err == nil {
+			srv.markExited(code)
+		}
+	}()
 }
 
 // startRuntimeContainer fingerprints hot-reload code (refusing unsafe trees) before starting the container.
@@ -715,11 +757,14 @@ func (b *InMemoryBackend) startContainer(
 		Env:   env,
 	}
 
-	if layerMount != "" {
-		spec.Mounts = append(spec.Mounts, layerMount)
+	if err := b.addLayerMount(&spec, layerMount, b.copiesCode()); err != nil {
+		return "", layerDirs, "", err
 	}
 
 	efs.apply(&spec)
+
+	spec.Platform = platformForArchitectures(fn.Architectures)
+
 	applyDebugPlan(ctx, &spec)
 	b.applyDockerFlags(ctx, &spec)
 	spec.OCIRuntime = b.ociRuntime
@@ -769,12 +814,18 @@ func (b *InMemoryBackend) startZipContainer(
 		return "", "", err
 	}
 
+	if b.copiesCode() {
+		containerID, copyErr := b.createZipContainer(ctx, fn, baseImage, codeSource{zip: zipData}, env, layerMount)
+
+		return "", containerID, copyErr
+	}
+
 	zipDir, extractErr := extractZip(zipData)
 	if extractErr != nil {
 		return "", "", fmt.Errorf("%w: zip extraction failed: %w", ErrLambdaUnavailable, extractErr)
 	}
 
-	containerID, err := b.createZipContainer(ctx, fn, baseImage, zipDir, env, layerMount)
+	containerID, err := b.createZipContainer(ctx, fn, baseImage, codeSource{dir: zipDir}, env, layerMount)
 	if err != nil {
 		_ = os.RemoveAll(zipDir) // #nosec G703
 
@@ -820,7 +871,7 @@ func (b *InMemoryBackend) startHotReloadContainer(
 		return "", "", fmt.Errorf("%w: %w", ErrLambdaUnavailable, err)
 	}
 
-	containerID, err := b.createZipContainer(ctx, fn, baseImage, dir, env, layerMount)
+	containerID, err := b.createZipContainer(ctx, fn, baseImage, codeSource{dir: dir}, env, layerMount)
 	if err != nil {
 		return "", "", err
 	}
@@ -828,11 +879,18 @@ func (b *InMemoryBackend) startHotReloadContainer(
 	return "", containerID, nil
 }
 
-// createZipContainer starts a base-image container with codeDir mounted read-only at /var/task.
+// codeSource is a function's code: a host directory to bind-mount, or zip bytes to copy into the container.
+type codeSource struct {
+	dir string
+	zip []byte
+}
+
+// createZipContainer starts a base-image container with the code at /var/task, bind-mounted read-only or copied in.
 func (b *InMemoryBackend) createZipContainer(
 	ctx context.Context,
 	fn *FunctionConfiguration,
-	baseImage, codeDir string,
+	baseImage string,
+	code codeSource,
 	env []string,
 	layerMount string,
 ) (string, error) {
@@ -842,23 +900,25 @@ func (b *InMemoryBackend) createZipContainer(
 	}
 
 	if efs.user != "" {
-		makeTreeWorldReadable(codeDir)
+		if code.dir != "" {
+			makeTreeWorldReadable(code.dir)
+		}
 
 		if layerMount != "" {
 			makeTreeWorldReadable(layerHostDir(layerMount))
 		}
 	}
 
-	mounts := []string{codeDir + ":/var/task:ro"}
-	if layerMount != "" {
-		mounts = append(mounts, layerMount)
+	spec := container.Spec{
+		Image: baseImage,
+		Name:  fmt.Sprintf("gopherstack-lambda-%s-%s", fn.FunctionName, uuid.New().String()[:8]),
+		Env:   env,
 	}
 
-	spec := container.Spec{
-		Image:  baseImage,
-		Name:   fmt.Sprintf("gopherstack-lambda-%s-%s", fn.FunctionName, uuid.New().String()[:8]),
-		Env:    env,
-		Mounts: mounts,
+	if code.zip != nil {
+		spec.Archives = append(spec.Archives, container.Archive{Dest: codeArchiveAt, Zip: code.zip})
+	} else {
+		spec.Mounts = append(spec.Mounts, code.dir+":/var/task:ro")
 	}
 
 	efs.apply(&spec)
@@ -875,11 +935,39 @@ func (b *InMemoryBackend) createZipContainer(
 
 	wrapWithExtensionLauncher(&spec, layerMount)
 
+	if err := b.addLayerMount(&spec, layerMount, code.zip != nil); err != nil {
+		return "", err
+	}
+
+	spec.Platform = platformForArchitectures(fn.Architectures)
+
 	applyDebugPlan(ctx, &spec)
 	b.applyDockerFlags(ctx, &spec)
 	spec.OCIRuntime = b.ociRuntime
 
 	return b.docker.CreateAndStart(ctx, spec)
+}
+
+// addLayerMount bind-mounts the extracted layers at /opt, or with archive set delivers them as an archive.
+func (b *InMemoryBackend) addLayerMount(spec *container.Spec, layerMount string, archive bool) error {
+	if layerMount == "" {
+		return nil
+	}
+
+	if !archive {
+		spec.Mounts = append(spec.Mounts, layerMount)
+
+		return nil
+	}
+
+	data, err := zipDirectory(layerHostDir(layerMount))
+	if err != nil {
+		return fmt.Errorf("%w: archive layers: %w", ErrLambdaUnavailable, err)
+	}
+
+	spec.Archives = append(spec.Archives, container.Archive{Dest: optArchiveAt, Zip: data})
+
+	return nil
 }
 
 // layerEntry holds a single Lambda layer's zip bytes, collected under the backend

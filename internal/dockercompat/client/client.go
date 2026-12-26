@@ -57,16 +57,26 @@ func WithHost(host string) Opt {
 	return mobyclient.WithHost(host)
 }
 
+// platformVariantIndex is the position of the optional variant in an "os/arch/variant" platform.
+const platformVariantIndex = 2
+
 // ImagePull pulls an image and returns a stream that must be closed by the caller.
 func (c *Client) ImagePull(
 	ctx context.Context,
 	refStr string,
 	options compatimage.PullOptions,
 ) (io.ReadCloser, error) {
-	return c.inner.ImagePull(ctx, refStr, mobyclient.ImagePullOptions{
-		All:          options.All,
-		RegistryAuth: options.RegistryAuth,
-	})
+	pull := mobyclient.ImagePullOptions{All: options.All, RegistryAuth: options.RegistryAuth}
+	if parts := strings.Split(options.Platform, "/"); len(parts) >= 2 && parts[0] != "" && parts[1] != "" {
+		plat := ocispec.Platform{OS: parts[0], Architecture: parts[1]}
+		if len(parts) > platformVariantIndex {
+			plat.Variant = parts[platformVariantIndex]
+		}
+
+		pull.Platforms = []ocispec.Platform{plat}
+	}
+
+	return c.inner.ImagePull(ctx, refStr, pull)
 }
 
 // ImageTag adds the target tag to the source image.
@@ -90,6 +100,16 @@ func (c *Client) ImageDigest(ctx context.Context, ref string) (string, error) {
 	}
 
 	return info.ID, nil
+}
+
+// ImagePlatform returns the os, architecture and variant of a local image.
+func (c *Client) ImagePlatform(ctx context.Context, ref string) (string, string, string, error) {
+	info, err := c.inner.ImageInspect(ctx, ref)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	return info.Os, info.Architecture, info.Variant, nil
 }
 
 // ImagePush pushes ref to its registry and returns the pushed manifest digest when the daemon reports one.
@@ -360,6 +380,17 @@ func (c *Client) Runtimes(ctx context.Context) ([]string, error) {
 	}
 
 	return names, nil
+}
+
+// ContainerCopyTo extracts the tar stream into dest inside the container, preserving the archive's owners.
+func (c *Client) ContainerCopyTo(ctx context.Context, containerID, dest string, tarStream io.Reader) error {
+	_, err := c.inner.CopyToContainer(ctx, containerID, mobyclient.CopyToContainerOptions{
+		DestinationPath: dest,
+		Content:         tarStream,
+		CopyUIDGID:      true,
+	})
+
+	return err
 }
 
 // Close releases the underlying client.

@@ -2,6 +2,7 @@ package cloudformation
 
 import (
 	"fmt"
+	"strings"
 
 	appautoscalingbackend "github.com/blackbirdworks/gopherstack/services/applicationautoscaling"
 )
@@ -58,38 +59,68 @@ func (rc *ResourceCreator) createAppAutoScalingScalableTarget(
 
 	roleARN := strProp(props, "RoleARN", params, physicalIDs)
 
-	target, err := rc.backends.AppAutoScaling.Backend.RegisterScalableTarget(
+	_, err := rc.backends.AppAutoScaling.Backend.RegisterScalableTarget(
 		serviceNamespace, resourceID, scalableDimension, &minCap, &maxCap, nil, roleARN, nil,
 	)
 	if err != nil {
 		return "", fmt.Errorf("register scalable target %s: %w", resourceID, err)
 	}
 
-	return target.ARN, nil
+	return scalingTargetID(serviceNamespace, resourceID, scalableDimension), nil
 }
 
-func (rc *ResourceCreator) deleteAppAutoScalingScalableTarget(arn string) error {
+// scalingTargetID is the Ref value of a ScalableTarget: <ResourceId>|<ScalableDimension>|<ServiceNamespace>.
+func scalingTargetID(serviceNamespace, resourceID, scalableDimension string) string {
+	return resourceID + "|" + scalableDimension + "|" + serviceNamespace
+}
+
+// parseScalingTargetID splits a ScalableTarget Ref from the right, since a ResourceId may itself contain "|".
+func parseScalingTargetID(id string) (string, string, string, bool) {
+	rest, serviceNamespace, ok := strings.CutLast(id, "|")
+	if !ok {
+		return "", "", "", false
+	}
+
+	resourceID, scalableDimension, ok := strings.CutLast(rest, "|")
+	if !ok || resourceID == "" || scalableDimension == "" || serviceNamespace == "" {
+		return "", "", "", false
+	}
+
+	return serviceNamespace, resourceID, scalableDimension, true
+}
+
+func (rc *ResourceCreator) deleteAppAutoScalingScalableTarget(physicalID string) error {
 	if rc.backends.AppAutoScaling == nil {
 		return nil
 	}
 
-	// Physical ID is the ARN; parse serviceNamespace/resourceID/scalableDimension from it.
-	// Format: arn:aws:application-autoscaling:<region>:<account>:scalable-target/<uuid>
-	// We stored it by ARN index — use DeregisterScalableTarget with ARN lookup.
-	// The backend's DeregisterScalableTarget takes (serviceNamespace, resourceID, scalableDimension).
-	// We store the ARN as physical ID; find via DescribeScalableTargets with empty filter.
-	targets, _, _ := rc.backends.AppAutoScaling.Backend.DescribeScalableTargets(
-		appautoscalingbackend.DescribeScalableTargetsFilter{},
-	)
-	for _, t := range targets {
-		if t.ARN == arn {
-			return rc.backends.AppAutoScaling.Backend.DeregisterScalableTarget(
-				t.ServiceNamespace, t.ResourceID, t.ScalableDimension,
-			)
-		}
+	if ns, resourceID, dimension, ok := parseScalingTargetID(physicalID); ok {
+		return rc.backends.AppAutoScaling.Backend.DeregisterScalableTarget(ns, resourceID, dimension)
 	}
 
-	return nil
+	// Stacks persisted before the Ref change carry the target ARN.
+	filter := appautoscalingbackend.DescribeScalableTargetsFilter{}
+
+	for {
+		targets, next, err := rc.backends.AppAutoScaling.Backend.DescribeScalableTargets(filter)
+		if err != nil {
+			return fmt.Errorf("describe scalable targets: %w", err)
+		}
+
+		for _, t := range targets {
+			if t.ARN == physicalID {
+				return rc.backends.AppAutoScaling.Backend.DeregisterScalableTarget(
+					t.ServiceNamespace, t.ResourceID, t.ScalableDimension,
+				)
+			}
+		}
+
+		if next == "" {
+			return nil
+		}
+
+		filter.NextToken = next
+	}
 }
 
 func (rc *ResourceCreator) createAppAutoScalingScalingPolicy(
@@ -110,6 +141,10 @@ func (rc *ResourceCreator) createAppAutoScalingScalingPolicy(
 	resourceID := strProp(props, "ResourceId", params, physicalIDs)
 	scalableDimension := strProp(props, "ScalableDimension", params, physicalIDs)
 	policyType := strProp(props, "PolicyType", params, physicalIDs)
+
+	if ns, rid, dim, ok := parseScalingTargetID(strProp(props, "ScalingTargetId", params, physicalIDs)); ok {
+		serviceNamespace, resourceID, scalableDimension = ns, rid, dim
+	}
 
 	if serviceNamespace == "" {
 		serviceNamespace = "ecs"
@@ -136,18 +171,28 @@ func (rc *ResourceCreator) deleteAppAutoScalingScalingPolicy(policyARN string) e
 		return nil
 	}
 
-	policies, _, _ := rc.backends.AppAutoScaling.Backend.DescribeScalingPolicies(
-		appautoscalingbackend.DescribeScalingPoliciesFilter{},
-	)
-	for _, p := range policies {
-		if p.ARN == policyARN {
-			return rc.backends.AppAutoScaling.Backend.DeleteScalingPolicy(
-				p.ServiceNamespace, p.ResourceID, p.ScalableDimension, p.PolicyName,
-			)
-		}
-	}
+	filter := appautoscalingbackend.DescribeScalingPoliciesFilter{}
 
-	return nil
+	for {
+		policies, next, err := rc.backends.AppAutoScaling.Backend.DescribeScalingPolicies(filter)
+		if err != nil {
+			return fmt.Errorf("describe scaling policies: %w", err)
+		}
+
+		for _, p := range policies {
+			if p.ARN == policyARN {
+				return rc.backends.AppAutoScaling.Backend.DeleteScalingPolicy(
+					p.ServiceNamespace, p.ResourceID, p.ScalableDimension, p.PolicyName,
+				)
+			}
+		}
+
+		if next == "" {
+			return nil
+		}
+
+		filter.NextToken = next
+	}
 }
 
 // deleteAppAutoScalingResource handles deletion for Application Auto Scaling resource types.

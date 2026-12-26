@@ -19,7 +19,7 @@ func (h *Handler) IAMRequestScope(r *http.Request) (iam.RequestScope, bool) {
 		return iam.RequestScope{}, false
 	}
 
-	bk, ok := h.Backend.(*InMemoryBackend)
+	bk, ok := h.functionURLBackend(r.Host)
 	if !ok {
 		return iam.RequestScope{}, false
 	}

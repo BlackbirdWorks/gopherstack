@@ -1,7 +1,9 @@
 package container
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/netip"
@@ -106,6 +108,11 @@ type NetworkAPIClient interface {
 	NetworkRemove(ctx context.Context, networkID string) error
 }
 
+// CopyAPIClient is implemented by clients that can extract a tar stream into a container's filesystem.
+type CopyAPIClient interface {
+	ContainerCopyTo(ctx context.Context, containerID, dest string, tarStream io.Reader) error
+}
+
 // ListAPIClient is implemented by clients that can list containers by label.
 type ListAPIClient interface {
 	ContainerListByLabel(ctx context.Context, label string) ([]ManagedContainer, error)
@@ -118,6 +125,10 @@ type realDockerClient struct {
 
 func (r *realDockerClient) ImageDigest(ctx context.Context, ref string) (string, error) {
 	return r.c.ImageDigest(ctx, ref)
+}
+
+func (r *realDockerClient) ImagePlatform(ctx context.Context, ref string) (string, string, string, error) {
+	return r.c.ImagePlatform(ctx, ref)
 }
 
 func (r *realDockerClient) ImagePush(ctx context.Context, ref string) (string, error) {
@@ -151,6 +162,26 @@ func (r *realDockerClient) ContainerCreate(
 	p, _ := platform.(*ocispec.Platform)
 
 	return r.c.ContainerCreate(ctx, cfg, hostConfig, nil, p, containerName)
+}
+
+// ErrPlatformUnsupported marks a create or start failure caused by the requested platform not running on this host.
+var ErrPlatformUnsupported = errors.New("container platform cannot run on this host")
+
+// classifyPlatformError wraps err in ErrPlatformUnsupported when a requested platform is what the daemon rejected.
+func classifyPlatformError(platform string, err error) error {
+	if platform == "" {
+		return err
+	}
+
+	msg := strings.ToLower(err.Error())
+
+	for _, marker := range []string{"exec format error", "does not match the specified platform", "no matching manifest"} {
+		if strings.Contains(msg, marker) {
+			return fmt.Errorf("%w (%s): %w", ErrPlatformUnsupported, platform, err)
+		}
+	}
+
+	return err
 }
 
 // platformOSArch is the number of mandatory "os/arch" platform segments.
@@ -229,6 +260,10 @@ func (r *realDockerClient) ContainerExecStdin(
 	rows, cols uint,
 ) (int, error) {
 	return r.c.ContainerExecStdin(ctx, containerID, cmd, stdin, out, rows, cols)
+}
+
+func (r *realDockerClient) ContainerCopyTo(ctx context.Context, containerID, dest string, tarStream io.Reader) error {
+	return r.c.ContainerCopyTo(ctx, containerID, dest, tarStream)
 }
 
 func (r *realDockerClient) ContainerListByLabel(ctx context.Context, label string) ([]ManagedContainer, error) {
@@ -365,7 +400,11 @@ func (r *DockerRuntime) PullImageWithCredentials(ctx context.Context, imageRef, 
 }
 
 func (r *DockerRuntime) pullOnce(ctx context.Context, ref, auth string) error {
-	rc, err := r.docker.ImagePull(ctx, ref, image.PullOptions{RegistryAuth: auth})
+	return r.pullPlatformOnce(ctx, ref, auth, "")
+}
+
+func (r *DockerRuntime) pullPlatformOnce(ctx context.Context, ref, auth, platform string) error {
+	rc, err := r.docker.ImagePull(ctx, ref, image.PullOptions{RegistryAuth: auth, Platform: platform})
 	if err != nil {
 		return fmt.Errorf("image pull %q: %w", ref, err)
 	}
@@ -428,7 +467,8 @@ func (r *DockerRuntime) HasImage(ctx context.Context, imageRef string) (bool, er
 // CreateAndStart creates a new container from spec and starts it.
 // Returns the container ID.
 func (r *DockerRuntime) CreateAndStart(ctx context.Context, spec Spec) (string, error) {
-	if len(spec.Archives) > 0 {
+	copier, _ := r.docker.(CopyAPIClient)
+	if len(spec.Archives) > 0 && copier == nil {
 		return "", ErrArchivesUnsupported
 	}
 
@@ -489,18 +529,23 @@ func (r *DockerRuntime) CreateAndStart(ctx context.Context, spec Spec) (string, 
 		return "", err
 	}
 
-	// Ensure the image is present before creating the container. Real AWS (and
-	// LocalStack) pull the runtime/base image on demand; without this a clean
-	// host fails container creation with "No such image".
-	if has, herr := r.HasImage(ctx, spec.Image); herr == nil && !has {
-		if perr := r.pullWithRetry(ctx, spec.Image); perr != nil {
-			return "", fmt.Errorf("ensure image %q: %w", spec.Image, perr)
-		}
+	if perr := r.ensureImage(ctx, spec.Image, spec.Platform); perr != nil {
+		return "", perr
 	}
 
 	resp, err := r.docker.ContainerCreate(ctx, cfg, hostCfg, nil, parsePlatform(spec.Platform), spec.Name)
 	if err != nil {
-		return "", fmt.Errorf("container create %q: %w", spec.Image, err)
+		return "", classifyPlatformError(spec.Platform, fmt.Errorf("container create %q: %w", spec.Image, err))
+	}
+
+	if err = copyArchives(ctx, copier, resp.ID, spec.Archives); err != nil {
+		_ = r.docker.ContainerRemove(
+			context.WithoutCancel(ctx),
+			resp.ID,
+			dockercontainer.RemoveOptions{Force: true, RemoveVolumes: true},
+		)
+
+		return "", err
 	}
 
 	if startErr := r.docker.ContainerStart(ctx, resp.ID, dockercontainer.StartOptions{}); startErr != nil {
@@ -510,12 +555,102 @@ func (r *DockerRuntime) CreateAndStart(ctx context.Context, spec Spec) (string, 
 			dockercontainer.RemoveOptions{Force: true, RemoveVolumes: true},
 		)
 
-		return "", fmt.Errorf("container start %q: %w", resp.ID, startErr)
+		return "", classifyPlatformError(spec.Platform, fmt.Errorf("container start %q: %w", resp.ID, startErr))
 	}
 
 	r.rememberStop(resp.ID, spec.StopTimeoutSecs)
 
 	return resp.ID, nil
+}
+
+// ImagePlatformClient is implemented by clients that can report the platform of a local image.
+type ImagePlatformClient interface {
+	ImagePlatform(ctx context.Context, ref string) (string, string, string, error)
+}
+
+// platformMatches reports whether a local image of the given platform satisfies want.
+func platformMatches(want *ocispec.Platform, goos, arch, variant string) bool {
+	if want.OS != goos || want.Architecture != arch {
+		return false
+	}
+
+	return want.Variant == "" || variant == "" || want.Variant == variant
+}
+
+// localImageUsable reports whether the local image can be reused: it matches want, or its platform is unknown.
+func localImageUsable(ctx context.Context, inspector ImagePlatformClient, ref string, want *ocispec.Platform) bool {
+	goos, arch, variant, err := inspector.ImagePlatform(ctx, ref)
+
+	return err != nil || platformMatches(want, goos, arch, variant)
+}
+
+// ensureImage makes the image present, as real Lambda pulls its base image on demand. With a requested platform a
+// local image is reused only when it is of that platform, since the reference alone may name another architecture.
+func (r *DockerRuntime) ensureImage(ctx context.Context, ref, platform string) error {
+	has, err := r.HasImage(ctx, ref)
+	want := parsePlatform(platform)
+
+	if err != nil {
+		has, want = true, nil
+	}
+
+	if has {
+		if want == nil {
+			return nil
+		}
+
+		inspector, ok := r.docker.(ImagePlatformClient)
+		if !ok {
+			return nil
+		}
+
+		if localImageUsable(ctx, inspector, ref, want) {
+			return nil
+		}
+	}
+
+	if want == nil {
+		if perr := r.pullWithRetry(ctx, ref); perr != nil {
+			return fmt.Errorf("ensure image %q: %w", ref, perr)
+		}
+
+		return nil
+	}
+
+	perr := registryauth.Pull(ctx, ref, func(ctx context.Context, ref, auth string) error {
+		return r.pullPlatformOnce(ctx, ref, auth, platform)
+	}, registryauth.TaggerFrom(r.docker))
+	if perr != nil {
+		if has {
+			return nil
+		}
+
+		return fmt.Errorf("ensure image %q for %s: %w", ref, platform, perr)
+	}
+
+	return nil
+}
+
+// CopiesArchives reports whether Spec.Archives are copied into the container instead of bind-mounted.
+func (r *DockerRuntime) CopiesArchives() bool {
+	_, ok := r.docker.(CopyAPIClient)
+
+	return ok
+}
+
+func copyArchives(ctx context.Context, copier CopyAPIClient, containerID string, archives []Archive) error {
+	for _, a := range archives {
+		tarData, err := ZipToTar(a.Zip)
+		if err != nil {
+			return fmt.Errorf("archive for %s: %w", a.Dest, err)
+		}
+
+		if err = copier.ContainerCopyTo(ctx, containerID, a.Dest, bytes.NewReader(tarData)); err != nil {
+			return fmt.Errorf("copy code to %s: %w", a.Dest, err)
+		}
+	}
+
+	return nil
 }
 
 // rememberStop records the grace period a container gets on stop; 0 keeps the default.

@@ -70,14 +70,11 @@ func evalOperator(operator string, keyValues map[string]any, ctx ConditionContex
 // conditionValues normalises a condition value that may be a single string or
 // a JSON array of strings into a []string.
 func conditionValues(v any) []string {
-	switch val := v.(type) {
-	case string:
+	if list, isList := v.([]any); isList {
+		out := make([]string, 0, len(list))
 
-		return []string{val}
-	case []any:
-		out := make([]string, 0, len(val))
-		for _, item := range val {
-			if s, ok := item.(string); ok {
+		for _, item := range list {
+			if s, ok := conditionScalar(item); ok {
 				out = append(out, s)
 			}
 		}
@@ -85,7 +82,25 @@ func conditionValues(v any) []string {
 		return out
 	}
 
+	if s, ok := conditionScalar(v); ok {
+		return []string{s}
+	}
+
 	return nil
+}
+
+// conditionScalar renders a JSON string, boolean or number as the string form conditions compare against.
+func conditionScalar(v any) (string, bool) {
+	switch val := v.(type) {
+	case string:
+		return val, true
+	case bool:
+		return strconv.FormatBool(val), true
+	case float64:
+		return strconv.FormatFloat(val, 'f', -1, 64), true
+	}
+
+	return "", false
 }
 
 func resolveAWSStandardKey(lower string, ctx ConditionContext) (string, bool) {

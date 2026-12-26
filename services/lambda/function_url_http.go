@@ -249,8 +249,11 @@ func (b *InMemoryBackend) serveFunctionURL(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	// The URL names no region in its credentials, so pin the invoke to the backend that owns the URL.
+	ctx := awsmeta.WithRegion(r.Context(), b.region)
+
 	result, _, fnErr, _, invokeErr := b.InvokeFunctionWithQualifier(
-		r.Context(), functionName, qualifier, "", "", InvocationTypeRequestResponse, payload,
+		ctx, functionName, qualifier, "", "", InvocationTypeRequestResponse, payload,
 	)
 
 	switch {
