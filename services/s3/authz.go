@@ -8,6 +8,7 @@ import (
 
 	"github.com/blackbirdworks/gopherstack/pkgs/arn"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
+	"github.com/blackbirdworks/gopherstack/services/iam"
 )
 
 // Data-plane access control. This file evaluates the stored bucket policy + ACL
@@ -68,9 +69,16 @@ func (h *S3Handler) enforcementEnabled() bool {
 func (h *S3Handler) authorizeObjectAccess(
 	ctx context.Context, r *http.Request, bucket, key string, action s3Action,
 ) error {
-	who := callerIdentity(r)
+	return h.authorizeObjectAccessAs(ctx, r, bucket, key, action, callerIdentity(r), nil)
+}
 
+// authorizeObjectAccessAs is authorizeObjectAccess for an explicit caller;
+// extra overlays additional condition-key values (POST form fields).
+func (h *S3Handler) authorizeObjectAccessAs(
+	ctx context.Context, r *http.Request, bucket, key string, action s3Action, who caller, extra map[string]string,
+) error {
 	pab, _ := loadPublicAccessBlock(ctx, h.Backend, bucket)
+	ctx = context.WithValue(ctx, policyCondKey{}, h.requestConditionContext(ctx, r, who, bucket, key, extra))
 
 	switch h.evaluateBucketPolicy(ctx, bucket, key, action, who, pab) {
 	case effectDeny:
@@ -115,6 +123,7 @@ func (h *S3Handler) evaluateBucketPolicy(
 	}
 
 	resource := objectResourceARN(bucket, key, action)
+	cc, _ := ctx.Value(policyCondKey{}).(iam.ConditionContext)
 
 	result := effectDefault
 	for i := range doc.Statement {
@@ -124,9 +133,11 @@ func (h *S3Handler) evaluateBucketPolicy(
 		}
 
 		applies, public := stmt.principalApplies(who)
-		if !applies {
+		if !applies || (len(stmt.Condition) > 0 && !iam.ConditionMatches(stmt.Condition, cc)) {
 			continue
 		}
+
+		public = public && !conditionRestrictsPublic(stmt.Condition)
 
 		switch strings.ToLower(stmt.Effect) {
 		case "deny":
@@ -161,11 +172,12 @@ type bucketPolicyDocument struct {
 // may each be a single string or a list, so they are decoded as `any` and
 // normalised on access.
 type bucketPolicyStatement struct {
-	Principal any    `json:"Principal"`
-	NotAction any    `json:"NotAction"`
-	Action    any    `json:"Action"`
-	Resource  any    `json:"Resource"`
-	Effect    string `json:"Effect"`
+	Principal any                       `json:"Principal"`
+	NotAction any                       `json:"NotAction"`
+	Action    any                       `json:"Action"`
+	Resource  any                       `json:"Resource"`
+	Condition map[string]map[string]any `json:"Condition"`
+	Effect    string                    `json:"Effect"`
 }
 
 // matches reports whether the statement's Action and Resource cover the request.

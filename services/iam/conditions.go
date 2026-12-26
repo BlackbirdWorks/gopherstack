@@ -38,6 +38,11 @@ type ConditionContext struct {
 	SecureTransport string `json:"secureTransport,omitempty"`
 }
 
+// ConditionMatches reports whether every operator in a policy Condition block holds for ctx.
+func ConditionMatches(condition map[string]map[string]any, ctx ConditionContext) bool {
+	return conditionMatches(condition, ctx)
+}
+
 // conditionMatches returns true if all condition operators in the map are satisfied
 // by the provided context. An empty or nil condition map is always satisfied.
 func conditionMatches(condition map[string]map[string]any, ctx ConditionContext) bool {

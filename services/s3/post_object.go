@@ -30,8 +30,8 @@ import (
 // metadata; 'x-amz-meta-*' becomes user-metadata; 'success_action_status'
 // overrides the default 204; 'success_action_redirect' returns 303 with Location.
 //
-// We do NOT verify the signature/policy fields, matching LocalStack's posture so
-// presigned-POST tests pass without real AWS credentials.
+// The policy's conditions are always enforced when a policy field is present. The
+// signature is verified only when signature validation is on (see authenticatePost).
 func (h *S3Handler) handlePostObject(
 	ctx context.Context,
 	w http.ResponseWriter,
@@ -56,8 +56,17 @@ func (h *S3Handler) handlePostObject(
 
 	fields, fileName, fileBody, parseErr := parsePostFormUpload(r.Body, boundary)
 	if parseErr != nil {
+		if h.creds.Enabled() {
+			parseErr = ErrAccessDenied
+		}
+
 		WriteError(ctx, w, r, parseErr)
 
+		return
+	}
+
+	ctx, ok := h.authenticatePost(ctx, w, r, fields)
+	if !ok {
 		return
 	}
 
@@ -70,6 +79,10 @@ func (h *S3Handler) handlePostObject(
 	// AWS expands ${filename} to the uploaded part's filename.
 	if fileName != "" {
 		key = strings.ReplaceAll(key, "${filename}", fileName)
+	}
+
+	if !h.authorizePost(ctx, w, r, bucketName, key, fields, int64(len(fileBody))) {
+		return
 	}
 
 	put, buildErr := buildPostPutInput(bucketName, key, fileBody, fields)

@@ -114,9 +114,7 @@ func aclXMLGrantsPublic(aclXML string) bool {
 
 // enforceBucketPolicyAgainstPAB rejects PutBucketPolicy when the bucket's
 // PublicAccessBlock has BlockPublicPolicy=true AND the policy grants access
-// to anonymous principals. Real S3 evaluates the full IAM policy; we do a
-// conservative substring check on Principal — sufficient to block the most
-// common public-policy patterns (`"Principal":"*"`, `"AWS":"*"`).
+// to anonymous principals (see policyIsPublic).
 func (h *S3Handler) enforceBucketPolicyAgainstPAB(
 	ctx context.Context, bucketName, policyJSON string,
 ) error {
@@ -125,24 +123,11 @@ func (h *S3Handler) enforceBucketPolicyAgainstPAB(
 		return nil
 	}
 
-	if policyAllowsPublic(policyJSON) {
+	if policyIsPublic(policyJSON) {
 		return ErrAccessDenied
 	}
 
 	return nil
-}
-
-// policyAllowsPublic returns true when the bucket policy JSON contains a
-// wildcard Principal grant. Matches `"Principal":"*"`, `"Principal":{"AWS":"*"}`,
-// and similar forms after whitespace normalisation.
-func policyAllowsPublic(policyJSON string) bool {
-	normalised := strings.ReplaceAll(policyJSON, " ", "")
-	normalised = strings.ReplaceAll(normalised, "\n", "")
-	normalised = strings.ReplaceAll(normalised, "\t", "")
-
-	return strings.Contains(normalised, `"Principal":"*"`) ||
-		strings.Contains(normalised, `"AWS":"*"`) ||
-		strings.Contains(normalised, `"AWS":["*"]`)
 }
 
 // errACLPolicyBlocked is returned as a sentinel by callers wanting to
