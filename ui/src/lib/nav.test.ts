@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -15,7 +15,12 @@ import {
 
 const repoRoot = resolve(import.meta.dirname, "../../..");
 const servicesDir = resolve(repoRoot, "services");
-const cliGoSource = readFileSync(resolve(repoRoot, "internal/app/cli.go"), "utf8");
+const appDir = resolve(repoRoot, "internal/app");
+// cli.go was split by concern; registration imports live in providers.go and cli*.go.
+const cliGoSource = readdirSync(appDir)
+  .filter((f) => (f === "providers.go" || /^cli.*\.go$/.test(f)) && !f.endsWith("_test.go"))
+  .map((f) => readFileSync(resolve(appDir, f), "utf8"))
+  .join("\n");
 
 // Route ids whose backend lives under a services/<dir> whose name differs
 // from the dashboard route id (Go package-name collisions with stdlib/3rd
