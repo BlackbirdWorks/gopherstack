@@ -357,3 +357,94 @@ func TestPostObject_PublicWritableBucketAcceptsUnsigned(t *testing.T) {
 	assert.Equal(t, http.StatusNoContent, code, body)
 	assert.True(t, env.exists(t, "anon"))
 }
+
+func putObjectPolicy(t *testing.T, env *postEnv, effect, principal, cond string) {
+	t.Helper()
+
+	policy := `{"Version":"2012-10-17","Statement":[{"Effect":"` + effect + `","Principal":` + principal +
+		`,"Action":"s3:PutObject","Resource":"arn:aws:s3:::` + postBucket + `/*","Condition":` + cond + `}]}`
+	_, err := env.client.PutBucketPolicy(t.Context(), &sdk_s3.PutBucketPolicyInput{
+		Bucket: aws.String(postBucket), Policy: aws.String(policy),
+	})
+	require.NoError(t, err)
+}
+
+func TestPostObject_FormCannotForgeServerKeys(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		field    string
+		value    string
+		cond     string
+		wantCode int
+	}{
+		{"tls version", "tlsversion", "1.3", `{"StringEquals":{"s3:TlsVersion":"1.3"}}`, http.StatusForbidden},
+		{"auth type", "authtype", "POST", `{"StringEquals":{"s3:authtype":"POST"}}`, http.StatusForbidden},
+		{"signature version", "signatureversion", "AWS4-HMAC-SHA256",
+			`{"StringEquals":{"s3:signatureversion":"AWS4-HMAC-SHA256"}}`, http.StatusForbidden},
+		{"existing tag", "ExistingObjectTag/env", "dev",
+			`{"StringEquals":{"s3:ExistingObjectTag/env":"dev"}}`, http.StatusForbidden},
+		{"request tag", "RequestObjectTag/env", "dev",
+			`{"StringEquals":{"s3:RequestObjectTag/env":"dev"}}`, http.StatusForbidden},
+		{"x-amz-acl", "x-amz-acl", "private", `{"StringEquals":{"s3:x-amz-acl":"private"}}`, http.StatusNoContent},
+		{"storage class", "x-amz-storage-class", "STANDARD_IA",
+			`{"StringEquals":{"s3:x-amz-storage-class":"STANDARD_IA"}}`, http.StatusNoContent},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := newPostEnv(t, modeValidate)
+			putObjectPolicy(t, env, "Allow", `"*"`, tt.cond)
+
+			code, body := postForm(t, env.srv.URL+"/"+postBucket,
+				map[string]string{"key": "anon", tt.field: tt.value}, []byte("x"))
+			assert.Equal(t, tt.wantCode, code, body)
+			assert.Equal(t, tt.wantCode == http.StatusNoContent, env.exists(t, "anon"))
+		})
+	}
+}
+
+func TestPostObject_SignedFormConditionKeys(t *testing.T) {
+	t.Parallel()
+
+	tagCond := `{"StringNotEquals":{"s3:RequestObjectTag/env":"dev"}}`
+
+	tests := []struct {
+		name     string
+		cond     string
+		tagging  string
+		wantCode int
+	}{
+		{
+			"signature version",
+			`{"StringNotEquals":{"s3:signatureversion":"AWS4-HMAC-SHA256"}}`,
+			"",
+			http.StatusNoContent,
+		},
+		{"auth type", `{"StringNotEquals":{"s3:authtype":"POST"}}`, "", http.StatusNoContent},
+		{"form tag matches", tagCond, "env=dev", http.StatusNoContent},
+		{"form tag differs", tagCond, "env=prod", http.StatusForbidden},
+		{"no tag", tagCond, "", http.StatusForbidden},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := newPostEnv(t, modeValidate)
+			putObjectPolicy(t, env, "Deny", `"*"`, tt.cond)
+
+			p := env.presign(t, postKey, []any{[]any{"starts-with", "$x-amz-tagging", ""}}, 5*time.Minute)
+			if tt.tagging != "" {
+				p.Values["x-amz-tagging"] = tt.tagging
+			}
+
+			code, body := postForm(t, p.URL, p.Values, []byte("hello"))
+			assert.Equal(t, tt.wantCode, code, body)
+			assert.Equal(t, tt.wantCode == http.StatusNoContent, env.exists(t, postKey))
+		})
+	}
+}

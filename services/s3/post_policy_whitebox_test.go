@@ -20,6 +20,7 @@ func TestEvalPostPolicy(t *testing.T) {
 		fields   map[string]string
 		name     string
 		policy   string
+		key      string
 		wantCode string
 		wantMsg  string
 		size     int64
@@ -51,15 +52,49 @@ func TestEvalPostPolicy(t *testing.T) {
 			size: 4, wantCode: "EntityTooSmall"},
 		{name: "length ok", policy: `{` + future + `,"conditions":[["content-length-range",1,4]]}`, size: 4},
 		{name: "filename key", policy: `{` + future + `,"conditions":[["starts-with","$key","u/"]]}`,
-			fields: map[string]string{"key": "u/${filename}"}},
+			fields: map[string]string{"key": "u/${filename}"}, key: "u/f.bin"},
+		{name: "filename eq expanded", policy: `{` + future + `,"conditions":[["eq","$key","u/f.bin"]]}`,
+			fields: map[string]string{"key": "u/${filename}"}, key: "u/f.bin"},
+		{name: "filename eq raw form", policy: `{` + future + `,"conditions":[["eq","$key","u/${filename}"]]}`,
+			fields: map[string]string{"key": "u/${filename}"}, key: "u/other.txt",
+			wantCode: "AccessDenied", wantMsg: "Policy Condition failed"},
+		{
+			name:   "content type every value",
+			policy: `{` + future + `,"conditions":[["starts-with","$Content-Type","image/"]]}`,
+			fields: map[string]string{"Content-Type": "image/png,image/gif"},
+		},
+		{
+			name:     "content type one bad value",
+			policy:   `{` + future + `,"conditions":[["starts-with","$Content-Type","image/"]]}`,
+			fields:   map[string]string{"Content-Type": "image/png,text/plain"},
+			wantCode: "AccessDenied",
+			wantMsg:  "Policy Condition failed",
+		},
+		{
+			name:   "content type eq comma",
+			policy: `{` + future + `,"conditions":[["eq","$Content-Type","image/png,text/plain"]]}`,
+			fields: map[string]string{"Content-Type": "image/png,text/plain"},
+		},
+		{
+			name:   "other field comma literal",
+			policy: `{` + future + `,"conditions":[["starts-with","$x-amz-meta-a","a"]]}`,
+			fields: map[string]string{"x-amz-meta-a": "ab,zz"},
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			key := tt.key
+			if key == "" {
+				if key = tt.fields["key"]; key == "" {
+					key = "k"
+				}
+			}
+
 			got := evalPostPolicy(base64.StdEncoding.EncodeToString([]byte(tt.policy)), postPolicyInput{
-				fields: tt.fields, bucket: "b", key: "k", size: tt.size, now: now,
+				fields: tt.fields, bucket: "b", key: key, size: tt.size, now: now,
 			})
 
 			if tt.wantCode == "" {
@@ -116,6 +151,13 @@ func TestPolicyIsPublic(t *testing.T) {
 		{"access point wildcard account", doc("Allow", `"*"`,
 			`{"StringLike":{"s3:DataAccessPointArn":"arn:aws:s3:us-west-2:*:accesspoint/x"}}`), true},
 		{"org id", doc("Allow", `"*"`, `{"StringEquals":{"aws:PrincipalOrgID":"o-abc"}}`), false},
+		{
+			"for all values vacuous",
+			doc("Allow", `"*"`, `{"ForAllValues:StringEquals":{"aws:SourceVpce":"vpce-1"}}`),
+			true,
+		},
+		{"single statement object", `{"Statement":{"Effect":"Allow","Principal":"*","Action":"s3:GetObject"}}`, true},
+		{"single statement deny", `{"Statement":{"Effect":"Deny","Principal":"*","Action":"s3:GetObject"}}`, false},
 		{"for any value", doc("Allow", `"*"`, `{"ForAnyValue:StringEquals":{"aws:SourceVpce":"vpce-1"}}`), false},
 		{"malformed", `{`, false},
 	}

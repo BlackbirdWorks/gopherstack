@@ -1,6 +1,7 @@
 package s3
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/v2"
 	"net/http"
@@ -72,13 +73,13 @@ func (h *S3Handler) authorizeObjectAccess(
 	return h.authorizeObjectAccessAs(ctx, r, bucket, key, action, callerIdentity(r), nil)
 }
 
-// authorizeObjectAccessAs is authorizeObjectAccess for an explicit caller;
-// extra overlays additional condition-key values (POST form fields).
+// authorizeObjectAccessAs is authorizeObjectAccess for an explicit caller; post
+// supplies the condition values a POST form upload carries.
 func (h *S3Handler) authorizeObjectAccessAs(
-	ctx context.Context, r *http.Request, bucket, key string, action s3Action, who caller, extra map[string]string,
+	ctx context.Context, r *http.Request, bucket, key string, action s3Action, who caller, post *postConditions,
 ) error {
 	pab, _ := loadPublicAccessBlock(ctx, h.Backend, bucket)
-	ctx = context.WithValue(ctx, policyCondKey{}, h.requestConditionContext(ctx, r, who, bucket, key, extra))
+	ctx = context.WithValue(ctx, policyCondKey{}, h.requestConditionContext(ctx, r, who, bucket, key, post))
 
 	switch h.evaluateBucketPolicy(ctx, bucket, key, action, who, pab) {
 	case effectDeny:
@@ -122,6 +123,8 @@ func (h *S3Handler) evaluateBucketPolicy(
 		return effectDefault
 	}
 
+	restrictPublic := pab.RestrictPublicBuckets && doc.isPublic()
+
 	resource := objectResourceARN(bucket, key, action)
 	cc, _ := ctx.Value(policyCondKey{}).(iam.ConditionContext)
 
@@ -137,14 +140,12 @@ func (h *S3Handler) evaluateBucketPolicy(
 			continue
 		}
 
-		public = public && !conditionRestrictsPublic(stmt.Condition)
-
 		switch strings.ToLower(stmt.Effect) {
 		case "deny":
 			return effectDeny
 		case "allow":
-			if public && pab.RestrictPublicBuckets {
-				continue // public Allow ignored under RestrictPublicBuckets
+			if public && restrictPublic {
+				continue // wildcard Allow ignored once the whole policy is public
 			}
 			result = effectAllow
 		}
@@ -165,7 +166,33 @@ func objectResourceARN(bucket, key string, action s3Action) string {
 
 // bucketPolicyDocument is the subset of an IAM/bucket policy we evaluate.
 type bucketPolicyDocument struct {
-	Statement []bucketPolicyStatement `json:"Statement"`
+	Statement policyStatements `json:"Statement"`
+}
+
+// policyStatements decodes Statement as either a single object or an array.
+type policyStatements []bucketPolicyStatement
+
+// UnmarshalJSON accepts both Statement forms the policy validator accepts.
+func (s *policyStatements) UnmarshalJSON(b []byte) error {
+	if t := bytes.TrimSpace(b); len(t) > 0 && t[0] == '{' {
+		var one bucketPolicyStatement
+		if err := json.Unmarshal(t, &one, jsonx.V1()); err != nil {
+			return err
+		}
+
+		*s = policyStatements{one}
+
+		return nil
+	}
+
+	var many []bucketPolicyStatement
+	if err := json.Unmarshal(b, &many, jsonx.V1()); err != nil {
+		return err
+	}
+
+	*s = many
+
+	return nil
 }
 
 // bucketPolicyStatement is one policy statement. Action / Resource / Principal

@@ -40,8 +40,12 @@ func policyIsPublic(policyJSON string) bool {
 		return false
 	}
 
-	for i := range doc.Statement {
-		st := &doc.Statement[i]
+	return doc.isPublic()
+}
+
+func (d *bucketPolicyDocument) isPublic() bool {
+	for i := range d.Statement {
+		st := &d.Statement[i]
 		if strings.EqualFold(st.Effect, "allow") && principalIsWildcard(st.Principal) &&
 			!conditionRestrictsPublic(st.Condition) {
 			return true
@@ -78,9 +82,11 @@ func positiveMatchOperator(op string) bool {
 		return false
 	}
 
-	_, base, qualified := strings.Cut(lop, ":")
+	qualifier, base, qualified := strings.Cut(lop, ":")
 	if !qualified {
 		base = lop
+	} else if qualifier == "forallvalues" {
+		return false
 	}
 
 	switch base {

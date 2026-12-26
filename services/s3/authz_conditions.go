@@ -3,9 +3,11 @@ package s3
 import (
 	"context"
 	"crypto/tls"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -13,21 +15,24 @@ import (
 	sdk_s3 "github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/config"
+	"github.com/blackbirdworks/gopherstack/pkgs/ptrconv"
 	"github.com/blackbirdworks/gopherstack/services/iam"
 )
 
 type policyCondKey struct{}
 
 const (
-	boolTrue  = "true"
-	boolFalse = "false"
+	headerSSE  = "x-amz-server-side-encryption"
+	sigV2Label = "AWS"
+	boolTrue   = "true"
+	boolFalse  = "false"
 )
 
 // policyHeaderKeys lists request headers that feed same-named s3:* condition keys.
 func policyHeaderKeys() []string {
 	return []string{
 		"x-amz-acl",
-		"x-amz-server-side-encryption",
+		headerSSE,
 		"x-amz-server-side-encryption-aws-kms-key-id",
 		"x-amz-storage-class",
 		"x-amz-content-sha256",
@@ -42,9 +47,57 @@ func policyHeaderKeys() []string {
 	}
 }
 
-func (h *S3Handler) existingObjectTags(ctx context.Context, bucket, key string) map[string]string {
+// postConditions carries the condition values a POST form upload supplies.
+// fields holds only allowlisted s3:* keys; TLS, auth and existing-tag keys stay
+// server derived.
+type postConditions struct {
+	fields     map[string]string
+	tagging    string
+	sigVersion string
+}
+
+func postConditionFields() []string {
+	return []string{
+		"x-amz-acl",
+		headerSSE,
+		"x-amz-server-side-encryption-aws-kms-key-id",
+		"x-amz-storage-class",
+		"x-amz-object-lock-mode",
+		"x-amz-object-lock-retain-until-date",
+		"x-amz-object-lock-legal-hold",
+		"x-amz-grant-read",
+		"x-amz-grant-write",
+		"x-amz-grant-full-control",
+	}
+}
+
+func (f postForm) conditions(fields map[string]string) *postConditions {
+	pc := &postConditions{fields: map[string]string{}}
+
+	for k, v := range fields {
+		lk := strings.ToLower(k)
+		if slices.Contains(postConditionFields(), lk) {
+			pc.fields["s3:"+lk] = v
+		}
+
+		if lk == "x-amz-tagging" {
+			pc.tagging = v
+		}
+	}
+
+	switch {
+	case f.signedV4():
+		pc.sigVersion = sigV4Algorithm
+	case f.signedV2():
+		pc.sigVersion = sigV2Label
+	}
+
+	return pc
+}
+
+func (h *S3Handler) existingObjectTags(ctx context.Context, bucket, key, versionID string) map[string]string {
 	out, err := h.Backend.GetObjectTagging(ctx, &sdk_s3.GetObjectTaggingInput{
-		Bucket: aws.String(bucket), Key: aws.String(key),
+		Bucket: aws.String(bucket), Key: aws.String(key), VersionId: ptrconv.NilIfEmpty(versionID),
 	})
 	if err != nil {
 		return nil
@@ -61,9 +114,9 @@ func (h *S3Handler) existingObjectTags(ctx context.Context, bucket, key string) 
 // requestConditionContext builds the IAM condition context for an S3 request.
 // Keys the emulator cannot know (principal ARN, user id, VPC and service-source
 // keys) are left absent, so positive operators on them do not match and negated
-// ones do. extra overlays form-field values for POST uploads.
+// ones do. post supplies the condition values of a POST form upload.
 func (h *S3Handler) requestConditionContext(
-	ctx context.Context, r *http.Request, who caller, bucket, key string, extra map[string]string,
+	ctx context.Context, r *http.Request, who caller, bucket, key string, post *postConditions,
 ) iam.ConditionContext {
 	now := h.now().UTC()
 	kv := map[string]string{
@@ -87,18 +140,18 @@ func (h *S3Handler) requestConditionContext(
 		}
 	}
 
+	if post != nil {
+		maps.Copy(kv, post.fields)
+	}
+
 	if r.TLS != nil {
 		if v := tlsVersionString(r.TLS.Version); v != "" {
 			kv["s3:tlsversion"] = v
 		}
 	}
 
-	addAuthKeys(kv, r, who)
-	h.addTagKeys(ctx, kv, r, bucket, key)
-
-	for k, v := range extra {
-		kv[strings.ToLower(k)] = v
-	}
+	addAuthKeys(kv, r, who, post)
+	h.addTagKeys(ctx, kv, r, bucket, key, post)
 
 	cc := iam.ConditionContext{
 		Extra:           kv,
@@ -118,25 +171,28 @@ func (h *S3Handler) requestConditionContext(
 	return cc
 }
 
-func addAuthKeys(kv map[string]string, r *http.Request, who caller) {
+func addAuthKeys(kv map[string]string, r *http.Request, who caller, post *postConditions) {
 	if who.anonymous {
 		return
 	}
 
 	switch {
-	case isPostFormRequest(r):
+	case post != nil:
 		kv["s3:authtype"] = "POST"
+		if post.sigVersion != "" {
+			kv["s3:signatureversion"] = post.sigVersion
+		}
 	case isPresignedRequest(r):
 		kv["s3:authtype"] = "REST-QUERY-STRING"
 		if isSigV2QueryPresign(r) {
-			kv["s3:signatureversion"] = "AWS"
+			kv["s3:signatureversion"] = sigV2Label
 		} else {
 			kv["s3:signatureversion"] = sigV4Algorithm
 		}
 	default:
 		kv["s3:authtype"] = "REST-HEADER"
 		if strings.HasPrefix(r.Header.Get("Authorization"), sigV2AuthPrefix) {
-			kv["s3:signatureversion"] = "AWS"
+			kv["s3:signatureversion"] = sigV2Label
 		} else {
 			kv["s3:signatureversion"] = sigV4Algorithm
 		}
@@ -146,9 +202,16 @@ func addAuthKeys(kv map[string]string, r *http.Request, who caller) {
 // addTagKeys fills s3:RequestObjectTag/<k> from x-amz-tagging and
 // s3:ExistingObjectTag/<k> from the stored object, the latter only when the
 // stored policy references it.
-func (h *S3Handler) addTagKeys(ctx context.Context, kv map[string]string, r *http.Request, bucket, key string) {
-	if t := r.Header.Get("X-Amz-Tagging"); t != "" {
-		if vals, err := url.ParseQuery(t); err == nil {
+func (h *S3Handler) addTagKeys(
+	ctx context.Context, kv map[string]string, r *http.Request, bucket, key string, post *postConditions,
+) {
+	tagging := r.Header.Get("X-Amz-Tagging")
+	if post != nil {
+		tagging = post.tagging
+	}
+
+	if tagging != "" {
+		if vals, err := url.ParseQuery(tagging); err == nil {
 			for k, v := range vals {
 				if len(v) > 0 {
 					kv["s3:requestobjecttag/"+strings.ToLower(k)] = v[0]
@@ -166,7 +229,7 @@ func (h *S3Handler) addTagKeys(ctx context.Context, kv map[string]string, r *htt
 		return
 	}
 
-	for k, v := range h.existingObjectTags(ctx, bucket, key) {
+	for k, v := range h.existingObjectTags(ctx, bucket, key, r.URL.Query().Get("versionId")) {
 		kv["s3:existingobjecttag/"+strings.ToLower(k)] = v
 	}
 }

@@ -264,16 +264,37 @@ func evalFieldCondition(
 	case "bucket":
 		candidates = []string{in.bucket}
 	case "key":
-		candidates = []string{lower["key"], in.key}
+		candidates = []string{in.key}
 	}
 
 	for _, got := range candidates {
-		if (op == "eq" && got == want) || (op == "starts-with" && strings.HasPrefix(got, want)) {
+		if postFieldMatches(op, ln, got, want) {
 			return nil
 		}
 	}
 
 	return policyDenied(fmt.Sprintf("Policy Condition failed: [%q, %q, %q]", op, "$"+name, want))
+}
+
+func postFieldMatches(op, lname, got, want string) bool {
+	switch op {
+	case "eq":
+		return got == want
+	case "starts-with":
+		if lname != "content-type" {
+			return strings.HasPrefix(got, want)
+		}
+
+		for v := range strings.SplitSeq(got, ",") {
+			if !strings.HasPrefix(strings.TrimSpace(v), want) {
+				return false
+			}
+		}
+
+		return true
+	}
+
+	return false
 }
 
 func condString(c any) string {

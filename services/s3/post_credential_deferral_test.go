@@ -7,6 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	awscfg "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	sdk_s3 "github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -168,6 +173,84 @@ func TestPostObject_VirtualHostedStyle(t *testing.T) {
 			assert.Equal(t, http.StatusForbidden, code, body)
 			assert.Contains(t, body, "SignatureDoesNotMatch")
 			assert.False(t, env.exists(t, "up/bad"))
+		})
+	}
+}
+
+func TestPostObject_FormCredentialWithSecretNeedsSignature(t *testing.T) {
+	t.Parallel()
+
+	cred := postAKID + "/20260101/us-east-1/s3/aws4_request"
+
+	tests := []struct {
+		fields   map[string]string
+		name     string
+		wantCode int
+	}{
+		{map[string]string{"key": "k", "x-amz-credential": cred}, "credential only", http.StatusForbidden},
+		{map[string]string{"key": "k", "AWSAccessKeyId": postAKID}, "v2 key only", http.StatusForbidden},
+		{map[string]string{
+			"key": "k", "x-amz-credential": cred, "AWSAccessKeyId": postAKID,
+		}, "credential and v2 key", http.StatusForbidden},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := newPostEnv(t, modeCreds)
+			code, body := postForm(t, env.srv.URL+"/"+postBucket, tt.fields, []byte("x"))
+
+			assert.Equal(t, tt.wantCode, code, body)
+			assert.False(t, env.exists(t, "k"))
+		})
+	}
+}
+
+func TestPostObject_DeferredFormNotRedirectedBeforeAuth(t *testing.T) {
+	t.Parallel()
+
+	env := newPostEnv(t, modeCreds)
+
+	cfg, err := awscfg.LoadDefaultConfig(t.Context(), awscfg.WithRegion("eu-west-1"),
+		awscfg.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(postAKID, postSecret, "")))
+	require.NoError(t, err)
+
+	eu := sdk_s3.NewFromConfig(cfg, func(o *sdk_s3.Options) {
+		o.UsePathStyle = true
+		o.BaseEndpoint = aws.String(env.srv.URL)
+	})
+	_, err = eu.CreateBucket(t.Context(), &sdk_s3.CreateBucketInput{
+		Bucket: aws.String("eu-bkt"),
+		CreateBucketConfiguration: &types.CreateBucketConfiguration{
+			LocationConstraint: types.BucketLocationConstraintEuWest1,
+		},
+	})
+	require.NoError(t, err)
+
+	signed := env.presign(t, postKey, nil, 5*time.Minute)
+
+	tests := []struct {
+		fields   map[string]string
+		name     string
+		wantBody string
+		wantCode int
+	}{
+		{map[string]string{"key": "k"}, "unauthenticated", "AccessDenied", http.StatusForbidden},
+		{map[string]string{
+			"key": "k", "x-amz-credential": "AKIAUNKNOWN/20260101/us-east-1/s3/aws4_request",
+		}, "unknown key", "InvalidAccessKeyId", http.StatusForbidden},
+		{signed.Values, "authenticated", "PermanentRedirect", http.StatusMovedPermanently},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			code, body := postForm(t, env.srv.URL+"/eu-bkt", tt.fields, []byte("x"))
+
+			assert.Equal(t, tt.wantCode, code, body)
+			assert.Contains(t, body, tt.wantBody)
 		})
 	}
 }

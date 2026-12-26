@@ -62,6 +62,12 @@ func (h *S3Handler) authenticatePost(
 	}
 
 	form := newPostForm(fields)
+	if h.creds.Enabled() && !form.signed() && ctx.Value(signingSecretKey{}) != nil {
+		WriteError(ctx, w, r, ErrAccessDenied)
+
+		return ctx, false
+	}
+
 	if form.signed() && h.effectiveSecret(ctx) != "" && !h.verifyPostSignature(ctx, w, r, form) {
 		return ctx, false
 	}
@@ -89,13 +95,10 @@ func (h *S3Handler) authorizePost(
 		}
 	}
 
-	extra := make(map[string]string, len(fields))
-	for k, v := range fields {
-		extra["s3:"+strings.ToLower(k)] = v
-	}
-
 	who := caller{anonymous: !signed}
-	if err := h.authorizeObjectAccessAs(ctx, r, bucket, key, actionPutObject, who, extra); err != nil {
+	cond := form.conditions(fields)
+
+	if err := h.authorizeObjectAccessAs(ctx, r, bucket, key, actionPutObject, who, cond); err != nil {
 		WriteError(ctx, w, r, err)
 
 		return false

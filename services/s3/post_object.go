@@ -70,6 +70,13 @@ func (h *S3Handler) handlePostObject(
 		return
 	}
 
+	if h.postRegionDeferred(r) {
+		region, _ := ctx.Value(regionContextKey{}).(string)
+		if !h.redirectWrongRegion(ctx, w, r, bucketName, region) {
+			return
+		}
+	}
+
 	key := fields["key"]
 	if key == "" {
 		WriteError(ctx, w, r, ErrInvalidArgument)
