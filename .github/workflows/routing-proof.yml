@@ -40,7 +40,7 @@ jobs:
           swap-storage: false
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        uses: BlackbirdWorks/toolkit/actions/setup-go-env@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           sudo: "true"
           vars: GOTMPDIR,TMPDIR,GOCACHE
@@ -53,7 +53,7 @@ jobs:
           cache: true
 
       - name: Download Go modules (retry proxy stream errors)
-        uses: BlackbirdWorks/toolkit@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           args: retry --attempts 5 --pause 15s -- go mod download
 
