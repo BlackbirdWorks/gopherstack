@@ -86,7 +86,41 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
-          cache: true
+          cache: false
+
+      - name: Compute Go cache day bucket
+        id: gocache-day
+        run: echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Go modules
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-${{ hashFiles('go.sum') }}
+
+      - name: Restore Go build cache (lint, restore-only)
+        if: matrix.shard != 0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.GOCACHE }}
+            ${{ env.GOLANGCI_LINT_CACHE }}
+          key: gocache-lint-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-${{ steps.gocache-day.outputs.day }}
+          restore-keys: |
+            gocache-lint-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-
+            gocache-lint-${{ runner.os }}-
+
+      - name: Go build cache (lint, saved after the job)
+        if: matrix.shard == 0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.GOCACHE }}
+            ${{ env.GOLANGCI_LINT_CACHE }}
+          key: gocache-lint-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-${{ steps.gocache-day.outputs.day }}
+          restore-keys: |
+            gocache-lint-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-
+            gocache-lint-${{ runner.os }}-
 
       - name: Download Go modules (retry proxy stream errors)
         uses: BlackbirdWorks/toolkit@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
@@ -172,6 +206,11 @@ jobs:
           echo "lint shard $SHARD: ${#pkgs[@]} packages, full=$full, wall $wall, peak RSS $((rss_kb / 1024)) MiB, exit $rc" | tee -a "$GITHUB_STEP_SUMMARY"
           exit "$rc"
 
+      # Unused entries (untouched for 180 min) are dropped so the saved cache stays the used set.
+      - name: Trim Go build cache before save
+        if: success() && matrix.shard == 0
+        run: bash scripts/gocache-trim.sh
+
   lint:
     needs: [lint-shard]
     if: always()
@@ -191,6 +230,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ env.GH_CI_TOKEN }}
+          fetch-depth: 2
 
       - name: Free Disk Space (Ubuntu)
         uses: jlumbroso/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # main
@@ -214,7 +254,27 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
-          cache: true
+          cache: false
+
+      - name: Compute Go cache day bucket
+        id: gocache-day
+        run: echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Go modules
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-${{ hashFiles('go.sum') }}
+
+      - name: Go build cache (check, saved after the job)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.GOCACHE }}
+          key: gocache-check-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-${{ steps.gocache-day.outputs.day }}
+          restore-keys: |
+            gocache-check-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-
+            gocache-check-${{ runner.os }}-
 
       - name: Download Go modules (retry proxy stream errors)
         uses: BlackbirdWorks/toolkit@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
@@ -227,7 +287,12 @@ jobs:
           version: 3.54.0
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Detect changes that can affect the desktop build
+        id: desktop
+        run: echo "run=$(bash scripts/ci-desktop-affected.sh)" >> "$GITHUB_OUTPUT"
+
       - name: Install Linux webview dependencies
+        if: steps.desktop.outputs.run == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
@@ -235,14 +300,50 @@ jobs:
       - name: Verify build with all tag combinations
         run: task build-check
 
+      - name: Prepare desktop build caches
+        if: steps.desktop.outputs.run == 'true'
+        run: |
+          sudo mkdir -p /mnt/gocache-desktop /mnt/gocache-windows
+          sudo chown "$(id -u):$(id -g)" /mnt/gocache-desktop /mnt/gocache-windows
+
+      - name: Restore desktop Linux build cache
+        if: steps.desktop.outputs.run == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /mnt/gocache-desktop
+          key: gocache-desktop-linux-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-${{ steps.gocache-day.outputs.day }}
+          restore-keys: |
+            gocache-desktop-linux-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-
+            gocache-desktop-linux-${{ runner.os }}-
+
+      - name: Restore desktop Windows cross-build cache
+        if: steps.desktop.outputs.run == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /mnt/gocache-windows
+          key: gocache-desktop-windows-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-${{ steps.gocache-day.outputs.day }}
+          restore-keys: |
+            gocache-desktop-windows-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-
+            gocache-desktop-windows-${{ runner.os }}-
+
       - name: Verify desktop module compiles (Linux + Windows multi-platform)
+        if: steps.desktop.outputs.run == 'true'
         working-directory: desktop
         run: |
           mkdir -p ../dashboard/static/spa
           touch ../dashboard/static/spa/.keep
-          CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -tags "production" -o /dev/null .
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -buildvcs=false -tags "production" -ldflags "-H windowsgui" -o /dev/null .
-          CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -trimpath -buildvcs=false -tags "production" -ldflags "-H windowsgui" -o /dev/null .
+          GOCACHE=/mnt/gocache-desktop CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -tags "production" -o /dev/null .
+          GOCACHE=/mnt/gocache-windows CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -buildvcs=false -tags "production" -ldflags "-H windowsgui" -o /dev/null .
+          GOCACHE=/mnt/gocache-windows CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -trimpath -buildvcs=false -tags "production" -ldflags "-H windowsgui" -o /dev/null .
+
+      - name: Trim Go build caches before save
+        if: success()
+        run: |
+          bash scripts/gocache-trim.sh
+          if [[ "${{ steps.desktop.outputs.run }}" == "true" ]]; then
+            GOCACHE=/mnt/gocache-desktop bash scripts/gocache-trim.sh
+            GOCACHE=/mnt/gocache-windows bash scripts/gocache-trim.sh
+          fi
 
   modernize:
     runs-on: ubuntu-latest
@@ -250,6 +351,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ env.GH_CI_TOKEN }}
+          fetch-depth: 2
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
         uses: BlackbirdWorks/toolkit/actions/setup-go-env@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
@@ -262,7 +364,27 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
-          cache: true
+          cache: false
+
+      - name: Compute Go cache day bucket
+        id: gocache-day
+        run: echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Go modules
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-${{ hashFiles('go.sum') }}
+
+      - name: Restore Go build cache (check, restore-only)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.GOCACHE }}
+          key: gocache-check-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-${{ steps.gocache-day.outputs.day }}
+          restore-keys: |
+            gocache-check-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-
+            gocache-check-${{ runner.os }}-
 
       - name: Download Go modules (retry proxy stream errors)
         uses: BlackbirdWorks/toolkit@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
@@ -270,7 +392,14 @@ jobs:
           args: retry --attempts 5 --pause 15s -- go mod download
 
       - name: go fix (modernize)
-        run: go fix -diff ./...
+        run: |
+          set -euo pipefail
+          mapfile -t pkgs < <(bash scripts/ci-modernize-pkgs.sh)
+          if [[ "${#pkgs[@]}" -eq 0 ]]; then
+            echo "modernize: no Go packages affected by this change" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          go fix -diff "${pkgs[@]}"
 
   docs:
     runs-on: ubuntu-latest
@@ -363,7 +492,27 @@ jobs:
         with:
           go-version: '1.27'
           check-latest: true
-          cache: true
+          cache: false
+
+      - name: Compute Go cache day bucket
+        id: gocache-day
+        run: echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Go modules
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-${{ hashFiles('go.sum') }}
+
+      - name: Restore Go build cache (check, restore-only)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.GOCACHE }}
+          key: gocache-check-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-${{ steps.gocache-day.outputs.day }}
+          restore-keys: |
+            gocache-check-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-
+            gocache-check-${{ runner.os }}-
 
       - name: Download Go modules (retry proxy stream errors)
         uses: BlackbirdWorks/toolkit@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
@@ -476,7 +625,39 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
-          cache: true
+          cache: false
+
+      - name: Compute Go cache day bucket
+        id: gocache-day
+        run: echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Go modules
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-${{ hashFiles('go.sum') }}
+
+      - name: Restore Go build cache (unit, restore-only)
+        if: matrix.chunk != 0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.GOCACHE }}
+          key: gocache-unit-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-${{ steps.gocache-day.outputs.day }}
+          restore-keys: |
+            gocache-unit-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-
+            gocache-unit-${{ runner.os }}-
+
+      - name: Go build cache (unit, saved after the job)
+        if: matrix.chunk == 0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.GOCACHE }}
+          key: gocache-unit-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-${{ steps.gocache-day.outputs.day }}
+          restore-keys: |
+            gocache-unit-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-
+            gocache-unit-${{ runner.os }}-
 
       - name: Download Go modules (retry proxy stream errors)
         uses: BlackbirdWorks/toolkit@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
@@ -536,6 +717,11 @@ jobs:
           files: unit-${{ matrix.chunk }}-coverage.out
           fail_ci_if_error: false
 
+      # Unused entries (untouched for 180 min) are dropped so the saved cache stays the used set.
+      - name: Trim Go build cache before save
+        if: success() && matrix.chunk == 0
+        run: bash scripts/gocache-trim.sh
+
   unit:
     runs-on: ubuntu-latest
     needs: [unit-tests]
@@ -544,7 +730,6 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
-    needs: [build-check]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -572,7 +757,27 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
-          cache: true
+          cache: false
+
+      - name: Compute Go cache day bucket
+        id: gocache-day
+        run: echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Go modules
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-${{ hashFiles('go.sum') }}
+
+      - name: Go build cache (static, saved after the job)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.GOCACHE }}
+          key: gocache-static-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-${{ steps.gocache-day.outputs.day }}
+          restore-keys: |
+            gocache-static-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-
+            gocache-static-${{ runner.os }}-
 
       - name: Download Go modules (retry proxy stream errors)
         uses: BlackbirdWorks/toolkit@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
@@ -592,6 +797,11 @@ jobs:
           name: gopherstack-binary
           path: bin/gopherstack-linux
           retention-days: 1
+
+      # Unused entries (untouched for 180 min) are dropped so the saved cache stays the used set.
+      - name: Trim Go build cache before save
+        if: success()
+        run: bash scripts/gocache-trim.sh
 
   integration-tests:
     runs-on: ubuntu-latest
@@ -627,7 +837,39 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
-          cache: true
+          cache: false
+
+      - name: Compute Go cache day bucket
+        id: gocache-day
+        run: echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Go modules
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-${{ hashFiles('go.sum') }}
+
+      - name: Restore Go build cache (integration, restore-only)
+        if: matrix.chunk != 0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.GOCACHE }}
+          key: gocache-integration-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-${{ steps.gocache-day.outputs.day }}
+          restore-keys: |
+            gocache-integration-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-
+            gocache-integration-${{ runner.os }}-
+
+      - name: Go build cache (integration, saved after the job)
+        if: matrix.chunk == 0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.GOCACHE }}
+          key: gocache-integration-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-${{ steps.gocache-day.outputs.day }}
+          restore-keys: |
+            gocache-integration-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-
+            gocache-integration-${{ runner.os }}-
 
       - name: Download Go modules (retry proxy stream errors)
         uses: BlackbirdWorks/toolkit@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
@@ -676,6 +918,11 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: integration-${{ matrix.chunk }}-coverage.out
           fail_ci_if_error: false
+
+      # Unused entries (untouched for 180 min) are dropped so the saved cache stays the used set.
+      - name: Trim Go build cache before save
+        if: success() && matrix.chunk == 0
+        run: bash scripts/gocache-trim.sh
 
   testcontainers-tests:
     runs-on: ubuntu-latest
@@ -797,7 +1044,39 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
-          cache: true
+          cache: false
+
+      - name: Compute Go cache day bucket
+        id: gocache-day
+        run: echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Go modules
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-${{ hashFiles('go.sum') }}
+
+      - name: Restore Go build cache (terraform, restore-only)
+        if: matrix.chunk != 0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.GOCACHE }}
+          key: gocache-terraform-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-${{ steps.gocache-day.outputs.day }}
+          restore-keys: |
+            gocache-terraform-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-
+            gocache-terraform-${{ runner.os }}-
+
+      - name: Go build cache (terraform, saved after the job)
+        if: matrix.chunk == 0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.GOCACHE }}
+          key: gocache-terraform-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-${{ steps.gocache-day.outputs.day }}
+          restore-keys: |
+            gocache-terraform-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-
+            gocache-terraform-${{ runner.os }}-
 
       - name: Download Go modules (retry proxy stream errors)
         uses: BlackbirdWorks/toolkit@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
@@ -863,6 +1142,11 @@ jobs:
             -run '${{ steps.tests.outputs.pattern }}' \
             -v ./test/terraform/...
 
+      # Unused entries (untouched for 180 min) are dropped so the saved cache stays the used set.
+      - name: Trim Go build cache before save
+        if: success() && matrix.chunk == 0
+        run: bash scripts/gocache-trim.sh
+
   terraform:
     runs-on: ubuntu-latest
     needs: [terraform-tests]
@@ -871,7 +1155,6 @@ jobs:
 
   e2e-tests:
     runs-on: ubuntu-latest
-    needs: [build-check]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -899,7 +1182,27 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
-          cache: true
+          cache: false
+
+      - name: Compute Go cache day bucket
+        id: gocache-day
+        run: echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Go modules
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-${{ hashFiles('go.sum') }}
+
+      - name: Restore Go build cache (unit, restore-only)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.GOCACHE }}
+          key: gocache-unit-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-${{ steps.gocache-day.outputs.day }}
+          restore-keys: |
+            gocache-unit-${{ runner.os }}-${{ github.event.pull_request.number || github.ref_name }}-
+            gocache-unit-${{ runner.os }}-
 
       - name: Download Go modules (retry proxy stream errors)
         uses: BlackbirdWorks/toolkit@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
@@ -974,11 +1277,18 @@ jobs:
           files: e2e-coverage.out
           fail_ci_if_error: false
 
+  # build-check is no longer a prerequisite of build/e2e-tests (it only gates, it produces nothing they use);
+  # it is gated here so a build-check failure still fails the required e2e check.
   e2e:
+    needs: [e2e-tests, build-check]
+    if: always()
     runs-on: ubuntu-latest
-    needs: [e2e-tests]
     steps:
-      - run: echo "All e2e tests passed"
+      - name: Require e2e tests and the build-check job to succeed
+        uses: BlackbirdWorks/toolkit/actions/ci-ok@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        with:
+          needs: ${{ toJSON(needs) }}
+          summary: "true"
 
   ui-test:
     runs-on: ubuntu-latest
