@@ -12,6 +12,8 @@ import (
 	"github.com/blackbirdworks/gopherstack/pkgs/condeval"
 )
 
+const opNumericNotEquals = "numericnotequals"
+
 // ctxKeySourceIP is the IAM condition key for the caller's source IP address.
 const ctxKeySourceIP = "aws:sourceip"
 
@@ -63,7 +65,16 @@ func evalOperator(operator string, keyValues map[string]any, ctx ConditionContex
 
 	for condKey, condVal := range keyValues {
 		values := conditionValues(condVal)
-		ctxVal := resolveContextKey(condKey, ctx)
+		ctxVal, present := lookupContextKey(condKey, ctx)
+
+		if !present && absentKeyDecided(op) {
+			if !absentKeyMatches(op) {
+				return false
+			}
+
+			continue
+		}
+
 		if !evalSingleCondition(op, ctxVal, values) {
 			return false
 		}
@@ -142,27 +153,59 @@ func resolveAWSStandardKey(lower string, ctx ConditionContext) (string, bool) {
 // resolveContextKey maps a condition key name to its value from the ConditionContext.
 // Keys are normalised to lower-case before lookup.
 func resolveContextKey(key string, ctx ConditionContext) string {
+	v, _ := lookupContextKey(key, ctx)
+
+	return v
+}
+
+// lookupContextKey is resolveContextKey plus presence: a key set to "" in Extra
+// or a tag map is present; an empty well-known field is absent.
+func lookupContextKey(key string, ctx ConditionContext) (string, bool) {
 	lower := strings.ToLower(key)
 
 	if ctx.Extra != nil {
 		if v, ok := ctx.Extra[lower]; ok {
-			return v
+			return v, true
 		}
 	}
 
 	if lower == ctxKeySourceIP {
-		return ctx.SourceIP
+		return ctx.SourceIP, ctx.SourceIP != ""
 	}
 
 	if val, ok := resolveAWSStandardKey(lower, ctx); ok {
-		return val
+		return val, val != ""
 	}
 
 	if v, ok := resolveTagKey(lower, ctx); ok {
-		return v
+		return v, true
 	}
 
-	return ""
+	return "", false
+}
+
+// absentKeyDecided reports whether op's result for a key missing from the
+// request context is fixed by IAM rules rather than by evaluating "".
+func absentKeyDecided(op string) bool {
+	switch {
+	case strings.HasPrefix(op, "forallvalues:"), strings.HasPrefix(op, "foranyvalue:"),
+		strings.HasPrefix(op, "null"), strings.HasSuffix(op, "ifexists"):
+		return false
+	}
+
+	return true
+}
+
+// absentKeyMatches is the IAM result for a missing key: negated operators are
+// true, every other operator is false.
+func absentKeyMatches(op string) bool {
+	switch op {
+	case "stringnotequals", "stringnotequalsignorecase", "stringnotlike", "notipaddress",
+		"arnnotequals", "arnnotlike", opNumericNotEquals, "datenotequals":
+		return true
+	}
+
+	return false
 }
 
 // resolveTagKey resolves the aws:PrincipalTag/<key> and aws:RequestTag/<key>
