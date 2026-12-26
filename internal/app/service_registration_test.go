@@ -10,16 +10,16 @@ import (
 
 // TestGetServiceProviders_MatchesServiceDirectories guards against gopherstack-91e0:
 // opsworks had real code, tests, and an "A" PARITY.md grade, but no Provider{} entry
-// in cli.go's getServiceProviders chain at all -- silently unreachable at runtime,
+// in providers.go's getServiceProviders chain at all -- silently unreachable at runtime,
 // which made its parity grade meaningless. This diffs services/*/ against every
-// "&aliasbackend.Provider{}"-shaped entry in cli.go's source, so a new or
+// "&aliasbackend.Provider{}"-shaped entry in providers.go's source, so a new or
 // accidentally-dropped registration fails the build instead of surfacing years later
 // in an audit of a service that was never actually running.
 func TestGetServiceProviders_MatchesServiceDirectories(t *testing.T) {
 	t.Parallel()
 
 	// servicesWithNoProviderEntry lists services/ directories deliberately excluded
-	// from cli.go's getServiceProviders chain, with why. Anything else unwired is the
+	// from providers.go's getServiceProviders chain, with why. Anything else unwired is the
 	// gopherstack-91e0 bug class.
 	servicesWithNoProviderEntry := map[string]string{
 		"qldb":        "AWS deprecated QLDB (EOS 2025-07-31); removed, see services/qldb/README.md",
@@ -42,8 +42,14 @@ func TestGetServiceProviders_MatchesServiceDirectories(t *testing.T) {
 		}
 	}
 
-	src, err := os.ReadFile("internal/app/cli.go")
-	require.NoError(t, err)
+	var src []byte
+
+	for _, p := range []string{"internal/app/providers.go", "internal/app/cli_wiring.go"} {
+		b, readErr := os.ReadFile(p)
+		require.NoError(t, readErr)
+
+		src = append(src, b...)
+	}
 
 	aliasToDir := make(map[string]string)
 	for _, m := range serviceImportRE.FindAllStringSubmatch(string(src), -1) {
@@ -65,6 +71,6 @@ func TestGetServiceProviders_MatchesServiceDirectories(t *testing.T) {
 	}
 
 	require.Equal(t, wantDirs, registeredDirs,
-		"services/*/ directories must exactly match cli.go's registered providers, "+
+		"services/*/ directories must exactly match providers.go's registered providers, "+
 			"minus servicesWithNoProviderEntry's explicit exclusions")
 }
