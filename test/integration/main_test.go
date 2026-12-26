@@ -246,6 +246,25 @@ func dockerfileFor() (string, error) {
 	return "Dockerfile", nil
 }
 
+// useCachedImage points req at the shared tagged test image so no test builds
+// its own copy; it reports whether an existing image was reused.
+func useCachedImage(
+	ctx context.Context, req *testcontainers.ContainerRequest, dockerfile string, logger *slog.Logger,
+) bool {
+	if dockerfile != "Dockerfile.test" {
+		return false
+	}
+
+	reused, err := imagecache.Prepare(ctx, req, preBuiltLinuxBinary, "../../Dockerfile.test")
+	if err != nil {
+		logger.WarnContext(ctx, "image cache unavailable; building image", "error", err)
+
+		return false
+	}
+
+	return reused
+}
+
 // requireStaticELF rejects a binary that isn't ELF at all (e.g. a macOS
 // `task build` artifact) or that carries a PT_INTERP segment, meaning it's
 // dynamically linked against libc and won't run in a `FROM scratch` image.
@@ -381,13 +400,8 @@ func TestMain(m *testing.M) {
 		),
 	}
 
-	if dockerfile == "Dockerfile.test" {
-		reused, cacheErr := imagecache.Prepare(ctx, &req, preBuiltLinuxBinary, "../../Dockerfile.test")
-		if cacheErr != nil {
-			logger.Warn("image cache unavailable; building image", "error", cacheErr)
-		} else if reused {
-			logger.Info("reusing cached test image for identical binary")
-		}
+	if useCachedImage(ctx, &req, dockerfile, logger) {
+		logger.Info("reusing cached test image for identical binary")
 	}
 
 	req.ExposedPorts = append(req.ExposedPorts, gcpExposedPorts()...)

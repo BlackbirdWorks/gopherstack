@@ -9,6 +9,7 @@
 # Options:
 #   --base REF        diff against REF instead of origin/main
 #   --files F...      use these files (rest of argv, or AFFECTED_FILES newline list) instead of git
+# An unresolvable base (or missing origin/main) fails with exit 2 unless files are given.
 # Any change to go.mod/go.sum/go.work/Taskfile.yml/.golangci.yml selects every package.
 # Output: sorted `./dir` lines, empty when nothing is affected. Examples and nested modules are excluded.
 
@@ -16,7 +17,7 @@ set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 
-mode=test
+mode="test"
 base_ref="${LINT_BASE:-}"
 files_given=0
 changed=()
@@ -50,15 +51,18 @@ if [[ $files_given -eq 0 && -n "${AFFECTED_FILES:-}" ]]; then
 fi
 
 if [[ $files_given -eq 0 ]]; then
-  merge_base=""
-  if [[ -n "$base_ref" ]]; then
-    git rev-parse --verify -q "$base_ref" >/dev/null 2>&1 && merge_base=$(git merge-base HEAD "$base_ref")
-  elif git rev-parse --verify -q origin/main >/dev/null 2>&1; then
-    merge_base=$(git merge-base HEAD origin/main)
+  [[ -n "$base_ref" ]] || base_ref=origin/main
+  if ! git rev-parse --verify -q "$base_ref^{commit}" >/dev/null 2>&1; then
+    echo "affected: base ref '$base_ref' does not resolve; fetch it or pass --base REF / --files" >&2
+    exit 2
+  fi
+  if ! merge_base=$(git merge-base HEAD "$base_ref" 2>/dev/null); then
+    echo "affected: no merge base between HEAD and '$base_ref'" >&2
+    exit 2
   fi
   mapfile -t changed < <(
     {
-      [[ -n "$merge_base" ]] && git diff --no-renames --name-only "$merge_base"
+      git diff --no-renames --name-only "$merge_base"
       git diff --no-renames --name-only HEAD
       git ls-files --others --exclude-standard
     } | LC_ALL=C sort -u
@@ -75,7 +79,7 @@ git ls-files --cached --others --exclude-standard -- '*/go.mod' | xargs -r -n1 d
 
 go list -e -f '{{.ImportPath}}|{{.Dir}}|{{len .GoFiles}},{{len .TestGoFiles}},{{len .XTestGoFiles}}|{{join .Imports " "}}|{{join .TestImports " "}} {{join .XTestImports " "}}|{{join .EmbedFiles " "}}' ./... >"$tmp/pkgs"
 
-LC_ALL=C awk -v mode="$mode" -v root="$PWD" -f /dev/fd/3 "$tmp/changed" "$tmp/nested" "$tmp/pkgs" 3<<'AWK' | LC_ALL=C sort -u
+LC_ALL=C awk -v mode="$mode" -v root="$PWD" -v modpath="$(go list -m)" -f /dev/fd/3 "$tmp/changed" "$tmp/nested" "$tmp/pkgs" 3<<'AWK' | LC_ALL=C sort -u
 function walk_up(dir,   d) {
   d = dir
   while (1) {
@@ -84,6 +88,15 @@ function walk_up(dir,   d) {
     if (d !~ /\//) return ""
     sub(/\/[^\/]*$/, "", d)
   }
+}
+function in_nested(dir,   d) {
+  d = dir
+  while (d != "." && d != "") {
+    if (d in nested) return 1
+    if (d !~ /\//) break
+    sub(/\/[^\/]*$/, "", d)
+  }
+  return d in nested
 }
 function mark(d, propagate) {
   if (d == "") return
@@ -105,6 +118,7 @@ FILENAME == ARGV[2] { nested[$0] = 1; next }
   pkgdir[d] = 1
   imps[d] = a[4]
   timps[d] = a[5]
+  allimps[d] = a[4] " " a[5]
   nemb = split(a[6], e, " ")
   for (i = 1; i <= nemb; i++) emb[(d == "." ? "" : d "/") e[i]] = d
 }
@@ -121,15 +135,33 @@ END {
   }
   for (i = 1; i <= nchg; i++) {
     f = chg[i]
-    if (f ~ /\.md$/) continue
-    if (f in emb) { mark(emb[f], 1); continue }
     dir = f
     if (dir !~ /\//) dir = "."; else sub(/\/[^\/]*$/, "", dir)
+    if (f ~ /(^|\/)testdata\//) {
+      td = f
+      sub(/\/?testdata\/.*$/, "", td)
+      mark(walk_up(td == "" ? "." : td), 1)
+      continue
+    }
+    if (f ~ /\.md$/) {
+      if (f !~ /\// || f ~ /^(docs|services)\//) mark(("test/guards" in pkgdir) ? "test/guards" : "", 0)
+      if (f ~ /^services\//) mark(walk_up(dir), 0)
+      continue
+    }
+    if (f in emb) { mark(emb[f], 1); continue }
     if (f ~ /\.go$/) {
       if (dir in pkgdir) mark(dir, f !~ /_test\.go$/)
+      else if (dir != "." && !in_nested(dir) && dir !~ /^examples(\/|$)/) gone[dir] = 1
       continue
     }
     mark(walk_up(dir), 1)
+  }
+  for (g in gone) {
+    gp = modpath "/" g
+    for (d in pkgdir) {
+      n = split(allimps[d], im, " ")
+      for (j = 1; j <= n; j++) if (im[j] == gp) mark(d, 1)
+    }
   }
   for (d in pkgdir) {
     n = split(imps[d], im, " ")

@@ -20,7 +20,7 @@ func validateTagSpecifications(vals url.Values) error {
 
 	for name, vs := range vals {
 		m := tagSpecKeyRE.FindStringSubmatch(name)
-		if m == nil || len(vs) == 0 || vs[0] == "" {
+		if m == nil || len(vs) == 0 || vs[0] == "" || tagspkg.IsPinnedIDKey(vs[0]) {
 			continue
 		}
 

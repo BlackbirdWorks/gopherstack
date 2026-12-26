@@ -1,5 +1,6 @@
 // Package imagecache lets container-backed test suites reuse a Docker image
 // built from an identical bin/gopherstack-linux instead of rebuilding it.
+// Images are never removed here; reclaim space with `docker rmi $(docker images gopherstack-test -q)`.
 package imagecache
 
 import (
@@ -9,9 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 
-	"github.com/moby/moby/client"
 	"github.com/testcontainers/testcontainers-go"
 )
 
@@ -20,7 +19,7 @@ const Repo = "gopherstack-test"
 
 const hashLen = 16
 
-// Hash digests the binary and the Dockerfile; any change yields a new tag.
+// Hash digests content and permission bits of the Dockerfile and binary; any change yields a new tag.
 func Hash(binPath, dockerfilePath string) (string, error) {
 	h := sha256.New()
 
@@ -30,6 +29,14 @@ func Hash(binPath, dockerfilePath string) (string, error) {
 			return "", fmt.Errorf("imagecache: open %s: %w", p, err)
 		}
 
+		info, statErr := f.Stat()
+		if statErr != nil {
+			_ = f.Close()
+
+			return "", fmt.Errorf("imagecache: stat %s: %w", p, statErr)
+		}
+
+		_, _ = fmt.Fprintf(h, "%o:", info.Mode().Perm())
 		_, copyErr := io.Copy(h, f)
 		_ = f.Close()
 
@@ -82,25 +89,5 @@ func Prepare(
 	exists := err == nil
 	Apply(req, hash, exists)
 
-	if !exists {
-		pruneStale(ctx, cli, hash)
-	}
-
 	return exists, nil
-}
-
-// pruneStale drops older tags of Repo; images in use refuse removal and stay.
-func pruneStale(ctx context.Context, cli *testcontainers.DockerClient, keepHash string) {
-	imgs, err := cli.ImageList(ctx, client.ImageListOptions{Filters: client.Filters{}.Add("reference", Repo)})
-	if err != nil {
-		return
-	}
-
-	for _, img := range imgs.Items {
-		for _, tag := range img.RepoTags {
-			if tag != Ref(keepHash) && strings.HasPrefix(tag, Repo+":") {
-				_, _ = cli.ImageRemove(ctx, tag, client.ImageRemoveOptions{})
-			}
-		}
-	}
 }

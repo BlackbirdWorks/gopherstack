@@ -3,6 +3,7 @@ package integration_test
 import (
 	"bytes"
 	"encoding/json/v2"
+	"log/slog"
 	"net/http"
 	"testing"
 	"time"
@@ -62,6 +63,8 @@ func startChaosContainer(t *testing.T) string {
 			WithStatusCodeMatcher(func(status int) bool { return status == 200 }).
 			WithStartupTimeout(60 * time.Second),
 	}
+
+	useCachedImage(ctx, &req, dockerfile, slog.Default())
 
 	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		ContainerRequest: req,

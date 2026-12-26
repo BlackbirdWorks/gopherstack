@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Selection logic of scripts/affected.sh against a synthetic module (independent of the real diff).
 set -uo pipefail
-script="$(git rev-parse --show-toplevel)/scripts/affected.sh"
+script="${AFFECTED_SCRIPT:-$(git rev-parse --show-toplevel)/scripts/affected.sh}"
 w=$(mktemp -d)
 trap 'rm -rf "$w"' EXIT
 cd "$w" || exit 1
@@ -53,6 +53,42 @@ check "nested module excluded" "" --test --files nested/sub/s.go
 check "nothing changed" "" --test --files ""
 out=$(AFFECTED_FILES=$'a/a.go\nd/d.go' bash "$script" --build | tr '\n' ' ')
 [[ "$out" == "./a ./b ./d " ]] || { echo "FAIL: env list: [$out]"; fail=1; }
+
+check_fails() {
+  local desc="$1" want_re="$2"
+  shift 2
+  local out rc
+  out=$(bash "$script" "$@" 2>&1)
+  rc=$?
+  if [[ $rc -eq 0 || ! "$out" =~ $want_re ]]; then
+    echo "FAIL: $desc: rc=$rc out=[$out]"
+    fail=1
+  fi
+}
+
+check_fails "unresolved base fails" "does not resolve" --test --base no-such-ref
+check_fails "missing origin/main fails" "does not resolve" --test
+check "files bypass base check" "./a" --direct --files a/a.go
+
+mkdir -p e/testdata/svc g h
+printf '# fixture\n' >e/testdata/svc/PARITY.md
+printf 'package svc\n' >e/testdata/svc/handler.go
+printf 'package g\n' >g/g.go
+printf 'package h\n\nimport _ "ex.test/m/g"\n' >h/h.go
+printf '# guards\n' >README.md
+mk test/guards
+git add -A && git -c user.email=t@t -c user.name=t commit -qm more
+
+check "testdata md selects owner" "./e" --direct --files e/testdata/svc/PARITY.md
+check "testdata go selects owner" "./e" --direct --files e/testdata/svc/handler.go
+check "root md selects guards" "./test/guards" --direct --files README.md
+git tag base0 HEAD
+printf 'package d\n\nvar X = 1\n' >d/d.go
+git -c user.email=t@t -c user.name=t commit -qam bump
+check "explicit base picks branch changes" "./d" --direct --base base0
+rm -rf g
+check "deleted imported pkg selects importer" "./h" --direct --files g/g.go
+check "deleted unimported pkg selects nothing" "" --direct --files zz/zz.go
 
 [[ $fail -eq 0 ]] && echo PASS
 exit $fail

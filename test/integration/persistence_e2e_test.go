@@ -2,6 +2,7 @@ package integration_test
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"slices"
 	"testing"
@@ -46,6 +47,8 @@ func startPersistenceContainer(t *testing.T, dataDir string) (testcontainers.Con
 			WithStatusCodeMatcher(func(status int) bool { return status == 200 }).
 			WithStartupTimeout(60 * time.Second),
 	}
+
+	useCachedImage(ctx, &req, dockerfile, slog.Default())
 
 	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		ContainerRequest: req,

@@ -61,6 +61,36 @@ func TestHash(t *testing.T) {
 	})
 }
 
+func TestHashFileMode(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		modeA      os.FileMode
+		modeB      os.FileMode
+		wantEquals bool
+	}{
+		{name: "same mode", modeA: 0o700, modeB: 0o700, wantEquals: true},
+		{name: "mode changed", modeA: 0o700, modeB: 0o755},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ba, da := writeInputs(t, "x", "d")
+			bb, db := writeInputs(t, "x", "d")
+			require.NoError(t, os.Chmod(ba, tt.modeA))
+			require.NoError(t, os.Chmod(bb, tt.modeB))
+			ha, err := imagecache.Hash(ba, da)
+			require.NoError(t, err)
+			hb, err := imagecache.Hash(bb, db)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantEquals, ha == hb)
+		})
+	}
+}
+
 func TestApply(t *testing.T) {
 	t.Parallel()
 

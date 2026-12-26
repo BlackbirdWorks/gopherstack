@@ -75,8 +75,10 @@ func validateSecurityGroupRule(rule SecurityGroupRule) error {
 		return protoErr
 	}
 
-	if portErr := validateRulePorts(rule, portBased); portErr != nil {
-		return portErr
+	if !isAllProtocol(rule.Protocol) {
+		if portErr := validateRulePorts(rule, portBased); portErr != nil {
+			return portErr
+		}
 	}
 
 	if rule.IPRange != "" {
