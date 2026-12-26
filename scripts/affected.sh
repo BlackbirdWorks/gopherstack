@@ -6,6 +6,7 @@
 #   --test   (default) changed pkgs + reverse deps, including via test imports
 #   --build  changed pkgs + reverse deps via normal imports
 #   --direct changed pkgs only
+#   --include-examples  also select root-module packages under examples/ (nested example modules stay excluded)
 # Options:
 #   --base REF        diff against REF instead of origin/main
 #   --files F...      use these files (rest of argv, or AFFECTED_FILES newline list) instead of git
@@ -18,6 +19,7 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 mode="test"
+include_examples=0
 base_ref="${LINT_BASE:-}"
 files_given=0
 changed=()
@@ -26,6 +28,10 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --direct | --build | --test)
       mode="${1#--}"
+      shift
+      ;;
+    --include-examples)
+      include_examples=1
       shift
       ;;
     --base)
@@ -79,7 +85,7 @@ git ls-files --cached --others --exclude-standard -- '*/go.mod' | xargs -r -n1 d
 
 go list -e -f '{{.ImportPath}}|{{.Dir}}|{{len .GoFiles}},{{len .TestGoFiles}},{{len .XTestGoFiles}}|{{join .Imports " "}}|{{join .TestImports " "}} {{join .XTestImports " "}}|{{join .EmbedFiles " "}}' ./... >"$tmp/pkgs"
 
-LC_ALL=C awk -v mode="$mode" -v root="$PWD" -v modpath="$(go list -m)" -f /dev/fd/3 "$tmp/changed" "$tmp/nested" "$tmp/pkgs" 3<<'AWK' | LC_ALL=C sort -u
+LC_ALL=C awk -v mode="$mode" -v incex="$include_examples" -v root="$PWD" -v modpath="$(go list -m)" -f /dev/fd/3 "$tmp/changed" "$tmp/nested" "$tmp/pkgs" 3<<'AWK' | LC_ALL=C sort -u
 function walk_up(dir,   d) {
   d = dir
   while (1) {
@@ -112,7 +118,7 @@ FILENAME == ARGV[2] { nested[$0] = 1; next }
   if (d == root) d = "."
   else if (index(d, root "/") == 1) d = substr(d, length(root) + 2)
   else next
-  if (d ~ /^examples(\/|$)/) next
+  if (!incex && d ~ /^examples(\/|$)/) next
   ip[a[1]] = d
   if (a[3] !~ /^0,/) hasgo[d] = 1
   pkgdir[d] = 1
@@ -152,7 +158,7 @@ END {
     if (f in emb) { mark(emb[f], 1); continue }
     if (f ~ /\.go$/) {
       if (dir in pkgdir) mark(dir, f !~ /_test\.go$/)
-      else if (dir != "." && !in_nested(dir) && dir !~ /^examples(\/|$)/) gone[dir] = 1
+      else if (dir != "." && !in_nested(dir) && (incex || dir !~ /^examples(\/|$)/)) gone[dir] = 1
       continue
     }
     mark(walk_up(dir), 1)
