@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/gopherstack/test/internal/buildcheck"
+	"github.com/blackbirdworks/gopherstack/test/internal/imagecache"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -226,6 +227,12 @@ func TestMain(m *testing.M) {
 		WaitingFor: wait.ForHTTP("/").
 			WithStatusCodeMatcher(func(_ int) bool { return true }).
 			WithStartupTimeout(60 * time.Second),
+	}
+
+	if dockerfile == "Dockerfile.test" {
+		if _, cacheErr := imagecache.Prepare(ctx, &req, binPath, "../../Dockerfile.test"); cacheErr != nil {
+			logger.Warn("image cache unavailable; building image", "error", cacheErr)
+		}
 	}
 
 	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{

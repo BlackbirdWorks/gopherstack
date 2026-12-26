@@ -83,10 +83,9 @@ func TestStopStackSetOperation_RealClient(t *testing.T) {
 
 // TestStopStackSetOperation_AlreadySucceeded_RealClient covers the reachable
 // counterpart to TestStopStackSetOperation_RealClient above: gopherstack-b3pm
-// confirmed (see PARITY.md) that every stack-set operation this backend
-// records completes synchronously as SUCCEEDED, so a real caller can never
-// observe RUNNING -- the only outcome StopStackSetOperation can produce
-// through any public call sequence is "stop a non-RUNNING operation". Real
+// stops an operation only after it has finished (the worker runs it on a
+// goroutine, so the test waits for it), which StopStackSetOperation must
+// reject as "stop a non-RUNNING operation". Real
 // AWS's modeled error set for this op (cloudformation@v1.76.1
 // deserializers.go, awsAwsquery_deserializeOpErrorStopStackSetOperation) is
 // exactly {InvalidOperationException, OperationNotFoundException,
@@ -162,6 +161,12 @@ func TestStopStackSetOperation_AlreadySucceeded_RealClient(t *testing.T) {
 
 			opID := tt.triggerOp(t, client, stackSetName)
 			require.NotEmpty(t, opID)
+
+			backend.WaitForStackSetOperations()
+
+			op, err := backend.DescribeStackSetOperation(stackSetName, opID)
+			require.NoError(t, err)
+			require.Equal(t, opStatusSucceeded, op.Status)
 
 			_, err = client.StopStackSetOperation(t.Context(), &cfnsdk.StopStackSetOperationInput{
 				StackSetName: aws.String(stackSetName),

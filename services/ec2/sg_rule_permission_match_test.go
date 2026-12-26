@@ -98,17 +98,9 @@ func TestSecurityGroupRuleTags_RevokeByPermissionDropsEveryMatch(t *testing.T) {
 				authorizeTaggedRule(t, c, gid, egress, 443, ruleTagSpec("n", "b")).SecurityGroupRuleId,
 			)
 
-			_, err := c.ModifySecurityGroupRules(t.Context(), &ec2sdk.ModifySecurityGroupRulesInput{
-				GroupId: aws.String(gid),
-				SecurityGroupRules: []types.SecurityGroupRuleUpdate{{
-					SecurityGroupRuleId: aws.String(ruleB),
-					SecurityGroupRule: &types.SecurityGroupRuleRequest{
-						IpProtocol: aws.String("tcp"), FromPort: aws.Int32(80), ToPort: aws.Int32(80),
-						CidrIpv4: aws.String("10.0.0.0/8"),
-					},
-				}},
-			})
-			require.NoError(t, err)
+			duplicateRuleViaSnapshot(t, b, ruleB, 80)
+
+			var err error
 
 			perms := []types.IpPermission{{
 				IpProtocol: aws.String("tcp"), FromPort: aws.Int32(80), ToPort: aws.Int32(80),

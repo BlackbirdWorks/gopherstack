@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 var (
@@ -184,11 +185,11 @@ func validateTags(tags map[string]string) error {
 
 	for k, v := range tags {
 		switch {
-		case k == "" || len(k) > maxTagKeyLen:
+		case k == "" || utf8.RuneCountInString(k) > maxTagKeyLen:
 			return fmt.Errorf("%w: tag keys must be 1-%d characters", ErrInvalidParameter, maxTagKeyLen)
 		case strings.HasPrefix(strings.ToLower(k), "aws:"):
 			return fmt.Errorf("%w: tag keys starting with 'aws:' are reserved for internal use", ErrInvalidParameter)
-		case len(v) > maxTagValueLen:
+		case utf8.RuneCountInString(v) > maxTagValueLen:
 			return fmt.Errorf("%w: tag values must be at most %d characters", ErrInvalidParameter, maxTagValueLen)
 		}
 	}

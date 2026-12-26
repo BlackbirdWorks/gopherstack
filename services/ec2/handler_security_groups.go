@@ -551,18 +551,19 @@ func sgRuleDetailItemsFrom(details []*SecurityGroupRuleDetail) []sgRuleDetailIte
 	items := make([]sgRuleDetailItem, 0, len(details))
 	for _, d := range details {
 		items = append(items, sgRuleDetailItem{
-			SecurityGroupRuleID: d.SecurityGroupRuleID,
-			GroupID:             d.GroupID,
-			Protocol:            d.Protocol,
-			CIDRIPv4:            d.CIDRIPv4,
-			CIDRIPv6:            d.CIDRIPv6,
-			PrefixListID:        d.PrefixListID,
-			ReferencedGroupInfo: referencedGroupInfoFor(d),
-			Description:         d.Description,
-			FromPort:            d.FromPort,
-			ToPort:              d.ToPort,
-			IsEgress:            d.IsEgress,
-			TagSet:              tagItemsFromMap(d.Tags),
+			SecurityGroupRuleID:  d.SecurityGroupRuleID,
+			SecurityGroupRuleARN: d.SecurityGroupRuleARN,
+			GroupID:              d.GroupID,
+			Protocol:             d.Protocol,
+			CIDRIPv4:             d.CIDRIPv4,
+			CIDRIPv6:             d.CIDRIPv6,
+			PrefixListID:         d.PrefixListID,
+			ReferencedGroupInfo:  referencedGroupInfoFor(d),
+			Description:          d.Description,
+			FromPort:             d.FromPort,
+			ToPort:               d.ToPort,
+			IsEgress:             d.IsEgress,
+			TagSet:               tagItemsFromMap(d.Tags),
 		})
 	}
 
@@ -931,10 +932,9 @@ func toIPPermissionItems(rules []SecurityGroupRule) []ipPermissionItem {
 	items := make([]ipPermissionItem, 0, len(rules))
 
 	for _, r := range rules {
-		item := ipPermissionItem{
-			IPProtocol: r.Protocol,
-			FromPort:   r.FromPort,
-			ToPort:     r.ToPort,
+		item := ipPermissionItem{IPProtocol: r.Protocol}
+		if !isAllProtocol(r.Protocol) {
+			item.FromPort, item.ToPort = &r.FromPort, &r.ToPort
 		}
 
 		switch {
@@ -990,12 +990,12 @@ type prefixListIDItem struct {
 
 type ipPermissionItem struct {
 	IPProtocol    string                `xml:"ipProtocol"`
+	FromPort      *int                  `xml:"fromPort,omitempty"`
+	ToPort        *int                  `xml:"toPort,omitempty"`
 	IPRanges      []ipRangeItem         `xml:"ipRanges>item,omitempty"`
 	IPv6Ranges    []ipv6RangeItem       `xml:"ipv6Ranges>item,omitempty"`
 	PrefixListIDs []prefixListIDItem    `xml:"prefixListIds>item,omitempty"`
 	Groups        []userIDGroupPairItem `xml:"groups>item,omitempty"`
-	FromPort      int                   `xml:"fromPort"`
-	ToPort        int                   `xml:"toPort"`
 }
 
 type sgItem struct {

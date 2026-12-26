@@ -700,6 +700,10 @@ func (h *Handler) dispatch(action string, vals url.Values, reqID string) (any, e
 		return nil, fmt.Errorf("%w: %s is not a supported EC2 action", ErrInvalidParameter, action)
 	}
 
+	if err := validateTagSpecifications(vals); err != nil {
+		return nil, err
+	}
+
 	if vals.Get("DryRun") == ec2BooleanTrue {
 		return nil, ErrDryRunOperation
 	}
@@ -1152,15 +1156,19 @@ func parseEC2TagKeys(vals url.Values) []string {
 	return keys
 }
 
-// parseTagSpecification extracts tags from TagSpecification.N.Tag.M.Key/Value form values
-// for a specific resourceType (e.g. resourceTypeVPC, "subnet", "instance", "security-group").
-// Terraform and the AWS SDK send inline tags this way during resource creation.
-// Returns a map of tag keys to values for the matched resource type, or an empty map if none found.
+// parseTagSpecification extracts the tags of the TagSpecification.N entries whose
+// ResourceType is resourceType. ID-pinning keys are consumed, never returned.
 func parseTagSpecification(vals url.Values, resourceType string) map[string]string {
+	return parseTagSpecTags(vals, "TagSpecification", resourceType)
+}
+
+// parseTagSpecTags is the one tag-spec parser: prefix is the request field
+// ("TagSpecification", "TagSpecifications", "SpotFleetRequestConfig.TagSpecification").
+func parseTagSpecTags(vals url.Values, prefix, resourceType string) map[string]string {
 	tags := make(map[string]string)
 
 	for i := 1; i <= maxTagsPerRequest; i++ {
-		rt := vals.Get(fmt.Sprintf("TagSpecification.%d.ResourceType", i))
+		rt := vals.Get(fmt.Sprintf("%s.%d.ResourceType", prefix, i))
 		if rt == "" {
 			break
 		}
@@ -1170,7 +1178,7 @@ func parseTagSpecification(vals url.Values, resourceType string) map[string]stri
 		}
 
 		for j := 1; j <= maxTagsPerRequest; j++ {
-			key := vals.Get(fmt.Sprintf("TagSpecification.%d.Tag.%d.Key", i, j))
+			key := vals.Get(fmt.Sprintf("%s.%d.Tag.%d.Key", prefix, i, j))
 			if key == "" {
 				break
 			}
@@ -1179,7 +1187,7 @@ func parseTagSpecification(vals url.Values, resourceType string) map[string]stri
 				continue
 			}
 
-			tags[key] = vals.Get(fmt.Sprintf("TagSpecification.%d.Tag.%d.Value", i, j))
+			tags[key] = vals.Get(fmt.Sprintf("%s.%d.Tag.%d.Value", prefix, i, j))
 		}
 	}
 

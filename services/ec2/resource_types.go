@@ -163,13 +163,52 @@ var resourceTypePrefixes = []resourceTypePrefix{
 
 // resourceTypeByID infers the EC2 resource type from the ID prefix.
 func resourceTypeByID(id string) string {
-	for _, e := range resourceTypePrefixes {
-		if strings.HasPrefix(id, e.prefix) {
-			return e.rtype
-		}
+	if rtype, ok := knownResourceType(id); ok {
+		return rtype
 	}
 
 	return "resource"
+}
+
+func knownResourceType(id string) (string, bool) {
+	rtype, _, ok := matchResourcePrefix(id)
+
+	return rtype, ok
+}
+
+func matchResourcePrefix(id string) (string, string, bool) {
+	for _, e := range resourceTypePrefixes {
+		if strings.HasPrefix(id, e.prefix) {
+			return e.rtype, e.prefix, true
+		}
+	}
+
+	return "", "", false
+}
+
+// unprunablePrefixes are listed prefixes whose existence check is not known to
+// cover every store holding them: tgw-attach- ids also come from attachment
+// kinds resourceExistsLocked does not read, and agfi- ids are never stored.
+//
+//nolint:gochecknoglobals // lookup set
+var unprunablePrefixes = map[string]bool{"tgw-attach-": true, "agfi-": true}
+
+// pruneOrphanTagsLocked drops tags of resources of an audited type that no
+// longer exist (left by snapshots written before delete paths cleaned tags).
+// Ids with an unknown or unprunable prefix, or with extra dashes after the
+// prefix (sub-kinds the table does not list), are kept. Must be called with
+// b.mu held, after every table is restored.
+func (b *InMemoryBackend) pruneOrphanTagsLocked() {
+	for id := range b.tags {
+		_, prefix, known := matchResourcePrefix(id)
+		if !known || unprunablePrefixes[prefix] || strings.Contains(id[len(prefix):], "-") {
+			continue
+		}
+
+		if !b.resourceExistsLocked(id) && !b.recycleBinVolumes.Has(id) && !b.recycleBinImages.Has(id) {
+			delete(b.tags, id)
+		}
+	}
 }
 
 // resourceExistsLocked reports whether id refers to any known EC2 resource.

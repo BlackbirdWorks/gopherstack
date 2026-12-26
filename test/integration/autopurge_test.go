@@ -2,6 +2,7 @@ package integration_test
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -42,6 +43,8 @@ func startPurgeContainer(t *testing.T, ttl string) (testcontainers.Container, st
 			WithStatusCodeMatcher(func(status int) bool { return status == 200 }).
 			WithStartupTimeout(60 * time.Second),
 	}
+
+	useCachedImage(ctx, &req, dockerfile, slog.Default())
 
 	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		ContainerRequest: req,

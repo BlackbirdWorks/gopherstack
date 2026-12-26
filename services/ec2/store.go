@@ -863,6 +863,7 @@ func (b *InMemoryBackend) Reset() {
 		Name:        defaultSecurityGroupName,
 		Description: defaultSecurityGroupDescription,
 		VPCID:       vpcDefaultName,
+		EgressRules: seededDefaultEgressRules(),
 	})
 	b.indexSGLocked("sg-default", vpcDefaultName)
 	b.createMainRouteTableLocked(routeTableDefaultID, vpcDefaultName, "172.31.0.0/16")
@@ -1040,6 +1041,7 @@ func (b *InMemoryBackend) initDefaults() {
 		Name:        defaultSecurityGroupName,
 		Description: defaultSecurityGroupDescription,
 		VPCID:       defaultVPCID,
+		EgressRules: seededDefaultEgressRules(),
 	})
 	b.indexSGLocked(defaultSGID, defaultVPCID)
 }

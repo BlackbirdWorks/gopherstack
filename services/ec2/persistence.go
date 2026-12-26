@@ -229,6 +229,7 @@ func (b *InMemoryBackend) Restore(ctx context.Context, data []byte) error {
 	b.restoreNewFamilyFields(&snap)
 	b.restoreParityFinalFields(&snap)
 	b.restoreParity4Fields(&snap)
+	b.pruneOrphanTagsLocked()
 
 	return nil
 }

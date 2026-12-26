@@ -529,6 +529,7 @@ Each service links to a page with its audited operations and known gaps, generat
 task --list         # all targets
 task test           # unit tests (-race -short)
 task lint-changed   # lint packages touched by the branch
+task test-affected  # inner loop: tests for packages the diff affects (also build-affected, vet-affected)
 task docs           # regenerate the service table above and services/*/README.md
 task pgo            # regenerate default.pgo (profile-guided optimization)
 ```

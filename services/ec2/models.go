@@ -759,19 +759,20 @@ type StoredNetworkACL struct {
 
 type SecurityGroupRuleDetail struct {
 	// Tags is a read-time copy of the shared tag store, never persisted from here.
-	Tags                map[string]string `json:"tags,omitempty"`
-	SecurityGroupRuleID string            `json:"securityGroupRuleID,omitempty"`
-	GroupID             string            `json:"groupID,omitempty"`
-	Protocol            string            `json:"protocol,omitempty"`
-	CIDRIPv4            string            `json:"cidrIpv4,omitempty"`
-	CIDRIPv6            string            `json:"cidrIpv6,omitempty"`
-	PrefixListID        string            `json:"prefixListId,omitempty"`
-	ReferencedGroupID   string            `json:"referencedGroupId,omitempty"`
-	ReferencedGroupUser string            `json:"referencedGroupUser,omitempty"`
-	Description         string            `json:"description,omitempty"`
-	FromPort            int               `json:"fromPort,omitempty"`
-	ToPort              int               `json:"toPort,omitempty"`
-	IsEgress            bool              `json:"isEgress,omitempty"`
+	Tags                 map[string]string `json:"tags,omitempty"`
+	SecurityGroupRuleID  string            `json:"securityGroupRuleID,omitempty"`
+	SecurityGroupRuleARN string            `json:"securityGroupRuleArn,omitempty"`
+	GroupID              string            `json:"groupID,omitempty"`
+	Protocol             string            `json:"protocol,omitempty"`
+	CIDRIPv4             string            `json:"cidrIpv4,omitempty"`
+	CIDRIPv6             string            `json:"cidrIpv6,omitempty"`
+	PrefixListID         string            `json:"prefixListId,omitempty"`
+	ReferencedGroupID    string            `json:"referencedGroupId,omitempty"`
+	ReferencedGroupUser  string            `json:"referencedGroupUser,omitempty"`
+	Description          string            `json:"description,omitempty"`
+	FromPort             int               `json:"fromPort,omitempty"`
+	ToPort               int               `json:"toPort,omitempty"`
+	IsEgress             bool              `json:"isEgress,omitempty"`
 }
 
 // Additional errors for refinement 2 operations.
