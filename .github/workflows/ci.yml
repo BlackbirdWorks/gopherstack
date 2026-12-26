@@ -76,7 +76,7 @@ jobs:
           swap-storage: true
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        uses: BlackbirdWorks/toolkit/actions/setup-go-env@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           sudo: "true"
           vars: GOTMPDIR,TMPDIR,GOCACHE,GOLANGCI_LINT_CACHE
@@ -123,26 +123,26 @@ jobs:
             gocache-lint-${{ runner.os }}-
 
       - name: Download Go modules (retry proxy stream errors)
-        uses: BlackbirdWorks/toolkit@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           args: retry --attempts 5 --pause 15s -- go mod download
 
       # Safety net: a shard peaks near 10 GB on a 16 GB runner; kept until real-runner numbers show it is unneeded.
       - name: Add swap
-        uses: BlackbirdWorks/toolkit@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           args: runner swap --size 16G --path /mnt/lint.swap --replace --sudo
 
       # Version and release URL come from .github/tools.yaml (reads GOLANGCI_LINT_VERSION in Taskfile.yml); SHA-256 verified.
       - name: Install golangci-lint
-        uses: BlackbirdWorks/toolkit/actions/tool-install@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit/actions/tool-install@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           manifest: .github/tools.yaml
           tools: golangci-lint
 
       - name: Verify shard split covers every package
         if: matrix.shard == 0
-        uses: BlackbirdWorks/toolkit/actions/shard@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit/actions/shard@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           check: "true"
           strategy: loc
@@ -152,7 +152,7 @@ jobs:
 
       - name: Compute lint shard packages
         id: lint-pkgs
-        uses: BlackbirdWorks/toolkit/actions/shard@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit/actions/shard@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           strategy: loc
           index: ${{ matrix.shard }}
@@ -217,7 +217,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Require every lint shard to succeed
-        uses: BlackbirdWorks/toolkit/actions/ci-ok@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit/actions/ci-ok@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           needs: ${{ toJSON(needs) }}
           summary: "true"
@@ -244,7 +244,7 @@ jobs:
           swap-storage: false
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        uses: BlackbirdWorks/toolkit/actions/setup-go-env@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           sudo: "true"
           vars: GOTMPDIR,TMPDIR,GOCACHE
@@ -277,7 +277,7 @@ jobs:
             gocache-check-${{ runner.os }}-
 
       - name: Download Go modules (retry proxy stream errors)
-        uses: BlackbirdWorks/toolkit@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           args: retry --attempts 5 --pause 15s -- go mod download
 
@@ -334,7 +334,7 @@ jobs:
           fetch-depth: 2
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        uses: BlackbirdWorks/toolkit/actions/setup-go-env@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           sudo: "true"
           vars: GOTMPDIR,TMPDIR,GOCACHE
@@ -367,7 +367,7 @@ jobs:
             gocache-check-${{ runner.os }}-
 
       - name: Download Go modules (retry proxy stream errors)
-        uses: BlackbirdWorks/toolkit@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           args: retry --attempts 5 --pause 15s -- go mod download
 
@@ -396,7 +396,7 @@ jobs:
           token: ${{ env.GH_CI_TOKEN }}
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        uses: BlackbirdWorks/toolkit/actions/setup-go-env@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           sudo: "true"
           vars: GOTMPDIR,TMPDIR,GOCACHE
@@ -415,7 +415,7 @@ jobs:
           key: gomod-${{ runner.os }}-${{ hashFiles('go.sum') }}
 
       - name: Download Go modules (retry proxy stream errors)
-        uses: BlackbirdWorks/toolkit@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           args: retry --attempts 5 --pause 15s -- go mod download
 
@@ -447,7 +447,7 @@ jobs:
         run: task docs
 
       - name: Fail if docs are out of date
-        uses: BlackbirdWorks/toolkit@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           args: github drift --mode fail --paths .
 
@@ -475,7 +475,7 @@ jobs:
           swap-storage: false
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        uses: BlackbirdWorks/toolkit/actions/setup-go-env@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           sudo: "true"
           vars: GOTMPDIR,TMPDIR,GOCACHE
@@ -508,7 +508,7 @@ jobs:
             gocache-check-${{ runner.os }}-
 
       - name: Download Go modules (retry proxy stream errors)
-        uses: BlackbirdWorks/toolkit@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           args: retry --attempts 5 --pause 15s -- go mod download
 
@@ -526,7 +526,7 @@ jobs:
       # Binary mode emits identical stacks (schema requires unique items) and no
       # locations (code scanning requires one); anchor to go.mod:1 like source mode.
       - name: Normalize SARIF for code scanning
-        uses: BlackbirdWorks/toolkit@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           args: check sarif-normalize govulncheck-raw.sarif --output govulncheck.sarif
 
@@ -556,7 +556,7 @@ jobs:
           swap-storage: false
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        uses: BlackbirdWorks/toolkit/actions/setup-go-env@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           sudo: "true"
           vars: GOTMPDIR,TMPDIR,GOCACHE
@@ -575,7 +575,7 @@ jobs:
           key: gomod-${{ runner.os }}-${{ hashFiles('go.sum') }}
 
       - name: Download Go modules (retry proxy stream errors)
-        uses: BlackbirdWorks/toolkit@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           args: retry --attempts 5 --pause 15s -- go mod download
 
@@ -614,7 +614,7 @@ jobs:
           swap-storage: false
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        uses: BlackbirdWorks/toolkit/actions/setup-go-env@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           sudo: "true"
           vars: GOTMPDIR,TMPDIR,GOCACHE
@@ -633,7 +633,7 @@ jobs:
           key: gomod-${{ runner.os }}-${{ hashFiles('go.sum') }}
 
       - name: Download Go modules (retry proxy stream errors)
-        uses: BlackbirdWorks/toolkit@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           args: retry --attempts 5 --pause 15s -- go mod download
 
@@ -652,7 +652,7 @@ jobs:
       # packages each chunk tests are split.
       - name: Compute package shard for chunk
         id: pkgs
-        uses: BlackbirdWorks/toolkit/actions/shard@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit/actions/shard@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           index: ${{ matrix.chunk }}
           total: "4"
@@ -663,7 +663,7 @@ jobs:
       # pull mid-test surfaces as a failed DB instance (gopherstack-vl8f4).
       - name: Pre-pull RDS engine images
         if: contains(steps.pkgs.outputs.pkgs, 'services/rds ') || endsWith(steps.pkgs.outputs.pkgs, 'services/rds')
-        uses: BlackbirdWorks/toolkit/actions/docker-pull@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit/actions/docker-pull@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           images: postgres:17 postgis/postgis:17-3.5 pgvector/pgvector:0.8.6-pg17-bookworm mysql:8.4 mariadb:11.4
 
@@ -715,7 +715,7 @@ jobs:
           swap-storage: false
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        uses: BlackbirdWorks/toolkit/actions/setup-go-env@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           sudo: "true"
           vars: GOTMPDIR,TMPDIR,GOCACHE
@@ -748,7 +748,7 @@ jobs:
             gocache-static-${{ runner.os }}-
 
       - name: Download Go modules (retry proxy stream errors)
-        uses: BlackbirdWorks/toolkit@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           args: retry --attempts 5 --pause 15s -- go mod download
 
@@ -795,7 +795,7 @@ jobs:
           swap-storage: false
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        uses: BlackbirdWorks/toolkit/actions/setup-go-env@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           sudo: "true"
           vars: GOTMPDIR,TMPDIR,GOCACHE
@@ -840,7 +840,7 @@ jobs:
             gocache-integration-${{ runner.os }}-
 
       - name: Download Go modules (retry proxy stream errors)
-        uses: BlackbirdWorks/toolkit@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           args: retry --attempts 5 --pause 15s -- go mod download
 
@@ -855,7 +855,7 @@ jobs:
 
       - name: Compute test pattern for chunk
         id: tests
-        uses: BlackbirdWorks/toolkit/actions/shard@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit/actions/shard@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           mode: tests
           index: ${{ matrix.chunk }}
@@ -912,7 +912,7 @@ jobs:
           swap-storage: false
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        uses: BlackbirdWorks/toolkit/actions/setup-go-env@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           sudo: "true"
           vars: GOTMPDIR,TMPDIR,GOCACHE
@@ -1008,7 +1008,7 @@ jobs:
           swap-storage: false
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        uses: BlackbirdWorks/toolkit/actions/setup-go-env@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           sudo: "true"
           vars: GOTMPDIR,TMPDIR,GOCACHE
@@ -1053,7 +1053,7 @@ jobs:
             gocache-terraform-${{ runner.os }}-
 
       - name: Download Go modules (retry proxy stream errors)
-        uses: BlackbirdWorks/toolkit@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           args: retry --attempts 5 --pause 15s -- go mod download
 
@@ -1098,7 +1098,7 @@ jobs:
       # directory deeper, so each needs its own path (the scan is not recursive).
       - name: Compute test pattern for chunk
         id: tests
-        uses: BlackbirdWorks/toolkit/actions/shard@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit/actions/shard@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           mode: tests
           index: ${{ matrix.chunk }}
@@ -1146,7 +1146,7 @@ jobs:
           swap-storage: false
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        uses: BlackbirdWorks/toolkit/actions/setup-go-env@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           sudo: "true"
           vars: GOTMPDIR,TMPDIR,GOCACHE
@@ -1165,7 +1165,7 @@ jobs:
           key: gomod-${{ runner.os }}-${{ hashFiles('go.sum') }}
 
       - name: Download Go modules (retry proxy stream errors)
-        uses: BlackbirdWorks/toolkit@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           args: retry --attempts 5 --pause 15s -- go mod download
 
@@ -1208,7 +1208,7 @@ jobs:
 
       - name: Compute coverpkg list
         id: pkgs
-        uses: BlackbirdWorks/toolkit/actions/shard@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit/actions/shard@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           total: "1"
           emit-coverpkgs: "true"
@@ -1245,7 +1245,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Require e2e tests and the build-check job to succeed
-        uses: BlackbirdWorks/toolkit/actions/ci-ok@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit/actions/ci-ok@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           needs: ${{ toJSON(needs) }}
           summary: "true"
@@ -1288,7 +1288,7 @@ jobs:
           fetch-depth: 0
 
       - name: Keep Go temp files and build cache off the /tmp tmpfs
-        uses: BlackbirdWorks/toolkit/actions/setup-go-env@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit/actions/setup-go-env@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           sudo: "true"
           vars: GOTMPDIR,TMPDIR,GOCACHE
@@ -1307,7 +1307,7 @@ jobs:
           key: gomod-${{ runner.os }}-${{ hashFiles('go.sum') }}
 
       - name: Download Go modules (retry proxy stream errors)
-        uses: BlackbirdWorks/toolkit@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           args: retry --attempts 5 --pause 15s -- go mod download
 
@@ -1320,13 +1320,13 @@ jobs:
       # Every test job runs with a wide -coverpkg, so each profile already holds a
       # block for every package; merge dedupes on block key and sums counts.
       - name: Merge Coverage Profiles
-        uses: BlackbirdWorks/toolkit@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           args: coverage merge --output coverage.out *-coverage.out
 
       - name: Check Coverage Thresholds
         id: coverage
-        uses: BlackbirdWorks/toolkit/actions/coverage@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit/actions/coverage@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           profiles: coverage.out
           config: .testcoverage.yml
@@ -1349,7 +1349,7 @@ jobs:
         id: coverage-report
         if: always() && github.event_name == 'pull_request'
         continue-on-error: true
-        uses: BlackbirdWorks/toolkit/actions/coverage@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit/actions/coverage@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           profiles: coverage.out
           diff-base: origin/${{ github.base_ref }}
@@ -1358,7 +1358,7 @@ jobs:
 
       - name: Post coverage comment
         if: always() && github.event_name == 'pull_request' && hashFiles('coverage-summary.md') != ''
-        uses: BlackbirdWorks/toolkit/actions/pr-comment@cc7cbdc27a11279f1f122c23aec9ecd6ed08053492b07bc060888052b92d008c # v0.2.1
+        uses: BlackbirdWorks/toolkit/actions/pr-comment@17e94e925e9539cf6ccaae34a8d893eb819c64770d59f89ce3283b58752683c4 # v0.2.5
         with:
           pr: ${{ github.event.pull_request.number }}
           marker: '<!-- gopherstack-coverage-report -->'
