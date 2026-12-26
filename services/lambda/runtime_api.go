@@ -217,6 +217,16 @@ func (s *runtimeServer) invoke(
 		return nil, false, "", ctx.Err()
 	}
 
+	return s.awaitResult(ctx, inv, reqID, timeout)
+}
+
+// awaitResult waits for inv's outcome. A result the container already produced wins over its later exit.
+func (s *runtimeServer) awaitResult(
+	ctx context.Context,
+	inv *pendingInvocation,
+	reqID string,
+	timeout time.Duration,
+) ([]byte, bool, string, error) {
 	timeoutTimer := time.NewTimer(timeout)
 	defer timeoutTimer.Stop()
 
@@ -232,6 +242,12 @@ func (s *runtimeServer) invoke(
 
 		return nil, false, "", fmt.Errorf("%w after %s", ErrInvocationTimeout, timeout)
 	case <-s.exited:
+		select {
+		case res := <-inv.result:
+			return res.payload, res.isError, reqID, nil
+		default:
+		}
+
 		s.pending.Delete(inv.requestID)
 
 		return s.exitPayload(reqID), true, reqID, nil

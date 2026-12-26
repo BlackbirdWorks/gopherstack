@@ -237,7 +237,7 @@ func (b *InMemoryBackend) AttachUserPolicy(userName, policyArn string) error {
 		return fmt.Errorf("%w: user %q not found", ErrUserNotFound, userName)
 	}
 
-	if err := b.requireAttachablePolicyLocked(policyArn); err != nil {
+	if err := b.requireAttachablePolicyLocked(policyArn, false); err != nil {
 		return err
 	}
 
@@ -275,6 +275,16 @@ func (b *InMemoryBackend) DetachUserPolicy(userName, policyArn string) error {
 
 // AttachRolePolicy attaches a policy to a role.
 func (b *InMemoryBackend) AttachRolePolicy(roleName, policyArn string) error {
+	return b.attachRolePolicy(roleName, policyArn, false)
+}
+
+// AttachServiceLinkedRolePolicy attaches the policy a service-linked role is created with. It is the only way to
+// attach a policy AWS marks as not attachable, and only to a role under /aws-service-role/.
+func (b *InMemoryBackend) AttachServiceLinkedRolePolicy(roleName, policyArn string) error {
+	return b.attachRolePolicy(roleName, policyArn, true)
+}
+
+func (b *InMemoryBackend) attachRolePolicy(roleName, policyArn string, serviceLinked bool) error {
 	if err := b.requireRemotePolicy(policyArn); err != nil {
 		return err
 	}
@@ -282,11 +292,16 @@ func (b *InMemoryBackend) AttachRolePolicy(roleName, policyArn string) error {
 	b.mu.Lock("AttachRolePolicy")
 	defer b.mu.Unlock()
 
-	if _, exists := b.roles.Get(roleName); !exists {
+	role, exists := b.roles.Get(roleName)
+	if !exists {
 		return fmt.Errorf("%w: role %q not found", ErrRoleNotFound, roleName)
 	}
 
-	if err := b.requireAttachablePolicyLocked(policyArn); err != nil {
+	if serviceLinked && !strings.HasPrefix(role.Path, serviceLinkedPolicyPath) {
+		return fmt.Errorf("%w: role %q is not a service-linked role", ErrValidationError, roleName)
+	}
+
+	if err := b.requireAttachablePolicyLocked(policyArn, serviceLinked); err != nil {
 		return err
 	}
 
@@ -914,20 +929,25 @@ func (b *InMemoryBackend) requireBoundaryLocked(policyArn string) error {
 		return fmt.Errorf("%w: scope ARN %s does not exist or is not attachable", ErrPolicyNotFound, policyArn)
 	}
 
-	if err := b.requireAttachablePolicyLocked(policyArn); err != nil {
+	if err := b.requireAttachablePolicyLocked(policyArn, false); err != nil {
 		return fmt.Errorf("%w: scope ARN %s does not exist or is not attachable", ErrPolicyNotFound, policyArn)
 	}
 
 	return nil
 }
 
-func (b *InMemoryBackend) requireAttachablePolicyLocked(policyArn string) error {
+func (b *InMemoryBackend) requireAttachablePolicyLocked(policyArn string, serviceLinked bool) error {
 	if b.isRemotePolicyArnLocked(policyArn) {
 		return nil // existence verified by requireRemotePolicy before locking
 	}
 
-	if _, ok := b.getPolicyByARNLocked(policyArn); !ok {
+	pol, ok := b.getPolicyByARNLocked(policyArn)
+	if !ok {
 		return fmt.Errorf("%w: policy %q not found", ErrPolicyNotFound, policyArn)
+	}
+
+	if isAWSManagedPolicyARN(policyArn) && !pol.IsAttachable && !serviceLinked {
+		return fmt.Errorf("%w: policy %q is not attachable", ErrPolicyNotAttachable, policyArn)
 	}
 
 	return nil

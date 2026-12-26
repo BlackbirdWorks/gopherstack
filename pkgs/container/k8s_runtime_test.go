@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -154,6 +155,16 @@ func TestKubernetesRuntime_PodSpec(t *testing.T) {
 		{
 			name: "platform node selector",
 			spec: container.Spec{Image: "img", Name: "fn", Platform: "linux/arm64"},
+			check: func(t *testing.T, p corev1.Pod) {
+				t.Helper()
+				assert.Equal(t, map[string]string{
+					"kubernetes.io/os": "linux", "kubernetes.io/arch": "arm64",
+				}, p.Spec.NodeSelector)
+			},
+		},
+		{
+			name: "platform variant ignored",
+			spec: container.Spec{Image: "img", Name: "fn", Platform: "linux/arm64/v8"},
 			check: func(t *testing.T, p corev1.Pod) {
 				t.Helper()
 				assert.Equal(t, map[string]string{
@@ -634,4 +645,80 @@ func TestDockerRuntime_RejectsArchives(t *testing.T) {
 
 	_, err := rt.CreateAndStart(t.Context(), container.Spec{Image: "i", Archives: []container.Archive{{Dest: "/a"}}})
 	require.ErrorIs(t, err, container.ErrArchivesUnsupported)
+}
+
+func TestKubernetesRuntime_WaitExit(t *testing.T) {
+	t.Parallel()
+
+	terminated := func(code int32) []corev1.ContainerStatus {
+		return []corev1.ContainerStatus{
+			{State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: code}}},
+		}
+	}
+
+	tests := []struct {
+		finish   func(*corev1.Pod)
+		name     string
+		wantCode int
+	}{
+		{name: "failed with exit code", finish: func(p *corev1.Pod) {
+			p.Status.Phase = corev1.PodFailed
+			p.Status.ContainerStatuses = terminated(3)
+		}, wantCode: 3},
+		{name: "succeeded", finish: func(p *corev1.Pod) { p.Status.Phase = corev1.PodSucceeded }, wantCode: 0},
+		{
+			name:     "evicted without status",
+			finish:   func(p *corev1.Pod) { p.Status.Phase = corev1.PodFailed },
+			wantCode: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rt, cs := newK8s(t, running, container.KubernetesConfig{})
+
+			id, err := rt.CreateAndStart(t.Context(), container.Spec{Image: "img", Name: "fn"})
+			require.NoError(t, err)
+
+			type result struct {
+				err  error
+				code int
+			}
+
+			res := make(chan result, 1)
+
+			go func() {
+				code, werr := rt.WaitExit(t.Context(), id)
+				res <- result{code: code, err: werr}
+			}()
+
+			require.Eventually(t, func() bool {
+				pod, gerr := cs.CoreV1().Pods(testNS).Get(t.Context(), id, metav1.GetOptions{})
+				if gerr != nil {
+					return false
+				}
+
+				upd := pod.DeepCopy()
+				tt.finish(upd)
+				_, uerr := cs.CoreV1().Pods(testNS).UpdateStatus(t.Context(), upd, metav1.UpdateOptions{})
+
+				return uerr == nil
+			}, 5*time.Second, 10*time.Millisecond)
+
+			got := <-res
+			require.NoError(t, got.err)
+			assert.Equal(t, tt.wantCode, got.code)
+		})
+	}
+}
+
+func TestKubernetesRuntime_WaitExitMissingPod(t *testing.T) {
+	t.Parallel()
+
+	rt, _ := newK8s(t, nil, container.KubernetesConfig{})
+
+	_, err := rt.WaitExit(t.Context(), "nope")
+	require.Error(t, err)
 }

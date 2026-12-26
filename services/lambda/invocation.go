@@ -251,12 +251,12 @@ func (b *InMemoryBackend) invokeSync(
 ) ([]byte, string, string, int, error) {
 	result, isError, reqID, invokeErr := srv.invoke(ctx, payload, clientContext, timeout)
 	if srv.hasExited() {
-		b.cleanupTimedOutRuntime(fn.FunctionName)
+		b.cleanupTimedOutRuntime(fn.FunctionName, srv)
 	}
 
 	if invokeErr != nil {
 		if errors.Is(invokeErr, ErrInvocationTimeout) {
-			b.cleanupTimedOutRuntime(fn.FunctionName)
+			b.cleanupTimedOutRuntime(fn.FunctionName, srv)
 		}
 
 		return nil, "", "", http.StatusInternalServerError, invokeErr
@@ -444,7 +444,7 @@ func (b *InMemoryBackend) runAsyncInvocationRetryLoop(
 		if !ok {
 			// A container timeout means the process is hung; evict it so the next
 			// invocation gets a fresh container, matching the synchronous timeout path.
-			b.cleanupTimedOutRuntime(functionName)
+			b.cleanupTimedOutRuntime(functionName, srv)
 			isError = true
 		}
 

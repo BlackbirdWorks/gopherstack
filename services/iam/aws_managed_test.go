@@ -72,13 +72,20 @@ func TestAWSManagedPolicy_GetPolicy(t *testing.T) {
 		arn         string
 		wantPath    string
 		wantVersion string
+		notAttach   bool
 	}{
-		{"administrator", awsPolicyArnPrefix + "AdministratorAccess", "/", "v1"},
-		{"service role", awsPolicyArnPrefix + "service-role/AWSLambdaBasicExecutionRole", "/service-role/", "v1"},
-		{"job function", awsPolicyArnPrefix + "job-function/ViewOnlyAccess", "/job-function/", "v6"},
-		{"root task", awsPolicyArnPrefix + "root-task/IAMAuditRootUserCredentials", "/root-task/", "v1"},
+		{"administrator", awsPolicyArnPrefix + "AdministratorAccess", "/", "v1", false},
+		{
+			"service role",
+			awsPolicyArnPrefix + "service-role/AWSLambdaBasicExecutionRole",
+			"/service-role/",
+			"v1",
+			false,
+		},
+		{"job function", awsPolicyArnPrefix + "job-function/ViewOnlyAccess", "/job-function/", "v6", false},
+		{"root task", awsPolicyArnPrefix + "root-task/IAMAuditRootUserCredentials", "/root-task/", "v1", false},
 		{"service linked", awsPolicyArnPrefix + "aws-service-role/AWSResourceAccessManagerServiceRolePolicy",
-			"/aws-service-role/", "v2"},
+			"/aws-service-role/", "v2", true},
 	}
 
 	for _, tt := range tests {
@@ -91,7 +98,7 @@ func TestAWSManagedPolicy_GetPolicy(t *testing.T) {
 			assert.Equal(t, tt.arn, aws.ToString(p.Arn))
 			assert.Equal(t, tt.wantPath, aws.ToString(p.Path))
 			assert.Equal(t, tt.wantVersion, aws.ToString(p.DefaultVersionId))
-			assert.True(t, p.IsAttachable)
+			assert.Equal(t, !tt.notAttach, p.IsAttachable)
 			assert.True(t, strings.HasPrefix(aws.ToString(p.PolicyId), "ANPA"))
 			assert.Zero(t, aws.ToInt32(p.AttachmentCount))
 			assert.True(t, strings.HasSuffix(tt.arn, "/"+aws.ToString(p.PolicyName)))
@@ -633,24 +640,25 @@ func TestAWSManagedPolicy_BackupServiceRoles(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name        string
-		policy      string
-		wantPath    string
-		wantVersion string
-		wantAction  string
+		name         string
+		policy       string
+		wantPath     string
+		wantVersion  string
+		wantAction   string
+		wantNoAttach bool
 	}{
-		{"backup", "AWSBackupServiceRolePolicyForBackup", "/service-role/", "v31", "dynamodb:CreateBackup"},
-		{"restores", "AWSBackupServiceRolePolicyForRestores", "/service-role/", "v37", "dynamodb:Scan"},
-		{"s3 backup", "AWSBackupServiceRolePolicyForS3Backup", "/", "v5", "s3:GetObjectVersion"},
-		{"s3 restore", "AWSBackupServiceRolePolicyForS3Restore", "/", "v2", "s3:CreateBucket"},
-		{"full access", "AWSBackupFullAccess", "/", "v32", "backup:*"},
-		{"operator access", "AWSBackupOperatorAccess", "/", "v30", "backup:Get*"},
-		{"audit access", "AWSBackupAuditAccess", "/", "v2", "backup:CreateFramework"},
+		{"backup", "AWSBackupServiceRolePolicyForBackup", "/service-role/", "v31", "dynamodb:CreateBackup", false},
+		{"restores", "AWSBackupServiceRolePolicyForRestores", "/service-role/", "v37", "dynamodb:Scan", false},
+		{"s3 backup", "AWSBackupServiceRolePolicyForS3Backup", "/", "v5", "s3:GetObjectVersion", false},
+		{"s3 restore", "AWSBackupServiceRolePolicyForS3Restore", "/", "v2", "s3:CreateBucket", false},
+		{"full access", "AWSBackupFullAccess", "/", "v32", "backup:*", false},
+		{"operator access", "AWSBackupOperatorAccess", "/", "v30", "backup:Get*", false},
+		{"audit access", "AWSBackupAuditAccess", "/", "v2", "backup:CreateFramework", false},
 		{
 			"service linked", "AWSBackupServiceLinkedRolePolicyForBackup", "/aws-service-role/", "v31",
-			"elasticfilesystem:Backup",
+			"elasticfilesystem:Backup", true,
 		},
-		{"indexing", "AWSBackupServiceRolePolicyForIndexing", "/", "v3", "ec2:DescribeSnapshots"},
+		{"indexing", "AWSBackupServiceRolePolicyForIndexing", "/", "v3", "ec2:DescribeSnapshots", false},
 	}
 
 	for _, tt := range tests {
@@ -665,15 +673,39 @@ func TestAWSManagedPolicy_BackupServiceRoles(t *testing.T) {
 			assert.Equal(t, tt.wantPath, aws.ToString(got.Policy.Path))
 			assert.Equal(t, tt.wantVersion, aws.ToString(got.Policy.DefaultVersionId))
 
+			assert.Equal(t, !tt.wantNoAttach, got.Policy.IsAttachable)
+
 			_, err = client.CreateRole(t.Context(), &iamsdk.CreateRoleInput{
 				RoleName: aws.String("backup"), AssumeRolePolicyDocument: aws.String(testPolicyDoc),
 			})
 			require.NoError(t, err)
 
-			_, err = client.AttachRolePolicy(t.Context(), &iamsdk.AttachRolePolicyInput{
-				RoleName: aws.String("backup"), PolicyArn: aws.String(arn),
-			})
+			_, err = client.CreateUser(t.Context(), &iamsdk.CreateUserInput{UserName: aws.String("backup")})
 			require.NoError(t, err)
+
+			_, err = client.CreateGroup(t.Context(), &iamsdk.CreateGroupInput{GroupName: aws.String("backup")})
+			require.NoError(t, err)
+
+			attachErrs := []error{
+				attachErr(client.AttachRolePolicy(t.Context(), &iamsdk.AttachRolePolicyInput{
+					RoleName: aws.String("backup"), PolicyArn: aws.String(arn),
+				})),
+				attachErr(client.AttachUserPolicy(t.Context(), &iamsdk.AttachUserPolicyInput{
+					UserName: aws.String("backup"), PolicyArn: aws.String(arn),
+				})),
+				attachErr(client.AttachGroupPolicy(t.Context(), &iamsdk.AttachGroupPolicyInput{
+					GroupName: aws.String("backup"), PolicyArn: aws.String(arn),
+				})),
+			}
+
+			for _, aerr := range attachErrs {
+				if tt.wantNoAttach {
+					require.Error(t, aerr)
+					assert.Equal(t, "PolicyNotAttachable", awsErrCode(t, aerr))
+				} else {
+					require.NoError(t, aerr)
+				}
+			}
 
 			ver, err := client.GetPolicyVersion(t.Context(), &iamsdk.GetPolicyVersionInput{
 				PolicyArn: aws.String(arn), VersionId: got.Policy.DefaultVersionId,
@@ -683,6 +715,44 @@ func TestAWSManagedPolicy_BackupServiceRoles(t *testing.T) {
 			doc, err := url.QueryUnescape(aws.ToString(ver.PolicyVersion.Document))
 			require.NoError(t, err)
 			assert.Contains(t, doc, `"`+tt.wantAction+`"`)
+		})
+	}
+}
+
+func attachErr(_ any, err error) error { return err }
+
+func TestAttachServiceLinkedRolePolicy(t *testing.T) {
+	t.Parallel()
+
+	const policyArn = awsPolicyArnPrefix + "aws-service-role/AWSResourceAccessManagerServiceRolePolicy"
+
+	tests := []struct {
+		wantErr error
+		name    string
+		path    string
+	}{
+		{name: "service linked role", path: "/aws-service-role/ram.amazonaws.com/"},
+		{name: "ordinary role", path: "/", wantErr: iam.ErrValidationError},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := iam.NewInMemoryBackend()
+			_, err := b.CreateRole("r", tt.path, testPolicyDoc, "")
+			require.NoError(t, err)
+
+			require.ErrorIs(t, b.AttachRolePolicy("r", policyArn), iam.ErrPolicyNotAttachable)
+
+			err = b.AttachServiceLinkedRolePolicy("r", policyArn)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
 		})
 	}
 }

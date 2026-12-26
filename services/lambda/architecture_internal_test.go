@@ -7,12 +7,14 @@ import (
 	"net/http"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/container"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
+	"github.com/blackbirdworks/gopherstack/pkgs/lockmetrics"
 	"github.com/blackbirdworks/gopherstack/pkgs/portalloc/portalloctest"
 )
 
@@ -138,4 +140,82 @@ func TestInvoke_ContainerExitFailsFast(t *testing.T) {
 	require.NoError(t, json.Unmarshal(result, &payload, jsonx.V1()))
 	assert.Equal(t, "Runtime.ExitError", payload["errorType"])
 	assert.Contains(t, payload["errorMessage"], "Runtime exited with error: exit status 3")
+}
+
+func TestAwaitResult_PrefersBufferedResultOverExit(t *testing.T) {
+	t.Parallel()
+
+	const rounds = 200
+
+	for range rounds {
+		srv := newRuntimeServer(0)
+		inv := &pendingInvocation{requestID: "req", result: make(chan invocationResult, 1)}
+		inv.result <- invocationResult{payload: []byte(`{"ok":true}`)}
+		srv.markExited(1)
+
+		payload, isError, _, err := srv.awaitResult(t.Context(), inv, "req", time.Minute)
+		require.NoError(t, err)
+		require.False(t, isError)
+		require.JSONEq(t, `{"ok":true}`, string(payload))
+	}
+}
+
+func TestCleanupRuntime_IdentityChecked(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		expectStale bool
+		wantRemoved bool
+	}{
+		{name: "stale server keeps replacement", expectStale: true},
+		{name: "current server is removed", wantRemoved: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := NewInMemoryBackend(
+				&exitedRuntime{},
+				portalloctest.New(t, 10),
+				DefaultSettings(),
+				"000000000000",
+				"us-east-1",
+			)
+			t.Cleanup(func() { b.Close(context.Background()) })
+
+			stale, current := newRuntimeServer(0), newRuntimeServer(0)
+			b.runtimes["fn"] = &functionRuntime{mu: lockmetrics.New("lambda.runtime"), srv: current}
+
+			expect := current
+			if tt.expectStale {
+				expect = stale
+			}
+
+			b.cleanupTimedOutRuntime("fn", expect)
+
+			_, present := b.runtimes["fn"]
+			assert.Equal(t, !tt.wantRemoved, present)
+		})
+	}
+}
+
+func TestInvokeSync_ExitedServerKeepsReplacement(t *testing.T) {
+	t.Parallel()
+
+	b := NewInMemoryBackend(&exitedRuntime{}, portalloctest.New(t, 10), DefaultSettings(), "000000000000", "us-east-1")
+	t.Cleanup(func() { b.Close(context.Background()) })
+
+	exited, replacement := newRuntimeServer(0), newRuntimeServer(0)
+	exited.markExited(1)
+
+	b.runtimes["fn"] = &functionRuntime{mu: lockmetrics.New("lambda.runtime"), srv: replacement}
+
+	_, _, fnErr, _, err := b.invokeSync(
+		t.Context(), &FunctionConfiguration{FunctionName: "fn"}, exited, []byte(`{}`), "", "", time.Minute,
+	)
+	require.NoError(t, err)
+	assert.Equal(t, "Unhandled", fnErr)
+	assert.Same(t, replacement, b.runtimes["fn"].srv)
 }

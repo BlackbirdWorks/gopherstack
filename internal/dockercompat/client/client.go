@@ -57,6 +57,9 @@ func WithHost(host string) Opt {
 	return mobyclient.WithHost(host)
 }
 
+// platformVariantIndex is the position of the optional variant in an "os/arch/variant" platform.
+const platformVariantIndex = 2
+
 // ImagePull pulls an image and returns a stream that must be closed by the caller.
 func (c *Client) ImagePull(
 	ctx context.Context,
@@ -65,7 +68,12 @@ func (c *Client) ImagePull(
 ) (io.ReadCloser, error) {
 	pull := mobyclient.ImagePullOptions{All: options.All, RegistryAuth: options.RegistryAuth}
 	if parts := strings.Split(options.Platform, "/"); len(parts) >= 2 && parts[0] != "" && parts[1] != "" {
-		pull.Platforms = []ocispec.Platform{{OS: parts[0], Architecture: parts[1]}}
+		plat := ocispec.Platform{OS: parts[0], Architecture: parts[1]}
+		if len(parts) > platformVariantIndex {
+			plat.Variant = parts[platformVariantIndex]
+		}
+
+		pull.Platforms = []ocispec.Platform{plat}
 	}
 
 	return c.inner.ImagePull(ctx, refStr, pull)
@@ -92,6 +100,16 @@ func (c *Client) ImageDigest(ctx context.Context, ref string) (string, error) {
 	}
 
 	return info.ID, nil
+}
+
+// ImagePlatform returns the os, architecture and variant of a local image.
+func (c *Client) ImagePlatform(ctx context.Context, ref string) (string, string, string, error) {
+	info, err := c.inner.ImageInspect(ctx, ref)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	return info.Os, info.Architecture, info.Variant, nil
 }
 
 // ImagePush pushes ref to its registry and returns the pushed manifest digest when the daemon reports one.

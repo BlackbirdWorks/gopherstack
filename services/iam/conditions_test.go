@@ -1066,3 +1066,63 @@ func mustJSON(v any) string {
 
 	return string(b)
 }
+
+func TestEvaluatePolicies_Conditions_JSONScalars(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		extra     map[string]string
+		name      string
+		condition string
+		want      iam.EvaluationResult
+	}{
+		{
+			name:      "bool true matches",
+			condition: `{"Bool":{"kms:GrantIsForAWSResource":true}}`,
+			extra:     map[string]string{"kms:grantisforawsresource": "true"},
+			want:      iam.EvalAllow,
+		},
+		{
+			name:      "bool true rejects false",
+			condition: `{"Bool":{"kms:GrantIsForAWSResource":true}}`,
+			extra:     map[string]string{"kms:grantisforawsresource": "false"},
+			want:      iam.EvalImplicitDeny,
+		},
+		{
+			name:      "bool false matches",
+			condition: `{"Bool":{"aws:SecureTransport":false}}`,
+			extra:     map[string]string{"aws:securetransport": "false"},
+			want:      iam.EvalAllow,
+		},
+		{
+			name:      "bool in list",
+			condition: `{"Bool":{"kms:GrantIsForAWSResource":[true]}}`,
+			extra:     map[string]string{"kms:grantisforawsresource": "true"},
+			want:      iam.EvalAllow,
+		},
+		{
+			name:      "number matches",
+			condition: `{"NumericLessThanEquals":{"s3:max-keys":10}}`,
+			extra:     map[string]string{"s3:max-keys": "5"},
+			want:      iam.EvalAllow,
+		},
+		{
+			name:      "number rejects larger",
+			condition: `{"NumericLessThanEquals":{"s3:max-keys":10}}`,
+			extra:     map[string]string{"s3:max-keys": "50"},
+			want:      iam.EvalImplicitDeny,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			policy := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"kms:CreateGrant",` +
+				`"Resource":"*","Condition":` + tt.condition + `}]}`
+
+			got := iam.EvaluatePolicies([]string{policy}, "kms:CreateGrant", "*", iam.ConditionContext{Extra: tt.extra})
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}

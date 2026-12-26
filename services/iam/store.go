@@ -59,6 +59,7 @@ type StorageBackend interface {
 	AttachUserPolicy(userName, policyArn string) error
 	DetachUserPolicy(userName, policyArn string) error
 	AttachRolePolicy(roleName, policyArn string) error
+	AttachServiceLinkedRolePolicy(roleName, policyArn string) error
 	DetachRolePolicy(roleName, policyArn string) error
 	ListAttachedUserPolicies(userName string) ([]AttachedPolicy, error)
 	ListAttachedRolePolicies(roleName string) ([]AttachedPolicy, error)

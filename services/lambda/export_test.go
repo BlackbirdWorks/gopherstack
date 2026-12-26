@@ -423,7 +423,7 @@ func CleanupSemLen(b *InMemoryBackend) int { return len(b.cleanupSem) }
 // CleanupTimedOutRuntimeForTest exports cleanupTimedOutRuntime so tests can drive
 // its cleanupSem-saturated fallback path directly and deterministically.
 func CleanupTimedOutRuntimeForTest(b *InMemoryBackend, functionName string) {
-	b.cleanupTimedOutRuntime(functionName)
+	b.cleanupTimedOutRuntime(functionName, nil)
 }
 
 // FillCleanupSem saturates b.cleanupSem to capacity and returns a function that

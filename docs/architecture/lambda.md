@@ -29,7 +29,7 @@ Each function keeps up to `--lambda-pool-size` warm containers. Containers idle 
 | `--lambda-pool-size` | `LAMBDA_POOL_SIZE` | `3` | Warm containers per function |
 | `--lambda-idle-timeout` | `LAMBDA_IDLE_TIMEOUT` | `10m` | Idle container lifetime |
 | `--lambda-max-runtimes` | `LAMBDA_MAX_RUNTIMES` | `50` | Maximum simultaneous runtimes |
-| `--lambda-code-delivery` | `LAMBDA_CODE_DELIVERY` | `auto` | How zip code and layers reach function containers: `mount` (bind mount), `copy` (copied in through the container API), or `auto` (`copy` when Gopherstack itself runs in a container) |
+| `--lambda-code-delivery` | `LAMBDA_CODE_DELIVERY` | `auto` | How zip code and layers reach function containers: `mount` (bind mount), `copy` (copied in through the container API; the files stay writable, unlike the read-only bind mount), or `auto` (`copy` when Gopherstack itself runs in a container) |
 | `--lambda-keep-containers` | `LAMBDA_KEEP_CONTAINERS` | `false` | Keep containers after the function stops |
 | `--lambda-docker-flags` | `LAMBDA_DOCKER_FLAGS` | empty | Extra docker options for function containers |
 | `--lambda-strict-runtime-validation` | `LAMBDA_STRICT_RUNTIME_VALIDATION` | `false` | Reject deprecated runtimes |

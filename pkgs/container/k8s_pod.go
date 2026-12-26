@@ -177,8 +177,8 @@ func (r *KubernetesRuntime) buildPod(spec Spec, name string, g grant) (*corev1.P
 		},
 	}
 
-	if goos, arch, ok := strings.Cut(spec.Platform, "/"); ok {
-		pod.Spec.NodeSelector = map[string]string{"kubernetes.io/os": goos, "kubernetes.io/arch": arch}
+	if plat := parsePlatform(spec.Platform); plat != nil {
+		pod.Spec.NodeSelector = map[string]string{"kubernetes.io/os": plat.OS, "kubernetes.io/arch": plat.Architecture}
 	}
 
 	if spec.OCIRuntime != "" {

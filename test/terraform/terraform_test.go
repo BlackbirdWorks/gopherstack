@@ -6019,6 +6019,7 @@ var (
 	macie2Mu      sync.Mutex
 	detectiveMu   sync.Mutex
 	awsConfigMu   sync.Mutex
+	inspector2Mu  sync.Mutex
 )
 
 // lockGuardDuty holds guarddutyMu until the test's destroy cleanup has run.
@@ -6048,6 +6049,14 @@ func lockDetective(t *testing.T) {
 	t.Helper()
 	detectiveMu.Lock()
 	t.Cleanup(detectiveMu.Unlock)
+}
+
+// lockInspector2 holds inspector2Mu until destroy runs; Inspector2 enablement is per account, so a parallel
+// fixture's Disable would otherwise flip the state this fixture is waiting on.
+func lockInspector2(t *testing.T) {
+	t.Helper()
+	inspector2Mu.Lock()
+	t.Cleanup(inspector2Mu.Unlock)
 }
 
 // lockAWSConfig holds awsConfigMu until the test's destroy cleanup has run,

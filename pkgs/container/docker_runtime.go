@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -126,6 +125,10 @@ type realDockerClient struct {
 
 func (r *realDockerClient) ImageDigest(ctx context.Context, ref string) (string, error) {
 	return r.c.ImageDigest(ctx, ref)
+}
+
+func (r *realDockerClient) ImagePlatform(ctx context.Context, ref string) (string, string, string, error) {
+	return r.c.ImagePlatform(ctx, ref)
 }
 
 func (r *realDockerClient) ImagePush(ctx context.Context, ref string) (string, error) {
@@ -335,10 +338,8 @@ type DockerRuntime struct {
 	docker APIClient
 	pools  map[string][]*PooledContainer
 	stops  map[string]int
-	// pulledPlatforms records "ref|platform" pairs already pulled.
-	pulledPlatforms map[string]struct{}
-	mu              *lockmetrics.RWMutex
-	cfg             Config
+	mu     *lockmetrics.RWMutex
+	cfg    Config
 }
 
 // newDockerRuntime creates a DockerRuntime connected to the Docker daemon.
@@ -562,49 +563,70 @@ func (r *DockerRuntime) CreateAndStart(ctx context.Context, spec Spec) (string, 
 	return resp.ID, nil
 }
 
-// ensureImage makes the image present, as real Lambda pulls its base image on demand. A requested platform is
-// pulled once per process when it is not the native one, since a local image of another architecture would
-// otherwise be picked.
+// ImagePlatformClient is implemented by clients that can report the platform of a local image.
+type ImagePlatformClient interface {
+	ImagePlatform(ctx context.Context, ref string) (string, string, string, error)
+}
+
+// platformMatches reports whether a local image of the given platform satisfies want.
+func platformMatches(want *ocispec.Platform, goos, arch, variant string) bool {
+	if want.OS != goos || want.Architecture != arch {
+		return false
+	}
+
+	return want.Variant == "" || variant == "" || want.Variant == variant
+}
+
+// localImageUsable reports whether the local image can be reused: it matches want, or its platform is unknown.
+func localImageUsable(ctx context.Context, inspector ImagePlatformClient, ref string, want *ocispec.Platform) bool {
+	goos, arch, variant, err := inspector.ImagePlatform(ctx, ref)
+
+	return err != nil || platformMatches(want, goos, arch, variant)
+}
+
+// ensureImage makes the image present, as real Lambda pulls its base image on demand. With a requested platform a
+// local image is reused only when it is of that platform, since the reference alone may name another architecture.
 func (r *DockerRuntime) ensureImage(ctx context.Context, ref, platform string) error {
-	if platform == "" || platform == "linux/"+runtime.GOARCH {
-		if has, err := r.HasImage(ctx, ref); err == nil && !has {
-			if perr := r.pullWithRetry(ctx, ref); perr != nil {
-				return fmt.Errorf("ensure image %q: %w", ref, perr)
-			}
-		}
+	has, err := r.HasImage(ctx, ref)
+	want := parsePlatform(platform)
 
-		return nil
-	}
-
-	key := ref + "|" + platform
-
-	r.mu.RLock("ensureImage")
-	_, done := r.pulledPlatforms[key]
-	r.mu.RUnlock()
-
-	if done {
-		return nil
-	}
-
-	err := registryauth.Pull(ctx, ref, func(ctx context.Context, ref, auth string) error {
-		return r.pullPlatformOnce(ctx, ref, auth, platform)
-	}, registryauth.TaggerFrom(r.docker))
 	if err != nil {
-		if has, herr := r.HasImage(ctx, ref); herr == nil && has {
+		has, want = true, nil
+	}
+
+	if has {
+		if want == nil {
 			return nil
 		}
 
-		return fmt.Errorf("ensure image %q for %s: %w", ref, platform, err)
+		inspector, ok := r.docker.(ImagePlatformClient)
+		if !ok {
+			return nil
+		}
+
+		if localImageUsable(ctx, inspector, ref, want) {
+			return nil
+		}
 	}
 
-	r.mu.Lock("ensureImage")
-	defer r.mu.Unlock()
+	if want == nil {
+		if perr := r.pullWithRetry(ctx, ref); perr != nil {
+			return fmt.Errorf("ensure image %q: %w", ref, perr)
+		}
 
-	if r.pulledPlatforms == nil {
-		r.pulledPlatforms = map[string]struct{}{}
+		return nil
 	}
 
-	r.pulledPlatforms[key] = struct{}{}
+	perr := registryauth.Pull(ctx, ref, func(ctx context.Context, ref, auth string) error {
+		return r.pullPlatformOnce(ctx, ref, auth, platform)
+	}, registryauth.TaggerFrom(r.docker))
+	if perr != nil {
+		if has {
+			return nil
+		}
+
+		return fmt.Errorf("ensure image %q for %s: %w", ref, platform, perr)
+	}
 
 	return nil
 }

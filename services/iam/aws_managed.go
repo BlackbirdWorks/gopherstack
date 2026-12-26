@@ -15,6 +15,9 @@ import (
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 )
 
+// serviceLinkedPolicyPath holds policies only a service-linked role may use; AWS reports them as not attachable.
+const serviceLinkedPolicyPath = "/aws-service-role/"
+
 //go:embed data/aws_managed_policies.json
 var awsManagedPoliciesJSON []byte
 
@@ -80,7 +83,7 @@ func parseAWSManagedCatalog(raw []byte) (*awsManagedCatalog, error) {
 			DefaultVersionID: e.DefaultVersionID,
 			CreateDate:       e.CreateDate.UTC(),
 			UpdateDate:       e.UpdateDate.UTC(),
-			IsAttachable:     true,
+			IsAttachable:     !strings.HasPrefix(e.Path, serviceLinkedPolicyPath),
 		}
 		cat.byARN[arn] = pol
 		cat.ordered = append(cat.ordered, pol)

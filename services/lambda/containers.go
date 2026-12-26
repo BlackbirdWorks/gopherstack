@@ -153,20 +153,34 @@ func (b *InMemoryBackend) cleanupRuntime(ctx context.Context, rt *functionRuntim
 // cleanupTimedOutRuntime removes the named runtime from the runtimes map and
 // asynchronously stops its container and releases its resources. It is called when
 // an invocation times out so that the next invocation creates a fresh container.
-func (b *InMemoryBackend) cleanupTimedOutRuntime(functionName string) {
-	var rt *functionRuntime
-
-	func() {
-		b.mu.Lock("cleanupTimedOutRuntime")
-		defer b.mu.Unlock()
-
-		rt = b.runtimes[functionName]
-		delete(b.runtimes, functionName)
-	}()
+func (b *InMemoryBackend) cleanupTimedOutRuntime(functionName string, expect *runtimeServer) {
+	b.mu.RLock("cleanupTimedOutRuntime")
+	rt := b.runtimes[functionName]
+	b.mu.RUnlock()
 
 	if rt == nil {
 		return
 	}
+
+	if expect != nil {
+		rt.mu.RLock("cleanupTimedOutRuntime.identity")
+		current := rt.srv
+		rt.mu.RUnlock()
+
+		if current != expect {
+			return
+		}
+	}
+
+	b.mu.Lock("cleanupTimedOutRuntime")
+	if b.runtimes[functionName] != rt {
+		b.mu.Unlock()
+
+		return
+	}
+
+	delete(b.runtimes, functionName)
+	b.mu.Unlock()
 
 	rt.mu.RLock("cleanupTimedOutRuntime")
 	if rt.srv != nil {

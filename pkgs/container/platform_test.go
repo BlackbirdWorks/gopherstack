@@ -22,6 +22,7 @@ type platformAPI struct {
 	startFail error
 	*mockAPI
 
+	local   [3]string
 	pulled  []string
 	created []any
 }
@@ -29,7 +30,17 @@ type platformAPI struct {
 func (p *platformAPI) ImagePull(_ context.Context, _ string, o image.PullOptions) (io.ReadCloser, error) {
 	p.pulled = append(p.pulled, o.Platform)
 
+	parts := strings.Split(o.Platform, "/")
+	p.local = [3]string{}
+	copy(p.local[:], parts)
+
+	p.images = []image.Summary{{ID: "sha256:abc"}}
+
 	return io.NopCloser(strings.NewReader("")), nil
+}
+
+func (p *platformAPI) ImagePlatform(context.Context, string) (string, string, string, error) {
+	return p.local[0], p.local[1], p.local[2], nil
 }
 
 func (p *platformAPI) ContainerCreate(
@@ -80,7 +91,11 @@ func TestDockerRuntime_CreateAndStartPlatform(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			api := &platformAPI{mockAPI: &mockAPI{images: []image.Summary{{ID: "sha256:abc"}}}, startFail: tt.startFail}
+			api := &platformAPI{
+				mockAPI:   &mockAPI{images: []image.Summary{{ID: "sha256:abc"}}},
+				startFail: tt.startFail,
+				local:     [3]string{"linux", runtime.GOARCH},
+			}
 			rt := newRuntime(api)
 
 			_, err := rt.CreateAndStart(t.Context(), container.Spec{Image: "img", Platform: tt.platform})
@@ -103,16 +118,82 @@ func TestDockerRuntime_CreateAndStartPlatform(t *testing.T) {
 	}
 }
 
-func TestDockerRuntime_PlatformPulledOncePerImage(t *testing.T) {
+func TestDockerRuntime_EnsureImagePlatform(t *testing.T) {
 	t.Parallel()
 
-	api := &platformAPI{mockAPI: &mockAPI{images: []image.Summary{{ID: "sha256:abc"}}}}
+	native := "linux/" + runtime.GOARCH
+
+	tests := []struct {
+		local      [3]string
+		name       string
+		request    string
+		wantPulled []string
+		cached     bool
+	}{
+		{name: "native request cached other arch", request: native, cached: true,
+			local: [3]string{"linux", otherArch()}, wantPulled: []string{native}},
+		{name: "same platform reused", request: nonNativePlatform(), cached: true,
+			local: platformParts(nonNativePlatform())},
+		{name: "other platform repulled", request: nonNativePlatform(), cached: true,
+			local: [3]string{"linux", runtime.GOARCH}, wantPulled: []string{nonNativePlatform()}},
+		{name: "variant mismatch", request: "linux/arm/v6", cached: true,
+			local: [3]string{"linux", "arm", "v7"}, wantPulled: []string{"linux/arm/v6"}},
+		{name: "variant unspecified locally", request: "linux/arm/v6", cached: true,
+			local: [3]string{"linux", "arm"}},
+		{name: "not cached", request: nonNativePlatform(), wantPulled: []string{nonNativePlatform()}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			api := &platformAPI{mockAPI: &mockAPI{}, local: tt.local}
+			if tt.cached {
+				api.images = []image.Summary{{ID: "sha256:abc"}}
+			}
+
+			rt := newRuntime(api)
+
+			_, err := rt.CreateAndStart(t.Context(), container.Spec{Image: "img", Platform: tt.request})
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantPulled, api.pulled)
+		})
+	}
+}
+
+func TestDockerRuntime_EnsureImageRepullsAfterRemoval(t *testing.T) {
+	t.Parallel()
+
+	api := &platformAPI{mockAPI: &mockAPI{}}
 	rt := newRuntime(api)
+	spec := container.Spec{Image: "img", Platform: nonNativePlatform()}
 
 	for range 2 {
-		_, err := rt.CreateAndStart(t.Context(), container.Spec{Image: "img", Platform: nonNativePlatform()})
+		_, err := rt.CreateAndStart(t.Context(), spec)
 		require.NoError(t, err)
 	}
 
 	assert.Equal(t, []string{nonNativePlatform()}, api.pulled)
+
+	api.images = nil
+
+	_, err := rt.CreateAndStart(t.Context(), spec)
+	require.NoError(t, err)
+	assert.Equal(t, []string{nonNativePlatform(), nonNativePlatform()}, api.pulled)
+}
+
+func otherArch() string {
+	if runtime.GOARCH == "arm64" {
+		return "amd64"
+	}
+
+	return "arm64"
+}
+
+func platformParts(p string) [3]string {
+	var out [3]string
+
+	copy(out[:], strings.Split(p, "/"))
+
+	return out
 }
