@@ -2896,7 +2896,7 @@ CloudFormation.Backend.creator.backends.BedrockRuntime	ptr	set *bedrockruntime.H
 CloudFormation.Backend.creator.backends.ELBv2	ptr	set *elbv2.Handler
 CloudFormation.Backend.creator.backends.WAFv2	ptr	set *wafv2.Handler
 CloudFormation.Backend.creator.backends.Backup	ptr	set *backup.Handler
-CloudFormation.Backend.creator.backends.AppAutoScaling	ptr	nil *applicationautoscaling.Handler
+CloudFormation.Backend.creator.backends.AppAutoScaling	ptr	set *applicationautoscaling.Handler
 CloudFormation.Backend.creator.backends.WaitConditions	ptr	set *cloudformation.WaitConditionStore
 CloudFormation.Backend.creator.backends.MacroRegistry	ptr	set *cloudformation.MacroRegistry
 CloudFormation.Backend.creator.backends.ResilienceHub	iface	set *resiliencehub.Handler

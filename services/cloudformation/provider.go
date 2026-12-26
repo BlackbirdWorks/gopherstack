@@ -13,6 +13,7 @@ import (
 	apigatewayv2backend "github.com/blackbirdworks/gopherstack/services/apigatewayv2"
 	appconfigbackend "github.com/blackbirdworks/gopherstack/services/appconfig"
 	appintegrationsbackend "github.com/blackbirdworks/gopherstack/services/appintegrations"
+	appautoscalingbackend "github.com/blackbirdworks/gopherstack/services/applicationautoscaling"
 	appsyncbackend "github.com/blackbirdworks/gopherstack/services/appsync"
 	athenabackend "github.com/blackbirdworks/gopherstack/services/athena"
 	autoscalingbackend "github.com/blackbirdworks/gopherstack/services/autoscaling"
@@ -126,6 +127,7 @@ type BackendsProvider interface {
 	GetBatchHandler() service.Registerable
 	GetCloudFrontHandler() service.Registerable
 	GetAutoscalingHandler() service.Registerable
+	GetApplicationAutoscalingHandler() service.Registerable
 	GetAPIGatewayV2Handler() service.Registerable
 	GetCodeBuildHandler() service.Registerable
 	GetGlueHandler() service.Registerable
@@ -276,6 +278,7 @@ func extractAllServiceBackends(bp BackendsProvider, backends *ServiceBackends) {
 	backends.Batch, _ = getHandler[*batchbackend.Handler](bp.GetBatchHandler())
 	backends.CloudFront, _ = getHandler[*cloudfrontbackend.Handler](bp.GetCloudFrontHandler())
 	backends.Autoscaling, _ = getHandler[*autoscalingbackend.Handler](bp.GetAutoscalingHandler())
+	backends.AppAutoScaling, _ = getHandler[*appautoscalingbackend.Handler](bp.GetApplicationAutoscalingHandler())
 	backends.APIGatewayV2, _ = getHandler[*apigatewayv2backend.Handler](bp.GetAPIGatewayV2Handler())
 	backends.CodeBuild, _ = getHandler[*codebuildbackend.Handler](bp.GetCodeBuildHandler())
 	backends.Glue, _ = getHandler[*gluebackend.Handler](bp.GetGlueHandler())
