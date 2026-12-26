@@ -320,6 +320,54 @@ func TestKubernetesRuntime_StartFailures(t *testing.T) {
 	}
 }
 
+func TestKubernetesRuntime_ExitedBeforeStartCompletes(t *testing.T) {
+	t.Parallel()
+
+	terminated := func(reason string, code int32) func(*corev1.Pod) {
+		return func(p *corev1.Pod) {
+			p.Status.Phase = corev1.PodFailed
+			state := corev1.ContainerStateTerminated{ExitCode: code, Reason: reason}
+			p.Status.ContainerStatuses = []corev1.ContainerStatus{{
+				Name:  "main",
+				State: corev1.ContainerState{Terminated: &state},
+			}}
+		}
+	}
+
+	tests := []struct {
+		mutate   func(*corev1.Pod)
+		name     string
+		wantCode int
+		wantErr  bool
+	}{
+		{name: "runtime crashed", mutate: terminated("Error", 3), wantCode: 3},
+		{name: "oom killed", mutate: terminated("OOMKilled", 137), wantCode: 137},
+		{name: "container cannot run", mutate: terminated("ContainerCannotRun", 128), wantErr: true},
+		{name: "start error", mutate: terminated("StartError", 128), wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rt, _ := newK8s(t, tt.mutate, container.KubernetesConfig{})
+
+			id, err := rt.CreateAndStart(t.Context(), container.Spec{Image: "i", Name: "fn"})
+			if tt.wantErr {
+				require.ErrorIs(t, err, container.ErrPodFailed)
+
+				return
+			}
+
+			require.NoError(t, err)
+
+			code, err := rt.WaitExit(t.Context(), id)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantCode, code)
+		})
+	}
+}
+
 func TestKubernetesRuntime_CreateErrors(t *testing.T) {
 	t.Parallel()
 
