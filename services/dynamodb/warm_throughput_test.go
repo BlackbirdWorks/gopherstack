@@ -123,22 +123,85 @@ func TestRealClient_WarmThroughput(t *testing.T) {
 	}
 }
 
-func TestRealClient_WarmThroughputOmittedAndValidated(t *testing.T) {
+func TestRealClient_WarmThroughputDefaults(t *testing.T) {
 	t.Parallel()
 
-	t.Run("omitted when unset", func(t *testing.T) {
-		t.Parallel()
+	provisioned := func(r, w int64) *dynamodbsdk.CreateTableInput {
+		in := warmTableInput("plain", nil, nil)
+		in.BillingMode = dynamodbtypes.BillingModeProvisioned
+		pt := &dynamodbtypes.ProvisionedThroughput{ReadCapacityUnits: aws.Int64(r), WriteCapacityUnits: aws.Int64(w)}
+		in.ProvisionedThroughput = pt
+		in.GlobalSecondaryIndexes[0].ProvisionedThroughput = pt
 
-		client := newTestDynamoDBClient(t, dynamodb.NewHandler(dynamodb.NewInMemoryDB()))
+		return in
+	}
 
-		_, err := client.CreateTable(t.Context(), warmTableInput("plain", nil, nil))
-		require.NoError(t, err)
+	tests := []struct {
+		in      *dynamodbsdk.CreateTableInput
+		name    string
+		wantRW  [2]int64
+		wantGRW [2]int64
+	}{
+		{
+			name: "on demand", in: warmTableInput("plain", nil, nil),
+			wantRW: [2]int64{12000, 4000}, wantGRW: [2]int64{12000, 4000},
+		},
+		{
+			name: "provisioned small", in: provisioned(5, 5),
+			wantRW: [2]int64{12000, 4000}, wantGRW: [2]int64{12000, 4000},
+		},
+		{
+			name: "provisioned large", in: provisioned(20000, 6000),
+			wantRW: [2]int64{20000, 6000}, wantGRW: [2]int64{20000, 6000},
+		},
+	}
 
-		desc, err := client.DescribeTable(t.Context(), &dynamodbsdk.DescribeTableInput{TableName: aws.String("plain")})
-		require.NoError(t, err)
-		assert.Nil(t, desc.Table.WarmThroughput)
-		assert.Nil(t, desc.Table.GlobalSecondaryIndexes[0].WarmThroughput)
-	})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			client := newTestDynamoDBClient(t, dynamodb.NewHandler(dynamodb.NewInMemoryDB()))
+
+			created, err := client.CreateTable(t.Context(), tt.in)
+			require.NoError(t, err)
+
+			upd, err := client.UpdateTable(t.Context(), &dynamodbsdk.UpdateTableInput{
+				TableName:                 aws.String("plain"),
+				DeletionProtectionEnabled: aws.Bool(false),
+			})
+			require.NoError(t, err)
+
+			desc, err := client.DescribeTable(
+				t.Context(),
+				&dynamodbsdk.DescribeTableInput{TableName: aws.String("plain")},
+			)
+			require.NoError(t, err)
+
+			for _, td := range []*dynamodbtypes.TableDescription{created.TableDescription, upd.TableDescription, desc.Table} {
+				tw := td.WarmThroughput
+				require.NotNil(t, tw)
+				assert.Equal(
+					t,
+					tt.wantRW,
+					[2]int64{aws.ToInt64(tw.ReadUnitsPerSecond), aws.ToInt64(tw.WriteUnitsPerSecond)},
+				)
+				assert.Equal(t, dynamodbtypes.TableStatusActive, tw.Status)
+
+				gw := td.GlobalSecondaryIndexes[0].WarmThroughput
+				require.NotNil(t, gw)
+				assert.Equal(
+					t,
+					tt.wantGRW,
+					[2]int64{aws.ToInt64(gw.ReadUnitsPerSecond), aws.ToInt64(gw.WriteUnitsPerSecond)},
+				)
+				assert.Equal(t, dynamodbtypes.IndexStatusActive, gw.Status)
+			}
+		})
+	}
+}
+
+func TestRealClient_WarmThroughputValidated(t *testing.T) {
+	t.Parallel()
 
 	t.Run("empty gsi warm throughput rejected", func(t *testing.T) {
 		t.Parallel()

@@ -250,6 +250,10 @@ func (b *InMemoryBackend) invokeSync(
 	timeout time.Duration,
 ) ([]byte, string, string, int, error) {
 	result, isError, reqID, invokeErr := srv.invoke(ctx, payload, clientContext, timeout)
+	if srv.hasExited() {
+		b.cleanupTimedOutRuntime(fn.FunctionName)
+	}
+
 	if invokeErr != nil {
 		if errors.Is(invokeErr, ErrInvocationTimeout) {
 			b.cleanupTimedOutRuntime(fn.FunctionName)

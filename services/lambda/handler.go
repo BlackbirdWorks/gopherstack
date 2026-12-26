@@ -680,12 +680,11 @@ func (h *Handler) checkRevisionID(c *echo.Context, currentRevisionID string, pro
 
 const opInvokeFunctionURL = "InvokeFunctionUrl"
 
-// serveFunctionURLHost serves a request whose Host is a function URL host, using
-// the region backend named in the host.
-func (h *Handler) serveFunctionURLHost(c *echo.Context) bool {
-	_, region, ok := parseFunctionURLHost(c.Request().Host)
+// functionURLBackend returns the backend of the region named in a function URL host.
+func (h *Handler) functionURLBackend(host string) (*InMemoryBackend, bool) {
+	_, region, ok := parseFunctionURLHost(host)
 	if !ok {
-		return false
+		return nil, false
 	}
 
 	target := h
@@ -694,7 +693,15 @@ func (h *Handler) serveFunctionURLHost(c *echo.Context) bool {
 	}
 
 	bk, isMem := target.Backend.(*InMemoryBackend)
-	if !isMem {
+
+	return bk, isMem
+}
+
+// serveFunctionURLHost serves a request whose Host is a function URL host, using
+// the region backend named in the host.
+func (h *Handler) serveFunctionURLHost(c *echo.Context) bool {
+	bk, ok := h.functionURLBackend(c.Request().Host)
+	if !ok {
 		return false
 	}
 

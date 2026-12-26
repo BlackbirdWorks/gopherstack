@@ -2,6 +2,7 @@ package cloudformation
 
 import (
 	"fmt"
+	"strings"
 
 	appautoscalingbackend "github.com/blackbirdworks/gopherstack/services/applicationautoscaling"
 )
@@ -58,31 +59,47 @@ func (rc *ResourceCreator) createAppAutoScalingScalableTarget(
 
 	roleARN := strProp(props, "RoleARN", params, physicalIDs)
 
-	target, err := rc.backends.AppAutoScaling.Backend.RegisterScalableTarget(
+	_, err := rc.backends.AppAutoScaling.Backend.RegisterScalableTarget(
 		serviceNamespace, resourceID, scalableDimension, &minCap, &maxCap, nil, roleARN, nil,
 	)
 	if err != nil {
 		return "", fmt.Errorf("register scalable target %s: %w", resourceID, err)
 	}
 
-	return target.ARN, nil
+	return scalingTargetID(serviceNamespace, resourceID, scalableDimension), nil
 }
 
-func (rc *ResourceCreator) deleteAppAutoScalingScalableTarget(arn string) error {
+const scalingTargetIDParts = 3
+
+// scalingTargetID is the Ref value of a ScalableTarget: <ResourceId>|<ScalableDimension>|<ServiceNamespace>.
+func scalingTargetID(serviceNamespace, resourceID, scalableDimension string) string {
+	return resourceID + "|" + scalableDimension + "|" + serviceNamespace
+}
+
+func parseScalingTargetID(id string) (string, string, string, bool) {
+	parts := strings.Split(id, "|")
+	if len(parts) != scalingTargetIDParts {
+		return "", "", "", false
+	}
+
+	return parts[2], parts[0], parts[1], true
+}
+
+func (rc *ResourceCreator) deleteAppAutoScalingScalableTarget(physicalID string) error {
 	if rc.backends.AppAutoScaling == nil {
 		return nil
 	}
 
-	// Physical ID is the ARN; parse serviceNamespace/resourceID/scalableDimension from it.
-	// Format: arn:aws:application-autoscaling:<region>:<account>:scalable-target/<uuid>
-	// We stored it by ARN index — use DeregisterScalableTarget with ARN lookup.
-	// The backend's DeregisterScalableTarget takes (serviceNamespace, resourceID, scalableDimension).
-	// We store the ARN as physical ID; find via DescribeScalableTargets with empty filter.
+	if ns, resourceID, dimension, ok := parseScalingTargetID(physicalID); ok {
+		return rc.backends.AppAutoScaling.Backend.DeregisterScalableTarget(ns, resourceID, dimension)
+	}
+
+	// Stacks persisted before the Ref change carry the target ARN.
 	targets, _, _ := rc.backends.AppAutoScaling.Backend.DescribeScalableTargets(
 		appautoscalingbackend.DescribeScalableTargetsFilter{},
 	)
 	for _, t := range targets {
-		if t.ARN == arn {
+		if t.ARN == physicalID {
 			return rc.backends.AppAutoScaling.Backend.DeregisterScalableTarget(
 				t.ServiceNamespace, t.ResourceID, t.ScalableDimension,
 			)
@@ -110,6 +127,10 @@ func (rc *ResourceCreator) createAppAutoScalingScalingPolicy(
 	resourceID := strProp(props, "ResourceId", params, physicalIDs)
 	scalableDimension := strProp(props, "ScalableDimension", params, physicalIDs)
 	policyType := strProp(props, "PolicyType", params, physicalIDs)
+
+	if ns, rid, dim, ok := parseScalingTargetID(strProp(props, "ScalingTargetId", params, physicalIDs)); ok {
+		serviceNamespace, resourceID, scalableDimension = ns, rid, dim
+	}
 
 	if serviceNamespace == "" {
 		serviceNamespace = "ecs"

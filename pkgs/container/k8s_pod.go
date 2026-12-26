@@ -72,7 +72,6 @@ func rejectUnsupported(spec Spec) error {
 		"Ports":           len(spec.Ports) > 0,
 		"Privileged":      spec.Privileged,
 		"Network":         spec.Network != "",
-		"Platform":        spec.Platform != "",
 		"GroupAdd":        len(spec.GroupAdd) > 0,
 		"CapAdd":          len(spec.CapAdd) > 0,
 		"CapDrop":         len(spec.CapDrop) > 0,
@@ -176,6 +175,10 @@ func (r *KubernetesRuntime) buildPod(spec Spec, name string, g grant) (*corev1.P
 			},
 			Containers: []corev1.Container{main},
 		},
+	}
+
+	if goos, arch, ok := strings.Cut(spec.Platform, "/"); ok {
+		pod.Spec.NodeSelector = map[string]string{"kubernetes.io/os": goos, "kubernetes.io/arch": arch}
 	}
 
 	if spec.OCIRuntime != "" {

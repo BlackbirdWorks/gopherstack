@@ -28,14 +28,28 @@ func TestCloudFormationProvisionsApplicationAutoScaling(t *testing.T) {
 	)
 
 	tests := []struct {
-		name string
+		name      string
+		policyRef bool
 	}{
 		{name: "target and policy"},
+		{name: "policy by target ref", policyRef: true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+
+			policyProps := map[string]any{
+				"PolicyName": policyName,
+				"PolicyType": "TargetTrackingScaling",
+			}
+			if tt.policyRef {
+				policyProps["ScalingTargetId"] = map[string]any{"Ref": "Target"}
+			} else {
+				policyProps["ServiceNamespace"] = namespace
+				policyProps["ResourceId"] = resourceID
+				policyProps["ScalableDimension"] = dimension
+			}
 
 			template, err := json.Marshal(map[string]any{
 				"Resources": map[string]any{
@@ -67,15 +81,9 @@ func TestCloudFormationProvisionsApplicationAutoScaling(t *testing.T) {
 						},
 					},
 					"Policy": map[string]any{
-						"Type":      "AWS::ApplicationAutoScaling::ScalingPolicy",
-						"DependsOn": "Target",
-						"Properties": map[string]any{
-							"PolicyName":        policyName,
-							"PolicyType":        "TargetTrackingScaling",
-							"ServiceNamespace":  namespace,
-							"ResourceId":        resourceID,
-							"ScalableDimension": dimension,
-						},
+						"Type":       "AWS::ApplicationAutoScaling::ScalingPolicy",
+						"DependsOn":  "Target",
+						"Properties": policyProps,
 					},
 				},
 			}, jsonx.V1())
@@ -109,6 +117,10 @@ func TestCloudFormationProvisionsApplicationAutoScaling(t *testing.T) {
 				id, logical := aws.ToString(r.PhysicalResourceId), aws.ToString(r.LogicalResourceId)
 				assert.NotEmpty(t, id, logical)
 				assert.False(t, strings.HasSuffix(id, "-stub"), logical)
+
+				if logical == "Target" {
+					assert.Equal(t, resourceID+"|"+dimension+"|"+namespace, id)
+				}
 			}
 
 			ns := aastypes.ServiceNamespaceDynamodb

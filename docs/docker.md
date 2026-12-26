@@ -132,6 +132,8 @@ docker run --rm -p 8000:8000 -v /var/run/docker.sock:/var/run/docker.sock \
   --group-add "$(stat -c %g /var/run/docker.sock)" ghcr.io/blackbirdworks/gopherstack:latest
 ```
 
+Zip functions and layers are copied into the function container, so no shared temp directory is needed. Set `LAMBDA_CODE_DELIVERY=mount` to bind-mount instead.
+
 `LAMBDA_DOCKER_HOST` is the host Lambda containers use to reach the Runtime API (default `172.17.0.1`). On Docker Desktop the socket is usually `root:root` in the VM; use `--group-add 0` or `--user 0:0`.
 
 > [!WARNING]

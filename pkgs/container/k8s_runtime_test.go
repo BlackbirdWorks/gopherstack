@@ -152,6 +152,16 @@ func TestKubernetesRuntime_PodSpec(t *testing.T) {
 			},
 		},
 		{
+			name: "platform node selector",
+			spec: container.Spec{Image: "img", Name: "fn", Platform: "linux/arm64"},
+			check: func(t *testing.T, p corev1.Pod) {
+				t.Helper()
+				assert.Equal(t, map[string]string{
+					"kubernetes.io/os": "linux", "kubernetes.io/arch": "arm64",
+				}, p.Spec.NodeSelector)
+			},
+		},
+		{
 			name: "labels",
 			spec: container.Spec{Image: "img", Name: "fn", Labels: map[string]string{
 				container.LabelResource: "my resource", container.LabelPID: "12:34",

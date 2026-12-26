@@ -63,10 +63,12 @@ func (c *Client) ImagePull(
 	refStr string,
 	options compatimage.PullOptions,
 ) (io.ReadCloser, error) {
-	return c.inner.ImagePull(ctx, refStr, mobyclient.ImagePullOptions{
-		All:          options.All,
-		RegistryAuth: options.RegistryAuth,
-	})
+	pull := mobyclient.ImagePullOptions{All: options.All, RegistryAuth: options.RegistryAuth}
+	if parts := strings.Split(options.Platform, "/"); len(parts) >= 2 && parts[0] != "" && parts[1] != "" {
+		pull.Platforms = []ocispec.Platform{{OS: parts[0], Architecture: parts[1]}}
+	}
+
+	return c.inner.ImagePull(ctx, refStr, pull)
 }
 
 // ImageTag adds the target tag to the source image.
@@ -360,6 +362,17 @@ func (c *Client) Runtimes(ctx context.Context) ([]string, error) {
 	}
 
 	return names, nil
+}
+
+// ContainerCopyTo extracts the tar stream into dest inside the container, preserving the archive's owners.
+func (c *Client) ContainerCopyTo(ctx context.Context, containerID, dest string, tarStream io.Reader) error {
+	_, err := c.inner.CopyToContainer(ctx, containerID, mobyclient.CopyToContainerOptions{
+		DestinationPath: dest,
+		Content:         tarStream,
+		CopyUIDGID:      true,
+	})
+
+	return err
 }
 
 // Close releases the underlying client.

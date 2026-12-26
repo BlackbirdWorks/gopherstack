@@ -33,7 +33,7 @@ func TestResourceCreator_AppAutoScaling_ScalableTarget_CreateDelete(t *testing.T
 	physID, err := rc.Create(t.Context(), "MyTarget", "AWS::ApplicationAutoScaling::ScalableTarget", props, nil, nil)
 	require.NoError(t, err)
 	assert.NotEmpty(t, physID)
-	assert.Contains(t, physID, "scalable-target")
+	assert.Equal(t, "service/my-cluster/my-service|ecs:service:DesiredCount|ecs", physID)
 
 	// Verify it is registered in the backend.
 	targets, _, _ := backends.AppAutoScaling.Backend.DescribeScalableTargets(
@@ -47,6 +47,26 @@ func TestResourceCreator_AppAutoScaling_ScalableTarget_CreateDelete(t *testing.T
 
 	// Verify it is deregistered.
 	targets, _, _ = backends.AppAutoScaling.Backend.DescribeScalableTargets(
+		appautoscalingbackend.DescribeScalableTargetsFilter{},
+	)
+	assert.Empty(t, targets)
+}
+
+func TestResourceCreator_AppAutoScaling_ScalableTarget_DeleteLegacyARN(t *testing.T) {
+	t.Parallel()
+
+	backends := newExtraServiceBackends(t)
+	rc := cloudformation.NewResourceCreator(backends)
+
+	minCap, maxCap := int32(1), int32(5)
+	target, err := backends.AppAutoScaling.Backend.RegisterScalableTarget(
+		"ecs", "service/c/s", "ecs:service:DesiredCount", &minCap, &maxCap, nil, "", nil,
+	)
+	require.NoError(t, err)
+
+	require.NoError(t, rc.Delete(t.Context(), "AWS::ApplicationAutoScaling::ScalableTarget", target.ARN, nil, nil))
+
+	targets, _, _ := backends.AppAutoScaling.Backend.DescribeScalableTargets(
 		appautoscalingbackend.DescribeScalableTargetsFilter{},
 	)
 	assert.Empty(t, targets)

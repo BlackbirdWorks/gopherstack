@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	"github.com/blackbirdworks/gopherstack/pkgs/portalloc"
 	"github.com/blackbirdworks/gopherstack/pkgs/testclient"
@@ -530,6 +531,74 @@ func TestFunctionURLHost_IAMAction(t *testing.T) {
 			env := newURLHostEnv(t, tt.authType, "", nil, `{"statusCode":200}`)
 			req := env.request(t, http.MethodGet, env.host, "/", "")
 			assert.Equal(t, tt.want, env.h.IAMAction(req))
+		})
+	}
+}
+
+func TestFunctionURLHost_NonDefaultRegion(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		region string
+	}{
+		{name: "default region", region: "us-east-1"},
+		{name: "other region", region: "us-east-2"},
+		{name: "third region", region: "eu-west-1"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			home := lambda.NewInMemoryBackend(nil, nil, lambda.DefaultSettings(), "000000000000", "us-east-1")
+			closeBackend(t, home)
+
+			h := lambda.NewHandler(home)
+			h.DefaultRegion = "us-east-1"
+			h.AccountID = "000000000000"
+			h.EnableRegions()
+			t.Cleanup(func() { h.CloseRegions(context.Background()) })
+
+			bk, ok := h.BackendFor(tt.region).(*lambda.InMemoryBackend)
+			require.True(t, ok)
+
+			require.NoError(t, bk.CreateFunction(&lambda.FunctionConfiguration{
+				FunctionName: urlTestFn,
+				FunctionArn:  "arn:aws:lambda:" + tt.region + ":000000000000:function:" + urlTestFn,
+				Runtime:      "python3.12",
+				Handler:      "index.handler",
+				Role:         "arn:aws:iam::000000000000:role/r",
+				PackageType:  "Zip",
+				State:        lambda.FunctionStateActive,
+			}))
+
+			port := acquireRuntimePort(t)
+			srv := lambda.NewExportedRuntimeServer(port)
+			require.NoError(t, srv.Start(t.Context()))
+			t.Cleanup(func() {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+				defer cancel()
+				srv.Stop(ctx)
+			})
+			lambda.InjectRuntimeEntryWithSrv(bk, urlTestFn, srv)
+			runFakeRuntime(t, port, `{"statusCode":200,"body":"ok"}`, make(chan []byte, 8))
+
+			cfg, err := bk.CreateFunctionURLConfig(t.Context(), urlTestFn, "NONE", nil, "")
+			require.NoError(t, err)
+
+			host := strings.TrimSuffix(strings.TrimPrefix(cfg.FunctionURL, "https://"), "/")
+			assert.Contains(t, host, ".lambda-url."+tt.region+".")
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+host+"/", nil)
+			req.Host = host
+			req = req.WithContext(awsmeta.WithRegion(req.Context(), "us-east-1"))
+
+			rec := httptest.NewRecorder()
+			require.NoError(t, h.Handler()(echo.New().NewContext(req, rec)))
+
+			assert.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			assert.Equal(t, "ok", rec.Body.String())
 		})
 	}
 }

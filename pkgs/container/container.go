@@ -13,6 +13,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"os"
 	"time"
 )
 
@@ -66,6 +67,11 @@ type Archive struct {
 // ArchiveDeliverer is implemented by runtimes that deliver Spec.Archives and have no host bind mounts.
 type ArchiveDeliverer interface {
 	DeliversArchives() bool
+}
+
+// ArchiveCopier is implemented by runtimes that also bind-mount but can copy Spec.Archives into the container.
+type ArchiveCopier interface {
+	CopiesArchives() bool
 }
 
 // Spec holds the specification for creating a container.
@@ -235,4 +241,15 @@ func (s Spec) launchLabels() map[string]string {
 	out[LabelManaged] = labelTrue
 
 	return out
+}
+
+// InsideContainer reports whether this process runs in a Docker or Podman container.
+func InsideContainer() bool {
+	for _, marker := range []string{"/.dockerenv", "/run/.containerenv"} {
+		if _, err := os.Stat(marker); err == nil {
+			return true
+		}
+	}
+
+	return false
 }

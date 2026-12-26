@@ -610,7 +610,7 @@ const layerPathMaxParts = 5
 
 // functionURLIAMAction is lambda:InvokeFunctionUrl for AWS_IAM URLs; NONE URLs are not IAM-gated.
 func (h *Handler) functionURLIAMAction(host string) string {
-	if bk, ok := h.Backend.(*InMemoryBackend); ok && bk.FunctionURLAuthTypeForHost(host) == functionURLAuthAWSIAM {
+	if bk, ok := h.functionURLBackend(host); ok && bk.FunctionURLAuthTypeForHost(host) == functionURLAuthAWSIAM {
 		return "lambda:InvokeFunctionUrl"
 	}
 

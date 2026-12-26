@@ -628,3 +628,61 @@ func TestPolicyAttachments_SurviveSnapshotRestore(t *testing.T) {
 		})
 	}
 }
+
+func TestAWSManagedPolicy_BackupServiceRoles(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		policy      string
+		wantPath    string
+		wantVersion string
+		wantAction  string
+	}{
+		{"backup", "AWSBackupServiceRolePolicyForBackup", "/service-role/", "v31", "dynamodb:CreateBackup"},
+		{"restores", "AWSBackupServiceRolePolicyForRestores", "/service-role/", "v37", "dynamodb:Scan"},
+		{"s3 backup", "AWSBackupServiceRolePolicyForS3Backup", "/", "v5", "s3:GetObjectVersion"},
+		{"s3 restore", "AWSBackupServiceRolePolicyForS3Restore", "/", "v2", "s3:CreateBucket"},
+		{"full access", "AWSBackupFullAccess", "/", "v32", "backup:*"},
+		{"operator access", "AWSBackupOperatorAccess", "/", "v30", "backup:Get*"},
+		{"audit access", "AWSBackupAuditAccess", "/", "v2", "backup:CreateFramework"},
+		{
+			"service linked", "AWSBackupServiceLinkedRolePolicyForBackup", "/aws-service-role/", "v31",
+			"elasticfilesystem:Backup",
+		},
+		{"indexing", "AWSBackupServiceRolePolicyForIndexing", "/", "v3", "ec2:DescribeSnapshots"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			arn := awsPolicyArnPrefix + strings.TrimPrefix(tt.wantPath, "/") + tt.policy
+			client := newTestIAMClient(t, iam.NewHandler(iam.NewInMemoryBackend()))
+
+			got, err := client.GetPolicy(t.Context(), &iamsdk.GetPolicyInput{PolicyArn: aws.String(arn)})
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantPath, aws.ToString(got.Policy.Path))
+			assert.Equal(t, tt.wantVersion, aws.ToString(got.Policy.DefaultVersionId))
+
+			_, err = client.CreateRole(t.Context(), &iamsdk.CreateRoleInput{
+				RoleName: aws.String("backup"), AssumeRolePolicyDocument: aws.String(testPolicyDoc),
+			})
+			require.NoError(t, err)
+
+			_, err = client.AttachRolePolicy(t.Context(), &iamsdk.AttachRolePolicyInput{
+				RoleName: aws.String("backup"), PolicyArn: aws.String(arn),
+			})
+			require.NoError(t, err)
+
+			ver, err := client.GetPolicyVersion(t.Context(), &iamsdk.GetPolicyVersionInput{
+				PolicyArn: aws.String(arn), VersionId: got.Policy.DefaultVersionId,
+			})
+			require.NoError(t, err)
+
+			doc, err := url.QueryUnescape(aws.ToString(ver.PolicyVersion.Document))
+			require.NoError(t, err)
+			assert.Contains(t, doc, `"`+tt.wantAction+`"`)
+		})
+	}
+}
