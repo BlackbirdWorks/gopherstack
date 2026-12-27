@@ -187,6 +187,7 @@ func startContainer(ctx context.Context, logger *slog.Logger) (testcontainers.Co
 	}
 
 	req := testcontainers.ContainerRequest{
+		// No AutoRemove: a crashed container must stay inspectable; Terminate removes it.
 		Context:       "../../../",
 		Dockerfile:    dockerfile,
 		PrintBuildLog: true,
@@ -194,7 +195,6 @@ func startContainer(ctx context.Context, logger *slog.Logger) (testcontainers.Co
 			options.NoCache = false
 			options.PullParent = false
 		},
-		AutoRemove: true,
 		ExposedPorts: []string{
 			containerStoragePort, containerBigQueryPort, containerPubSubPort, containerSecretsPort,
 			containerKMSPort, containerTasksPort, containerSchedulePort, containerSQLPort,
