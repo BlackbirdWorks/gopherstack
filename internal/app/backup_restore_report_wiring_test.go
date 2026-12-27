@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	backupbk "github.com/blackbirdworks/gopherstack/services/backup"
@@ -41,7 +42,7 @@ func newBackupWiringEnv(t *testing.T) backupWiringEnv {
 	services, err := initializeServicesT(t, appCtx)
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 
 	backupH, ok := byName["Backup"].(*backupbk.Handler)
 	require.True(t, ok)

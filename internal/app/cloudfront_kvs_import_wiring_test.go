@@ -12,6 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	cloudfrontbackend "github.com/blackbirdworks/gopherstack/services/cloudfront"
+
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 )
 
 func TestCloudFrontKVSImportSource(t *testing.T) {
@@ -69,7 +71,7 @@ func TestCloudFrontKVSImportSource(t *testing.T) {
 
 			require.NoError(t, err)
 
-			cfH, ok := serviceByName(fx.services)["CloudFront"].(*cloudfrontbackend.Handler)
+			cfH, ok := common.ServiceByName(fx.services)["CloudFront"].(*cloudfrontbackend.Handler)
 			require.True(t, ok)
 
 			items, _, err := cfH.Backend.ListKVSValues(aws.ToString(out.KeyValueStore.Id))

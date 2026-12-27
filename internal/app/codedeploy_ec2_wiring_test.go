@@ -13,6 +13,7 @@ import (
 	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	codedeploybackend "github.com/blackbirdworks/gopherstack/services/codedeploy"
@@ -49,7 +50,7 @@ func TestInitializeServices_CodeDeployEC2Wiring(t *testing.T) {
 	services, err := initializeServicesT(t, appCtx)
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 
 	cdH, ok := byName["CodeDeploy"].(*codedeploybackend.Handler)
 	require.True(t, ok, "CodeDeploy handler must be registered")

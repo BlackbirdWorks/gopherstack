@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/httpclient"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
@@ -54,7 +55,7 @@ func newVPJWTEnv(t *testing.T, disableVerification bool) *vpJWTEnv {
 	)
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 	vpH, ok := byName["VerifiedPermissions"].(*verifiedpermissionsbackend.Handler)
 	require.True(t, ok)
 	idpH, ok := byName["CognitoIDP"].(*cognitoidpbackend.Handler)

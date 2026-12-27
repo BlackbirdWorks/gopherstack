@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	appsyncbackend "github.com/blackbirdworks/gopherstack/services/appsync"
 )
@@ -90,7 +91,7 @@ func newASCFFixture(t *testing.T, sync *astypes.SyncConfig, lambda appsyncbacken
 	require.NoError(t, err)
 
 	if lambda != nil {
-		h, ok := serviceByName(fx.services)["AppSync"].(*appsyncbackend.Handler)
+		h, ok := common.ServiceByName(fx.services)["AppSync"].(*appsyncbackend.Handler)
 		require.True(t, ok)
 
 		bk, ok := h.Backend.(*appsyncbackend.InMemoryBackend)

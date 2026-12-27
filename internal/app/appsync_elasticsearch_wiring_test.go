@@ -16,6 +16,8 @@ import (
 	appsyncbackend "github.com/blackbirdworks/gopherstack/services/appsync"
 	elasticsearchbackend "github.com/blackbirdworks/gopherstack/services/elasticsearch"
 	opensearchbackend "github.com/blackbirdworks/gopherstack/services/opensearch"
+
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 )
 
 func (f *asDSFixture) addESDataSource(t *testing.T, endpoint string) {
@@ -151,10 +153,10 @@ func TestAppSyncElasticsearchMirrorConcurrentFirstUse(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	osH, ok := serviceByName(f.fx.services)["OpenSearch"].(*opensearchbackend.Handler)
+	osH, ok := common.ServiceByName(f.fx.services)["OpenSearch"].(*opensearchbackend.Handler)
 	require.True(t, ok)
 
-	esH, ok := serviceByName(f.fx.services)["Elasticsearch"].(*elasticsearchbackend.Handler)
+	esH, ok := common.ServiceByName(f.fx.services)["Elasticsearch"].(*elasticsearchbackend.Handler)
 	require.True(t, ok)
 
 	mirror := appsyncOpenSearch{handler: osH, es: esH}
@@ -188,10 +190,10 @@ func newESMirrorEnv(t *testing.T) *esMirrorEnv {
 
 	f := newASDSFixture(t)
 
-	osH, ok := serviceByName(f.fx.services)["OpenSearch"].(*opensearchbackend.Handler)
+	osH, ok := common.ServiceByName(f.fx.services)["OpenSearch"].(*opensearchbackend.Handler)
 	require.True(t, ok)
 
-	esH, ok := serviceByName(f.fx.services)["Elasticsearch"].(*elasticsearchbackend.Handler)
+	esH, ok := common.ServiceByName(f.fx.services)["Elasticsearch"].(*elasticsearchbackend.Handler)
 	require.True(t, ok)
 
 	return &esMirrorEnv{

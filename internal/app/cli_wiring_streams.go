@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	"github.com/blackbirdworks/gopherstack/pkgs/regionpeers"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
@@ -570,7 +571,7 @@ const kinesisTrimHorizonIteratorType = "TRIM_HORIZON"
 
 // kinesisRefContext resolves a stream ARN to its region-scoped context and name; a bare name stays as is.
 func kinesisRefContext(ctx context.Context, ref string) (context.Context, string) {
-	if arnRegion(ref) == "" {
+	if common.ARNRegion(ref) == "" {
 		return ctx, ref
 	}
 

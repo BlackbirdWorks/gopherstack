@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/arn"
 	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
@@ -62,11 +63,11 @@ func wireTaggingSQS(
 
 	wireTaggingARNResources(
 		bk, "sqs", constantResourceType("sqs:queue"),
-		func() []taggedARNEntry {
+		func() []common.TaggedARNEntry {
 			queues := sqsBk.TaggedQueues()
-			out := make([]taggedARNEntry, 0, len(queues))
+			out := make([]common.TaggedARNEntry, 0, len(queues))
 			for _, q := range queues {
-				out = append(out, taggedARNEntry{ARN: q.ARN, Tags: q.Tags})
+				out = append(out, common.TaggedARNEntry{ARN: q.ARN, Tags: q.Tags})
 			}
 
 			return out
@@ -93,11 +94,11 @@ func wireTaggingSNS(
 
 	wireTaggingARNResources(
 		bk, "sns", constantResourceType("sns:topic"),
-		func() []taggedARNEntry {
+		func() []common.TaggedARNEntry {
 			topics := snsBk.TaggedTopics()
-			out := make([]taggedARNEntry, 0, len(topics))
+			out := make([]common.TaggedARNEntry, 0, len(topics))
 			for _, t := range topics {
-				out = append(out, taggedARNEntry{ARN: t.ARN, Tags: t.Tags})
+				out = append(out, common.TaggedARNEntry{ARN: t.ARN, Tags: t.Tags})
 			}
 
 			return out
@@ -203,7 +204,7 @@ func wireTaggingSM(bk resourcegroupstaggingapibackend.StorageBackend, smReg serv
 // wireTaggingECS wires the ECS backend into the Resource Groups Tagging API. ECS keeps
 // tags for every resource kind it supports (clusters, services, task definitions,
 // container instances, task sets, capacity providers) in one flat ARN-keyed side map,
-// so resourceTypeFromARN derives the per-resource type instead of a hand-written
+// so common.ResourceTypeFromARN derives the per-resource type instead of a hand-written
 // wiring function per ECS resource kind.
 func wireTaggingECS(bk resourcegroupstaggingapibackend.StorageBackend, ecsReg service.Registerable) {
 	ecsH, ok := ecsReg.(*ecsbackend.Handler)
@@ -229,7 +230,7 @@ func wireTaggingECS(bk resourcegroupstaggingapibackend.StorageBackend, ecsReg se
 			out := make([]resourcegroupstaggingapibackend.TaggedResource, 0, len(items))
 			for _, item := range items {
 				out = append(out, resourcegroupstaggingapibackend.TaggedResource{
-					ResourceARN: item.ARN, ResourceType: resourceTypeFromARN(item.ARN, "ecs"), Tags: item.Tags,
+					ResourceARN: item.ARN, ResourceType: common.ResourceTypeFromARN(item.ARN, "ecs"), Tags: item.Tags,
 				})
 			}
 
@@ -237,12 +238,14 @@ func wireTaggingECS(bk resourcegroupstaggingapibackend.StorageBackend, ecsReg se
 		},
 		"ecs",
 		func(_ context.Context, arn string, newTags map[string]string) error {
-			return in(arnRegion(arn)).TagResource(arn, mapToTagSlice(newTags, func(k, v string) ecsbackend.Tag {
+			return in(
+				common.ARNRegion(arn),
+			).TagResource(arn, common.MapToTagSlice(newTags, func(k, v string) ecsbackend.Tag {
 				return ecsbackend.Tag{Key: k, Value: v}
 			}))
 		},
 		func(_ context.Context, arn string, keys []string) error {
-			return in(arnRegion(arn)).UntagResource(arn, keys)
+			return in(common.ARNRegion(arn)).UntagResource(arn, keys)
 		},
 	)
 }
@@ -250,7 +253,7 @@ func wireTaggingECS(bk resourcegroupstaggingapibackend.StorageBackend, ecsReg se
 // wireTaggingAthena wires the Athena backend into the Resource Groups Tagging API.
 // Like ECS, Athena keeps tags for every resource kind it supports (workgroups, data
 // catalogs, capacity reservations, notebooks) in one flat ARN-keyed map, so
-// resourceTypeFromARN derives the per-resource type.
+// common.ResourceTypeFromARN derives the per-resource type.
 func wireTaggingAthena(bk resourcegroupstaggingapibackend.StorageBackend, athenaReg service.Registerable) {
 	if h, ok := athenaReg.(*athenabackend.Handler); ok {
 		wireStdRegionalTagging[*athenabackend.InMemoryBackend, athenabackend.TaggedEntry](
@@ -262,7 +265,7 @@ func wireTaggingAthena(bk resourcegroupstaggingapibackend.StorageBackend, athena
 // wireTaggingGlue wires the Glue backend into the Resource Groups Tagging API. Glue
 // has the widest resource-kind spread of the services wired this pass (databases,
 // crawlers, jobs, data quality rulesets, connections, triggers, workflows), all under
-// the same "glue:type/id" ARN convention, so resourceTypeFromARN derives the type for
+// the same "glue:type/id" ARN convention, so common.ResourceTypeFromARN derives the type for
 // every kind uniformly instead of one wiring function apiece.
 func wireTaggingGlue(bk resourcegroupstaggingapibackend.StorageBackend, glueReg service.Registerable) {
 	if h, ok := glueReg.(*gluebackend.Handler); ok {
@@ -288,10 +291,10 @@ func wireTaggingECR(bk resourcegroupstaggingapibackend.StorageBackend, ecrReg se
 		resourceTypeOf: constantResourceType("ecr:repository"),
 		backendFor: regionalBackendFor[*ecrbackend.InMemoryBackend](
 			func(r string) any { return h.RegionHandler(r).Backend }),
-		list: func(b *ecrbackend.InMemoryBackend) []taggedARNEntry {
+		list: func(b *ecrbackend.InMemoryBackend) []common.TaggedARNEntry {
 			return taggedEntries(b.TaggedResources())
 		},
-		inventory: func(b *ecrbackend.InMemoryBackend) []taggedARNEntry {
+		inventory: func(b *ecrbackend.InMemoryBackend) []common.TaggedARNEntry {
 			return taggedEntries(b.InventoryResources())
 		},
 		tag: func(b *ecrbackend.InMemoryBackend, ctx context.Context, arn string, t map[string]string) error {
@@ -358,9 +361,9 @@ func wireTaggingStepFunctions(bk resourcegroupstaggingapibackend.StorageBackend,
 
 	wireTaggingARNResources(
 		bk, "states",
-		func(arn string) string { return resourceTypeFromARN(arn, "states") },
-		func() []taggedARNEntry { return taggedEntries(sfnH.TaggedResources()) },
-		func(ctx context.Context) []taggedARNEntry { return taggedEntries(sfnH.InventoryResources(ctx)) },
+		func(arn string) string { return common.ResourceTypeFromARN(arn, "states") },
+		func() []common.TaggedARNEntry { return taggedEntries(sfnH.TaggedResources()) },
+		func(ctx context.Context) []common.TaggedARNEntry { return taggedEntries(sfnH.InventoryResources(ctx)) },
 		sfnH.TagResourceByARN,
 		sfnH.UntagResourceByARN,
 	)
@@ -370,7 +373,7 @@ func wireTaggingStepFunctions(bk resourcegroupstaggingapibackend.StorageBackend,
 // API. CloudFront keeps tags for every resource kind it supports (distributions,
 // streaming distributions, trust stores, distribution tenants, connection groups,
 // connection functions, anycast IP lists) behind one taggableTags lookup, so
-// resourceTypeFromARN derives the per-resource type instead of a hand-written wiring
+// common.ResourceTypeFromARN derives the per-resource type instead of a hand-written wiring
 // function per kind.
 func wireTaggingCloudFront(bk resourcegroupstaggingapibackend.StorageBackend, cfReg service.Registerable) {
 	cfH, ok := cfReg.(*cloudfrontbackend.Handler)
@@ -385,9 +388,9 @@ func wireTaggingCloudFront(bk resourcegroupstaggingapibackend.StorageBackend, cf
 
 	wireTaggingARNResources(
 		bk, "cloudfront",
-		func(arn string) string { return resourceTypeFromARN(arn, "cloudfront") },
-		func() []taggedARNEntry { return taggedEntries(cfBk.TaggedResources()) },
-		func(_ context.Context) []taggedARNEntry { return taggedEntries(cfBk.InventoryResources()) },
+		func(arn string) string { return common.ResourceTypeFromARN(arn, "cloudfront") },
+		func() []common.TaggedARNEntry { return taggedEntries(cfBk.TaggedResources()) },
+		func(_ context.Context) []common.TaggedARNEntry { return taggedEntries(cfBk.InventoryResources()) },
 		cfBk.TagResource,
 		cfBk.UntagResource,
 	)
@@ -396,7 +399,7 @@ func wireTaggingCloudFront(bk resourcegroupstaggingapibackend.StorageBackend, cf
 // wireTaggingEKS wires the EKS backend into the Resource Groups Tagging API. EKS keeps
 // tags for every resource kind it supports (clusters, nodegroups, access entries,
 // addons, fargate profiles, pod identity associations, capabilities, Anywhere
-// subscriptions) in typed stores searched by resourceARN, so resourceTypeFromARN
+// subscriptions) in typed stores searched by resourceARN, so common.ResourceTypeFromARN
 // derives the per-resource type instead of a hand-written wiring function per kind.
 func wireTaggingEKS(bk resourcegroupstaggingapibackend.StorageBackend, eksReg service.Registerable) {
 	if h, ok := eksReg.(*eksbackend.Handler); ok {
@@ -409,7 +412,7 @@ func wireTaggingEKS(bk resourcegroupstaggingapibackend.StorageBackend, eksReg se
 // wireTaggingBatch wires the Batch backend into the Resource Groups Tagging API. Batch
 // keeps tags for every resource kind it supports (compute environments, job queues, job
 // definitions, jobs, consumable resources, scheduling policies, service environments,
-// service jobs) in one flat ARN-keyed lookup, so resourceTypeFromARN derives the
+// service jobs) in one flat ARN-keyed lookup, so common.ResourceTypeFromARN derives the
 // per-resource type. TagResource/UntagResource take a context (used elsewhere for
 // region resolution), so this uses wireTaggingCtxARNResources rather than the
 // ctx-dropping wireTaggingARNResources helper.
@@ -426,9 +429,9 @@ func wireTaggingBatch(bk resourcegroupstaggingapibackend.StorageBackend, batchRe
 
 	wireTaggingCtxARNResources(
 		bk, "batch",
-		func(arn string) string { return resourceTypeFromARN(arn, "batch") },
-		func() []taggedARNEntry { return taggedEntries(batchBk.TaggedResources()) },
-		func(_ context.Context) []taggedARNEntry { return taggedEntries(batchBk.InventoryResources()) },
+		func(arn string) string { return common.ResourceTypeFromARN(arn, "batch") },
+		func() []common.TaggedARNEntry { return taggedEntries(batchBk.TaggedResources()) },
+		func(_ context.Context) []common.TaggedARNEntry { return taggedEntries(batchBk.InventoryResources()) },
 		batchBk.TagResource,
 		batchBk.UntagResource,
 	)
@@ -437,7 +440,7 @@ func wireTaggingBatch(bk resourcegroupstaggingapibackend.StorageBackend, batchRe
 // wireTaggingWAFv2 wires the WAFv2 backend into the Resource Groups Tagging API. WAFv2
 // keeps tags for every resource kind it supports (web ACLs, IP sets, regex pattern
 // sets, rule groups) behind one lookupTaggedResource lookup, so wafv2ResourceType
-// derives the per-resource type (see its doc comment for why resourceTypeFromARN isn't
+// derives the per-resource type (see its doc comment for why common.ResourceTypeFromARN isn't
 // enough here). TagResource/UntagResource take a context, so this uses
 // wireTaggingCtxARNResources rather than the ctx-dropping wireTaggingARNResources
 // helper.
@@ -455,8 +458,8 @@ func wireTaggingWAFv2(bk resourcegroupstaggingapibackend.StorageBackend, wafReg 
 	wireTaggingCtxARNResources(
 		bk, "wafv2",
 		wafv2ResourceType,
-		func() []taggedARNEntry { return taggedEntries(wafBk.TaggedResources()) },
-		func(_ context.Context) []taggedARNEntry { return taggedEntries(wafBk.InventoryResources()) },
+		func() []common.TaggedARNEntry { return taggedEntries(wafBk.TaggedResources()) },
+		func(_ context.Context) []common.TaggedARNEntry { return taggedEntries(wafBk.InventoryResources()) },
 		wafBk.TagResource,
 		wafBk.UntagResource,
 	)
@@ -465,7 +468,7 @@ func wireTaggingWAFv2(bk resourcegroupstaggingapibackend.StorageBackend, wafReg 
 // wireTaggingBackup wires the Backup backend into the Resource Groups Tagging API.
 // Backup keeps tags for every resource kind it supports (backup vaults, backup plans,
 // frameworks, report plans) in typed stores searched by ARN index, so
-// resourceTypeFromARN derives the per-resource type instead of a hand-written wiring
+// common.ResourceTypeFromARN derives the per-resource type instead of a hand-written wiring
 // function per kind.
 func wireTaggingBackup(bk resourcegroupstaggingapibackend.StorageBackend, backupReg service.Registerable) {
 	if h, ok := backupReg.(*backupbackend.Handler); ok {
@@ -477,7 +480,7 @@ func wireTaggingBackup(bk resourcegroupstaggingapibackend.StorageBackend, backup
 
 // wireTaggingEFS wires the EFS backend into the Resource Groups Tagging API. EFS keeps
 // tags for every resource kind it supports (file systems, access points) in typed
-// stores, so resourceTypeFromARN derives the per-resource type. EFS ARNs use the
+// stores, so common.ResourceTypeFromARN derives the per-resource type. EFS ARNs use the
 // "elasticfilesystem" service namespace, not "efs". TagResource/UntagResource take a
 // context (used elsewhere for region resolution), so this uses wireTaggingCtxARNResources
 // rather than the ctx-dropping wireTaggingARNResources helper.
@@ -494,9 +497,9 @@ func wireTaggingEFS(bk resourcegroupstaggingapibackend.StorageBackend, efsReg se
 
 	wireTaggingCtxARNResources(
 		bk, "elasticfilesystem",
-		func(arn string) string { return resourceTypeFromARN(arn, "elasticfilesystem") },
-		func() []taggedARNEntry { return taggedEntries(efsBk.TaggedResources()) },
-		func(_ context.Context) []taggedARNEntry { return taggedEntries(efsBk.InventoryResources()) },
+		func(arn string) string { return common.ResourceTypeFromARN(arn, "elasticfilesystem") },
+		func() []common.TaggedARNEntry { return taggedEntries(efsBk.TaggedResources()) },
+		func(_ context.Context) []common.TaggedARNEntry { return taggedEntries(efsBk.InventoryResources()) },
 		efsBk.TagResource,
 		efsBk.UntagResource,
 	)
@@ -511,12 +514,12 @@ func wireTaggingEFS(bk resourcegroupstaggingapibackend.StorageBackend, efsReg se
 // cluster_snapshots.go:44) -- the same "rds" segment the separate RDS and DocumentDB
 // backends use.
 func neptuneResourceType(arnStr string) string {
-	fields := strings.SplitN(arnStr, ":", arnResourceFieldCount)
-	if len(fields) != arnResourceFieldCount {
+	fields := strings.SplitN(arnStr, ":", common.ARNFieldCount)
+	if len(fields) != common.ARNFieldCount {
 		return "neptune"
 	}
 
-	return resourceTypeFromARN(arnStr, fields[2])
+	return common.ResourceTypeFromARN(arnStr, fields[2])
 }
 
 // wireTaggingDocDB wires the DocumentDB backend into the Resource Groups Tagging API.
@@ -554,7 +557,7 @@ func wireTaggingDocDB(bk resourcegroupstaggingapibackend.StorageBackend, docdbRe
 		for _, item := range items {
 			out = append(out, resourcegroupstaggingapibackend.TaggedResource{
 				ResourceARN:  item.ARN,
-				ResourceType: resourceTypeFromARN(item.ARN, "rds"),
+				ResourceType: common.ResourceTypeFromARN(item.ARN, "rds"),
 				Tags:         item.Tags,
 			})
 		}
@@ -563,7 +566,7 @@ func wireTaggingDocDB(bk resourcegroupstaggingapibackend.StorageBackend, docdbRe
 	})
 
 	bk.RegisterARNTagger(func(ctx context.Context, arnStr string, newTags map[string]string) (bool, error) {
-		if !arnServiceIs(arnStr, "rds") || !docdbBk.HasTaggableResource(ctx, arnStr) {
+		if !common.ARNServiceIs(arnStr, "rds") || !docdbBk.HasTaggableResource(ctx, arnStr) {
 			return false, nil
 		}
 
@@ -576,7 +579,7 @@ func wireTaggingDocDB(bk resourcegroupstaggingapibackend.StorageBackend, docdbRe
 	})
 
 	bk.RegisterARNUntagger(func(ctx context.Context, arnStr string, keys []string) (bool, error) {
-		if !arnServiceIs(arnStr, "rds") || !docdbBk.HasTaggableResource(ctx, arnStr) {
+		if !common.ARNServiceIs(arnStr, "rds") || !docdbBk.HasTaggableResource(ctx, arnStr) {
 			return false, nil
 		}
 
@@ -592,9 +595,9 @@ func wireTaggingDocDB(bk resourcegroupstaggingapibackend.StorageBackend, docdbRe
 // service it shares with RDS and DocumentDB. See wireTaggingNeptune.
 func neptuneOwnsARN(ctx context.Context, neptuneBk *neptunebackend.InMemoryBackend, arnStr string) bool {
 	switch {
-	case arnServiceIs(arnStr, "neptune"):
+	case common.ARNServiceIs(arnStr, "neptune"):
 		return true
-	case arnServiceIs(arnStr, "rds"):
+	case common.ARNServiceIs(arnStr, "rds"):
 		return neptuneBk.HasTaggableResource(ctx, arnStr)
 	default:
 		return false
@@ -607,7 +610,7 @@ func neptuneOwnsARN(ctx context.Context, neptuneBk *neptunebackend.InMemoryBacke
 // instances, which no other wired backend claims, and "rds" for parameter groups,
 // subnet groups, and cluster snapshots, which RDS and DocDB also use. The "neptune"
 // portion is claimed unconditionally, exactly like every other single-service wiring
-// in this file, since arnServiceIs("neptune") alone rules out every other backend. The
+// in this file, since common.ARNServiceIs("neptune") alone rules out every other backend. The
 // "rds" portion needs the same ownership check as wireTaggingDocDB above and for the
 // same reason (RDS's tagger blindly claims any "rds" ARN, and taggers are tried in
 // registration order), so this too is wired ahead of wireTaggingRDS and declines
@@ -664,7 +667,7 @@ func wireTaggingNeptune(bk resourcegroupstaggingapibackend.StorageBackend, neptu
 
 // wireTaggingRDS wires the RDS backend into the Resource Groups Tagging API. RDS keeps
 // tags for every resource kind it supports (DB instances, clusters, snapshots,
-// parameter groups, and more) in one flat ARN-keyed map, so resourceTypeFromARN derives
+// parameter groups, and more) in one flat ARN-keyed map, so common.ResourceTypeFromARN derives
 // the per-resource type. AddTagsToResource/RemoveTagsFromResource take []Tag rather
 // than a bare map and return no error, so this adapts them to the
 // wireTaggingARNResources (arn, map) error shape.
@@ -681,9 +684,9 @@ func wireTaggingRDS(bk resourcegroupstaggingapibackend.StorageBackend, rdsReg se
 
 	wireTaggingARNResources(
 		bk, "rds",
-		func(arn string) string { return resourceTypeFromARN(arn, "rds") },
-		func() []taggedARNEntry { return taggedEntries(rdsBk.TaggedResources()) },
-		func(ctx context.Context) []taggedARNEntry {
+		func(arn string) string { return common.ResourceTypeFromARN(arn, "rds") },
+		func() []common.TaggedARNEntry { return taggedEntries(rdsBk.TaggedResources()) },
+		func(ctx context.Context) []common.TaggedARNEntry {
 			return taggedEntries(rdsH.BackendFor(awsmeta.Region(ctx)).InventoryResources())
 		},
 		func(arn string, newTags map[string]string) error {
@@ -708,7 +711,7 @@ func wireTaggingRDS(bk resourcegroupstaggingapibackend.StorageBackend, rdsReg se
 // Tagging API. ElastiCache keeps tags for every resource kind it supports (clusters,
 // replication groups, parameter groups, snapshots, security groups, global replication
 // groups, subnet groups, serverless caches, users, user groups) behind one
-// collectTagCandidatesLocked lookup, so resourceTypeFromARN derives the per-resource
+// collectTagCandidatesLocked lookup, so common.ResourceTypeFromARN derives the per-resource
 // type. AddTagsToResource/RemoveTagsFromResource take a context, so this uses
 // wireTaggingCtxARNResources rather than the ctx-dropping wireTaggingARNResources
 // helper.
@@ -725,9 +728,9 @@ func wireTaggingElastiCache(bk resourcegroupstaggingapibackend.StorageBackend, e
 
 	wireTaggingCtxARNResources(
 		bk, "elasticache",
-		func(arn string) string { return resourceTypeFromARN(arn, "elasticache") },
-		func() []taggedARNEntry { return taggedEntries(ecBk.TaggedResources()) },
-		func(_ context.Context) []taggedARNEntry { return taggedEntries(ecBk.InventoryResources()) },
+		func(arn string) string { return common.ResourceTypeFromARN(arn, "elasticache") },
+		func() []common.TaggedARNEntry { return taggedEntries(ecBk.TaggedResources()) },
+		func(_ context.Context) []common.TaggedARNEntry { return taggedEntries(ecBk.InventoryResources()) },
 		ecBk.AddTagsToResource,
 		ecBk.RemoveTagsFromResource,
 	)
@@ -798,24 +801,24 @@ func wireTaggingRedshift(bk resourcegroupstaggingapibackend.StorageBackend, reds
 	})
 }
 
-func redshiftTaggedClusters(b *redshiftbackend.InMemoryBackend) []taggedARNEntry {
+func redshiftTaggedClusters(b *redshiftbackend.InMemoryBackend) []common.TaggedARNEntry {
 	return redshiftClusterEntries(b, true)
 }
 
-func redshiftInventoryClusters(b *redshiftbackend.InMemoryBackend) []taggedARNEntry {
+func redshiftInventoryClusters(b *redshiftbackend.InMemoryBackend) []common.TaggedARNEntry {
 	return redshiftClusterEntries(b, false)
 }
 
-func redshiftClusterEntries(b *redshiftbackend.InMemoryBackend, taggedOnly bool) []taggedARNEntry {
+func redshiftClusterEntries(b *redshiftbackend.InMemoryBackend, taggedOnly bool) []common.TaggedARNEntry {
 	all := b.DescribeTags()
-	out := make([]taggedARNEntry, 0, len(all))
+	out := make([]common.TaggedARNEntry, 0, len(all))
 
 	for clusterID, tagMap := range all {
 		if taggedOnly && len(tagMap) == 0 {
 			continue
 		}
 
-		out = append(out, taggedARNEntry{
+		out = append(out, common.TaggedARNEntry{
 			ARN:  arn.Build("redshift", b.Region(), b.AccountID(), "cluster:"+clusterID),
 			Tags: tagMap,
 		})
@@ -865,8 +868,8 @@ func wireTaggingFirehose(bk resourcegroupstaggingapibackend.StorageBackend, fire
 	wireTaggingCtxARNResources(
 		bk, "firehose",
 		constantResourceType("firehose:deliverystream"),
-		func() []taggedARNEntry { return taggedEntries(firehoseBk.TaggedResources()) },
-		func(_ context.Context) []taggedARNEntry { return taggedEntries(firehoseBk.InventoryResources()) },
+		func() []common.TaggedARNEntry { return taggedEntries(firehoseBk.TaggedResources()) },
+		func(_ context.Context) []common.TaggedARNEntry { return taggedEntries(firehoseBk.InventoryResources()) },
 		func(ctx context.Context, arnStr string, newTags map[string]string) error {
 			name, parsed := firehoseStreamNameFromARN(arnStr)
 			if !parsed {
@@ -917,21 +920,21 @@ func wireTaggingOpenSearch(bk resourcegroupstaggingapibackend.StorageBackend, os
 	})
 }
 
-func openSearchTaggedDomains(b *opensearchbackend.InMemoryBackend) []taggedARNEntry {
+func openSearchTaggedDomains(b *opensearchbackend.InMemoryBackend) []common.TaggedARNEntry {
 	return openSearchDomainEntries(b, true)
 }
 
-func openSearchInventoryDomains(b *opensearchbackend.InMemoryBackend) []taggedARNEntry {
+func openSearchInventoryDomains(b *opensearchbackend.InMemoryBackend) []common.TaggedARNEntry {
 	return openSearchDomainEntries(b, false)
 }
 
-func openSearchDomainEntries(b *opensearchbackend.InMemoryBackend, taggedOnly bool) []taggedARNEntry {
+func openSearchDomainEntries(b *opensearchbackend.InMemoryBackend, taggedOnly bool) []common.TaggedARNEntry {
 	domains, err := b.DescribeDomains(nil)
 	if err != nil {
 		return nil
 	}
 
-	out := make([]taggedARNEntry, 0, len(domains))
+	out := make([]common.TaggedARNEntry, 0, len(domains))
 
 	for _, d := range domains {
 		empty := d.Tags == nil || d.Tags.Len() == 0
@@ -939,7 +942,7 @@ func openSearchDomainEntries(b *opensearchbackend.InMemoryBackend, taggedOnly bo
 			continue
 		}
 
-		entry := taggedARNEntry{ARN: d.ARN}
+		entry := common.TaggedARNEntry{ARN: d.ARN}
 		if !empty {
 			entry.Tags = d.Tags.Clone()
 		}
@@ -954,7 +957,7 @@ func openSearchDomainEntries(b *opensearchbackend.InMemoryBackend, taggedOnly bo
 // keeps tags for both resource kinds it supports (brokers and configurations) in one
 // flat ARN-keyed map (services/mq/tags.go), and both use the "mq" ARN service
 // (services/mq/brokers.go:170, configurations.go:101), matching the package name --
-// no collision with any other wired service. resourceTypeFromARN derives the
+// no collision with any other wired service. common.ResourceTypeFromARN derives the
 // per-resource type ("mq:broker" or "mq:configuration") from each ARN's own resource
 // segment.
 func wireTaggingMQ(bk resourcegroupstaggingapibackend.StorageBackend, mqReg service.Registerable) {
@@ -968,8 +971,8 @@ func wireTaggingMQ(bk resourcegroupstaggingapibackend.StorageBackend, mqReg serv
 		resourceTypeOf: arnResourceType("mq"),
 		backendFor: regionalBackendFor[*mqbackend.InMemoryBackend](
 			func(region string) any { return mqH.BackendFor(region) }),
-		list: func(b *mqbackend.InMemoryBackend) []taggedARNEntry { return taggedEntries(b.TaggedResources()) },
-		inventory: func(b *mqbackend.InMemoryBackend) []taggedARNEntry {
+		list: func(b *mqbackend.InMemoryBackend) []common.TaggedARNEntry { return taggedEntries(b.TaggedResources()) },
+		inventory: func(b *mqbackend.InMemoryBackend) []common.TaggedARNEntry {
 			return taggedEntries(b.InventoryResources())
 		},
 		tag: func(b *mqbackend.InMemoryBackend, _ context.Context, arn string, tags map[string]string) error {
@@ -1000,9 +1003,9 @@ func wireTaggingEMR(bk resourcegroupstaggingapibackend.StorageBackend, emrReg se
 
 	wireTaggingCtxARNResources(
 		bk, "elasticmapreduce",
-		func(arnStr string) string { return resourceTypeFromARN(arnStr, "elasticmapreduce") },
-		func() []taggedARNEntry { return taggedEntries(emrBk.TaggedResources()) },
-		func(_ context.Context) []taggedARNEntry { return taggedEntries(emrBk.InventoryResources()) },
+		func(arnStr string) string { return common.ResourceTypeFromARN(arnStr, "elasticmapreduce") },
+		func() []common.TaggedARNEntry { return taggedEntries(emrBk.TaggedResources()) },
+		func(_ context.Context) []common.TaggedARNEntry { return taggedEntries(emrBk.InventoryResources()) },
 		func(ctx context.Context, arnStr string, newTags map[string]string) error {
 			tagList := make([]emrbackend.Tag, 0, len(newTags))
 			for k, v := range newTags {
@@ -1032,10 +1035,10 @@ func wireTaggingGrafana(bk resourcegroupstaggingapibackend.StorageBackend, grafa
 		arnService:     "grafana",
 		resourceTypeOf: constantResourceType("grafana:workspace"),
 		backendFor:     h.BackendFor,
-		list: func(b *grafanabackend.InMemoryBackend) []taggedARNEntry {
+		list: func(b *grafanabackend.InMemoryBackend) []common.TaggedARNEntry {
 			return taggedEntries(b.TaggedResources())
 		},
-		inventory: func(b *grafanabackend.InMemoryBackend) []taggedARNEntry {
+		inventory: func(b *grafanabackend.InMemoryBackend) []common.TaggedARNEntry {
 			return taggedEntries(b.InventoryResources())
 		},
 		tag:   (*grafanabackend.InMemoryBackend).TagResource,
@@ -1048,7 +1051,7 @@ func wireTaggingGrafana(bk resourcegroupstaggingapibackend.StorageBackend, grafa
 // Outpost.Tags and Site.Tags share the same generic ResourceArn-keyed
 // TagResource/UntagResource/ListTagsForResource surface (there is no
 // dedicated tag API for Sites -- see services/outposts/PARITY.md's "families:
-// tagging" note), so resourceTypeFromARN (rather than a single
+// tagging" note), so common.ResourceTypeFromARN (rather than a single
 // constantResourceType) derives "outposts:outpost" or "outposts:site" from
 // each ARN's own resource segment. The "outposts" ARN service segment is
 // confirmed (not one of the seven service-name mismatches the broader
@@ -1064,10 +1067,10 @@ func wireTaggingOutposts(bk resourcegroupstaggingapibackend.StorageBackend, outp
 		arnService:     "outposts",
 		resourceTypeOf: arnResourceType("outposts"),
 		backendFor:     h.BackendFor,
-		list: func(b *outpostsbackend.InMemoryBackend) []taggedARNEntry {
+		list: func(b *outpostsbackend.InMemoryBackend) []common.TaggedARNEntry {
 			return taggedEntries(b.TaggedResources())
 		},
-		inventory: func(b *outpostsbackend.InMemoryBackend) []taggedARNEntry {
+		inventory: func(b *outpostsbackend.InMemoryBackend) []common.TaggedARNEntry {
 			return taggedEntries(b.InventoryResources())
 		},
 		tag:   (*outpostsbackend.InMemoryBackend).TagResource,
@@ -1081,7 +1084,7 @@ func wireTaggingOutposts(bk resourcegroupstaggingapibackend.StorageBackend, outp
 // share the same generic ResourceArn-keyed TagResource/UntagResource/
 // ListTagsForResource surface (confirmed from every ARN-bearing field's own
 // doc comment in aws-sdk-go-v2/service/resiliencehub/types/types.go -- see
-// services/resiliencehub/PARITY.md's tagging section), so resourceTypeFromARN
+// services/resiliencehub/PARITY.md's tagging section), so common.ResourceTypeFromARN
 // derives "resiliencehub:app", "resiliencehub:resiliency-policy", or
 // "resiliencehub:app-assessment" from each ARN's own resource segment rather
 // than hand-writing one wiring function per kind. The "resiliencehub" ARN
@@ -1100,10 +1103,10 @@ func wireTaggingResilienceHub(
 		arnService:     "resiliencehub",
 		resourceTypeOf: arnResourceType("resiliencehub"),
 		backendFor:     h.BackendFor,
-		list: func(b *resiliencehubbackend.InMemoryBackend) []taggedARNEntry {
+		list: func(b *resiliencehubbackend.InMemoryBackend) []common.TaggedARNEntry {
 			return taggedEntries(b.TaggedResources())
 		},
-		inventory: func(b *resiliencehubbackend.InMemoryBackend) []taggedARNEntry {
+		inventory: func(b *resiliencehubbackend.InMemoryBackend) []common.TaggedARNEntry {
 			return taggedEntries(b.InventoryResources())
 		},
 		tag:   (*resiliencehubbackend.InMemoryBackend).TagResource,
@@ -1117,7 +1120,7 @@ func wireTaggingResilienceHub(
 // Interconnect (reuses "dxcon/", UNCONFIRMED per PARITY.md),
 // VirtualInterface ("dxvif/"), and DirectConnectGateway ("dx-gateway/", a
 // GLOBAL ARN with no region segment -- see pkgs/arn.BuildGlobal) -- so this
-// uses resourceTypeFromARN's multi-kind dispatch (the same pattern
+// uses common.ResourceTypeFromARN's multi-kind dispatch (the same pattern
 // wireTaggingOutposts/wireTaggingResilienceHub use for their own two/three
 // kinds) rather than one wiring function per kind.
 func wireTaggingDirectConnect(
@@ -1133,10 +1136,10 @@ func wireTaggingDirectConnect(
 		arnService:     "directconnect",
 		resourceTypeOf: arnResourceType("directconnect"),
 		backendFor:     h.BackendFor,
-		list: func(b *directconnectbackend.InMemoryBackend) []taggedARNEntry {
+		list: func(b *directconnectbackend.InMemoryBackend) []common.TaggedARNEntry {
 			return taggedEntries(b.TaggedResources())
 		},
-		inventory: func(b *directconnectbackend.InMemoryBackend) []taggedARNEntry {
+		inventory: func(b *directconnectbackend.InMemoryBackend) []common.TaggedARNEntry {
 			return taggedEntries(b.InventoryResources())
 		},
 		tag:   (*directconnectbackend.InMemoryBackend).TagResource,
@@ -1150,7 +1153,7 @@ func wireTaggingDirectConnect(
 // VcenterClient, LaunchConfigurationTemplate, ReplicationConfigurationTemplate,
 // ExportTask, ImportTask, NetworkMigrationDefinition, NetworkMigrationExecution
 // -- richer than directconnect's 5 or outposts'/resiliencehub's 2/3), so this
-// uses resourceTypeFromARN's multi-kind dispatch, same as
+// uses common.ResourceTypeFromARN's multi-kind dispatch, same as
 // wireTaggingDirectConnect above.
 func wireTaggingMGN(
 	bk resourcegroupstaggingapibackend.StorageBackend,
@@ -1165,10 +1168,10 @@ func wireTaggingMGN(
 		arnService:     "mgn",
 		resourceTypeOf: arnResourceType("mgn"),
 		backendFor:     h.BackendFor,
-		list: func(b *mgnbackend.InMemoryBackend) []taggedARNEntry {
+		list: func(b *mgnbackend.InMemoryBackend) []common.TaggedARNEntry {
 			return taggedEntries(b.TaggedResources())
 		},
-		inventory: func(b *mgnbackend.InMemoryBackend) []taggedARNEntry {
+		inventory: func(b *mgnbackend.InMemoryBackend) []common.TaggedARNEntry {
 			return taggedEntries(b.InventoryResources())
 		},
 		tag:   (*mgnbackend.InMemoryBackend).TagResource,
@@ -1182,7 +1185,7 @@ func wireTaggingMGN(
 // peering/attachment) share the one "networkmanager" ARN namespace -- all 9
 // GLOBAL ARNs with no region segment (confirmed from AWS's own IAM Service
 // Authorization Reference, see services/networkmanager/PARITY.md) -- so this
-// uses resourceTypeFromARN's multi-kind dispatch, same as wireTaggingMGN/
+// uses common.ResourceTypeFromARN's multi-kind dispatch, same as wireTaggingMGN/
 // wireTaggingDirectConnect above. Unlike mgn, NetworkManager's
 // TagResource/UntagResource take no context.Context parameter, so this uses
 // wireTaggingARNResources rather than wireTaggingCtxARNResources.
@@ -1202,9 +1205,11 @@ func wireTaggingNetworkManager(
 
 	wireTaggingARNResources(
 		bk, "networkmanager",
-		func(arn string) string { return resourceTypeFromARN(arn, "networkmanager") },
-		func() []taggedARNEntry { return taggedEntries(networkmanagerBk.TaggedResources()) },
-		func(_ context.Context) []taggedARNEntry { return taggedEntries(networkmanagerBk.InventoryResources()) },
+		func(arn string) string { return common.ResourceTypeFromARN(arn, "networkmanager") },
+		func() []common.TaggedARNEntry { return taggedEntries(networkmanagerBk.TaggedResources()) },
+		func(_ context.Context) []common.TaggedARNEntry {
+			return taggedEntries(networkmanagerBk.InventoryResources())
+		},
 		networkmanagerBk.TagResource,
 		networkmanagerBk.UntagResource,
 	)
@@ -1235,10 +1240,10 @@ func wireTaggingLightsail(bk resourcegroupstaggingapibackend.StorageBackend, lig
 		resourceTypeOf: arnResourceType("lightsail"),
 		backendFor: regionalBackendFor[*lightsailbackend.InMemoryBackend](
 			func(r string) any { return h.RegionHandler(r).Backend }),
-		list: func(b *lightsailbackend.InMemoryBackend) []taggedARNEntry {
+		list: func(b *lightsailbackend.InMemoryBackend) []common.TaggedARNEntry {
 			return taggedEntries(b.TaggedResources())
 		},
-		inventory: func(b *lightsailbackend.InMemoryBackend) []taggedARNEntry {
+		inventory: func(b *lightsailbackend.InMemoryBackend) []common.TaggedARNEntry {
 			return taggedEntries(b.InventoryResources())
 		},
 		tag: func(b *lightsailbackend.InMemoryBackend, _ context.Context, arn string, t map[string]string) error {
@@ -1271,9 +1276,9 @@ func wireTaggingCloudWatchLogs(bk resourcegroupstaggingapibackend.StorageBackend
 
 	wireTaggingARNResources(
 		bk, "logs",
-		func(arnStr string) string { return resourceTypeFromARN(arnStr, "logs") },
-		func() []taggedARNEntry { return taggedEntries(cwlH.TaggedResources()) },
-		func(ctx context.Context) []taggedARNEntry { return taggedEntries(cwlH.InventoryResources(ctx)) },
+		func(arnStr string) string { return common.ResourceTypeFromARN(arnStr, "logs") },
+		func() []common.TaggedARNEntry { return taggedEntries(cwlH.TaggedResources()) },
+		func(ctx context.Context) []common.TaggedARNEntry { return taggedEntries(cwlH.InventoryResources(ctx)) },
 		func(arnStr string, newTags map[string]string) error {
 			cwlH.TagResource(arnStr, newTags)
 
@@ -1312,9 +1317,9 @@ func wireTaggingSageMaker(bk resourcegroupstaggingapibackend.StorageBackend, smR
 
 	wireTaggingCtxARNResources(
 		bk, "sagemaker",
-		func(arnStr string) string { return resourceTypeFromARN(arnStr, "sagemaker") },
-		func() []taggedARNEntry { return taggedEntries(smBk.TaggedResources()) },
-		func(_ context.Context) []taggedARNEntry { return taggedEntries(smBk.InventoryResources()) },
+		func(arnStr string) string { return common.ResourceTypeFromARN(arnStr, "sagemaker") },
+		func() []common.TaggedARNEntry { return taggedEntries(smBk.TaggedResources()) },
+		func(_ context.Context) []common.TaggedARNEntry { return taggedEntries(smBk.InventoryResources()) },
 		smBk.AddTags,
 		smBk.DeleteTags,
 	)

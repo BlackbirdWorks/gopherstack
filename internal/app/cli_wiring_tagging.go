@@ -8,39 +8,12 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	ddbsdktypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	ddbbackend "github.com/blackbirdworks/gopherstack/services/dynamodb"
 	organizationsbackend "github.com/blackbirdworks/gopherstack/services/organizations"
 	resourcegroupstaggingapibackend "github.com/blackbirdworks/gopherstack/services/resourcegroupstaggingapi"
 )
-
-// arnServiceIs returns true if the ARN's service segment (the third colon-delimited field)
-// matches the given service name exactly. This is more precise than a substring search since
-// ARN format is "arn:aws:SERVICE:REGION:ACCOUNT:RESOURCE".
-func arnServiceIs(a, serviceName string) bool {
-	// Fast path: ARN must start with "arn:aws:" (or "arn:aws-cn:", "arn:aws-us-gov:", etc.)
-	// We split on ":" up to 3 parts to extract just the service field.
-	start := strings.Index(a, ":")
-	if start < 0 {
-		return false
-	}
-
-	start++ // skip past first ":"
-
-	next := strings.Index(a[start:], ":")
-	if next < 0 {
-		return false
-	}
-
-	start += next + 1 // skip past second ":"
-
-	end := strings.Index(a[start:], ":")
-	if end < 0 {
-		return false
-	}
-
-	return a[start:start+end] == serviceName
-}
 
 // registerTaggingService wires a single service's provider, ARN tagger, and ARN untagger into
 // the Resource Groups Tagging API backend. arnService is the AWS service name used to match
@@ -54,14 +27,14 @@ func registerTaggingService(
 ) {
 	bk.RegisterProvider(provider)
 	bk.RegisterARNTagger(func(ctx context.Context, arn string, newTags map[string]string) (bool, error) {
-		if !arnServiceIs(arn, arnService) {
+		if !common.ARNServiceIs(arn, arnService) {
 			return false, nil
 		}
 
 		return true, tagger(ctx, arn, newTags)
 	})
 	bk.RegisterARNUntagger(func(ctx context.Context, arn string, keys []string) (bool, error) {
-		if !arnServiceIs(arn, arnService) {
+		if !common.ARNServiceIs(arn, arnService) {
 			return false, nil
 		}
 
@@ -402,40 +375,20 @@ func wireTaggingDDB(
 	)
 }
 
-// taggedARNEntry holds an ARN and its tag map for cross-service tagging helpers.
-type taggedARNEntry struct {
-	Tags map[string]string
-	ARN  string
-}
-
-// mapToTagSlice converts a tag map into a slice of a service's own Key/Value tag
-// struct type via newTag, for services whose native TagResource takes []T rather than
-// map[string]string. Shared by every wireTaggingXxx that needs this conversion so the
-// conversion loop isn't duplicated per service (each service's tag struct is a
-// distinct named type, so the loop itself can't be shared without this).
-func mapToTagSlice[T any](tags map[string]string, newTag func(key, value string) T) []T {
-	out := make([]T, 0, len(tags))
-	for k, v := range tags {
-		out = append(out, newTag(k, v))
-	}
-
-	return out
-}
-
 // wireTaggingARNResources registers a tagging service whose resources are described by
-// a slice of taggedARNEntry values. arnService is passed to arnServiceIs (e.g. "sqs").
+// a slice of common.TaggedARNEntry values. arnService is passed to common.ARNServiceIs (e.g. "sqs").
 // resourceTypeOf computes the AWS resource-type string (e.g. "sqs:queue") for a given
 // ARN; services whose flat ARN-keyed tag store holds exactly one resource kind can pass
 // a closure that ignores its argument and returns a constant, while services that mix
 // several kinds under one store (e.g. ECS clusters/services/task-definitions) can pass
-// [resourceTypeFromARN] to derive the type per-ARN instead of hand-writing one wiring
+// [common.ResourceTypeFromARN] to derive the type per-ARN instead of hand-writing one wiring
 // function per kind.
 func wireTaggingARNResources(
 	bk resourcegroupstaggingapibackend.StorageBackend,
 	arnService string,
 	resourceTypeOf func(arn string) string,
-	listFn func() []taggedARNEntry,
-	inventoryFn func(context.Context) []taggedARNEntry,
+	listFn func() []common.TaggedARNEntry,
+	inventoryFn func(context.Context) []common.TaggedARNEntry,
 	tagFn func(string, map[string]string) error,
 	untagFn func(string, []string) error,
 ) {
@@ -470,8 +423,8 @@ func wireTaggingCtxARNResources(
 	bk resourcegroupstaggingapibackend.StorageBackend,
 	arnService string,
 	resourceTypeOf func(arn string) string,
-	listFn func() []taggedARNEntry,
-	inventoryFn func(context.Context) []taggedARNEntry,
+	listFn func() []common.TaggedARNEntry,
+	inventoryFn func(context.Context) []common.TaggedARNEntry,
 	tagFn func(context.Context, string, map[string]string) error,
 	untagFn func(context.Context, string, []string) error,
 ) {
@@ -499,48 +452,21 @@ func constantResourceType(t string) func(string) string {
 	return func(string) string { return t }
 }
 
-// arnResourceFieldCount is the number of colon-delimited fields in a well-formed AWS
-// ARN: "arn:partition:service:region:account-id:resource".
-const arnResourceFieldCount = 6
-
-// resourceTypeFromARN derives an AWS resource-type string (e.g. "ecs:cluster") from
-// arn's own resource segment, for services whose flat ARN-keyed tag store spans more
-// than one resource kind. By AWS's own ARN convention the resource segment is either
-// "type/id" (e.g. "cluster/my-cluster") or "type:id" (e.g. "function:my-fn"); this
-// takes the portion before the first "/" or ":" and prefixes it with service. Falls
-// back to service alone when the ARN is malformed or its resource segment has no
-// type/id separator (matching the constant-type case for a single-kind resource,
-// e.g. SQS/SNS whose resource segment is the bare resource name).
-func resourceTypeFromARN(arn, service string) string {
-	parts := strings.SplitN(arn, ":", arnResourceFieldCount)
-	if len(parts) != arnResourceFieldCount {
-		return service
-	}
-
-	resource := parts[arnResourceFieldCount-1]
-
-	if idx := strings.IndexAny(resource, "/:"); idx >= 0 {
-		return service + ":" + resource[:idx]
-	}
-
-	return service
-}
-
 // wafv2ResourceType derives the resource-type string for a WAFv2 ARN. Unlike the other
 // services this file wires, WAFv2's resource segment nests the scope one level deeper
-// than resourceTypeFromARN accounts for -- "{regional|global}/{kind}/{name}/{id}" (see
+// than common.ResourceTypeFromARN accounts for -- "{regional|global}/{kind}/{name}/{id}" (see
 // InMemoryBackend.buildWebACLARN/ipSetARN/regexPatternSetARN/ruleGroupARN) -- so taking
 // only the first "/"-delimited segment would yield "wafv2:regional" for every kind,
 // silently colliding web ACLs, IP sets, regex pattern sets, and rule groups under one
 // type and never matching AWS's real "wafv2:regional/webacl" style resource-type
 // strings. This takes the first two segments instead.
 func wafv2ResourceType(resourceARN string) string {
-	parts := strings.SplitN(resourceARN, ":", arnResourceFieldCount)
-	if len(parts) != arnResourceFieldCount {
+	parts := strings.SplitN(resourceARN, ":", common.ARNFieldCount)
+	if len(parts) != common.ARNFieldCount {
 		return "wafv2"
 	}
 
-	segs := strings.SplitN(parts[arnResourceFieldCount-1], "/", wafv2ResourceSegmentCount+1)
+	segs := strings.SplitN(parts[common.ARNFieldCount-1], "/", wafv2ResourceSegmentCount+1)
 	if len(segs) < wafv2ResourceSegmentCount {
 		return "wafv2"
 	}
@@ -557,47 +483,47 @@ const wafv2ResourceSegmentCount = 2
 // "parent/id/kind/id" nested ARN (see nestedResourceType).
 const nestedResourceARNSegmentCount = 4
 
-// nestedResourceType is resourceTypeFromARN for services whose flat ARN-keyed tag
+// nestedResourceType is common.ResourceTypeFromARN for services whose flat ARN-keyed tag
 // store mixes a top-level resource kind with a second kind nested one level beneath
 // it ("parent/id/kind/id", e.g. GuardDuty's "detector/id/filter/id" or AppConfig's
-// "application/id/environment/id"): a plain resourceTypeFromARN would take only the
+// "application/id/environment/id"): a plain common.ResourceTypeFromARN would take only the
 // first segment and silently collide every nested kind under the parent's type,
 // the same class of bug wafv2ResourceType exists to avoid. Returns the third segment
 // for a 4-segment resource ("kind" in "parent/id/kind/id"), otherwise falls back to
-// resourceTypeFromARN's first-segment rule (also correct for a bare, non-nested
+// common.ResourceTypeFromARN's first-segment rule (also correct for a bare, non-nested
 // resource name with no "/" at all, e.g. CodePipeline's pipeline ARNs).
 func nestedResourceType(resourceARN, service string) string {
-	parts := strings.SplitN(resourceARN, ":", arnResourceFieldCount)
-	if len(parts) != arnResourceFieldCount {
+	parts := strings.SplitN(resourceARN, ":", common.ARNFieldCount)
+	if len(parts) != common.ARNFieldCount {
 		return service
 	}
 
-	segs := strings.Split(parts[arnResourceFieldCount-1], "/")
+	segs := strings.Split(parts[common.ARNFieldCount-1], "/")
 	if len(segs) == nestedResourceARNSegmentCount {
 		return service + ":" + segs[2]
 	}
 
-	return resourceTypeFromARN(resourceARN, service)
+	return common.ResourceTypeFromARN(resourceARN, service)
 }
 
 // s3tablesResourceType derives the resource-type string for an S3 Tables ARN.
 // Buckets are flat ("bucket/{name}", 2 segments) but tables nest one level
 // deeper under a namespace ("bucket/{bucket}/table/{namespace}/{table}", 5
-// segments -- see InMemoryBackend.TableARN) -- neither resourceTypeFromARN
+// segments -- see InMemoryBackend.TableARN) -- neither common.ResourceTypeFromARN
 // (would read every table as a bucket) nor nestedResourceType (only handles
 // exactly 4 segments) fits, so this checks for the literal "table" segment.
 func s3tablesResourceType(resourceARN string) string {
-	parts := strings.SplitN(resourceARN, ":", arnResourceFieldCount)
-	if len(parts) != arnResourceFieldCount {
+	parts := strings.SplitN(resourceARN, ":", common.ARNFieldCount)
+	if len(parts) != common.ARNFieldCount {
 		return "s3tables"
 	}
 
-	segs := strings.Split(parts[arnResourceFieldCount-1], "/")
+	segs := strings.Split(parts[common.ARNFieldCount-1], "/")
 	if len(segs) >= s3tablesTableSegmentCount && segs[2] == "table" {
 		return "s3tables:table"
 	}
 
-	return resourceTypeFromARN(resourceARN, "s3tables")
+	return common.ResourceTypeFromARN(resourceARN, "s3tables")
 }
 
 // s3tablesTableSegmentCount is the minimum "/"-delimited segment count of a
@@ -616,12 +542,12 @@ const s3tablesTableSegmentCount = 3
 // count the innermost resource kind is always the second-to-last segment,
 // so this generalizes that rule instead of hardcoding a depth.
 func appmeshResourceType(resourceARN string) string {
-	parts := strings.SplitN(resourceARN, ":", arnResourceFieldCount)
-	if len(parts) != arnResourceFieldCount {
+	parts := strings.SplitN(resourceARN, ":", common.ARNFieldCount)
+	if len(parts) != common.ARNFieldCount {
 		return "appmesh"
 	}
 
-	segs := strings.Split(parts[arnResourceFieldCount-1], "/")
+	segs := strings.Split(parts[common.ARNFieldCount-1], "/")
 	if len(segs) >= appmeshMinNestedSegmentCount && len(segs)%appmeshSegmentPairSize == 0 {
 		return "appmesh:" + segs[len(segs)-2]
 	}

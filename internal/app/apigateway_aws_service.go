@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	apigwbackend "github.com/blackbirdworks/gopherstack/services/apigateway"
 	apigwv2backend "github.com/blackbirdworks/gopherstack/services/apigatewayv2"
@@ -120,7 +121,7 @@ func validS3IntegrationPath(spec string) bool {
 // wireAPIGatewayAWSServiceInvoker lets API Gateway AWS integrations reach every JSON-protocol
 // service (and s3 path style) in-process.
 func wireAPIGatewayAWSServiceInvoker(e http.Handler, services []service.Registerable) {
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 	inv := &apigwServiceInvoker{handler: e}
 
 	if apigwH, ok := byName["APIGateway"].(*apigwbackend.Handler); ok {

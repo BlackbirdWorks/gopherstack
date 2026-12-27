@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/roleauth"
 	firehosebackend "github.com/blackbirdworks/gopherstack/services/firehose"
 	iotbackend "github.com/blackbirdworks/gopherstack/services/iot"
@@ -670,7 +671,7 @@ func TestServiceRoleAuthzFirehoseS3(t *testing.T) {
 			})
 			require.NoError(t, err)
 
-			fhH, ok := serviceByName(fx.services)["Firehose"].(*firehosebackend.Handler)
+			fhH, ok := common.ServiceByName(fx.services)["Firehose"].(*firehosebackend.Handler)
 			require.True(t, ok)
 
 			fhBk, ok := fhH.Backend.(*firehosebackend.InMemoryBackend)
@@ -770,7 +771,7 @@ func TestServiceRoleAuthzSNSFirehoseSubscription(t *testing.T) {
 				return
 			}
 
-			fhH, ok := serviceByName(fx.services)["Firehose"].(*firehosebackend.Handler)
+			fhH, ok := common.ServiceByName(fx.services)["Firehose"].(*firehosebackend.Handler)
 			require.True(t, ok)
 
 			fhBk, ok := fhH.Backend.(*firehosebackend.InMemoryBackend)
@@ -828,7 +829,7 @@ func TestServiceRoleAuthzIoTRuleActions(t *testing.T) {
 			dataURL, _ := authzQueue(t, fx, "iot-data")
 			errURL, _ := authzQueue(t, fx, "iot-error")
 
-			iotH, ok := serviceByName(fx.services)["IoT"].(*iotbackend.Handler)
+			iotH, ok := common.ServiceByName(fx.services)["IoT"].(*iotbackend.Handler)
 			require.True(t, ok)
 
 			iotBk, ok := iotH.Backend.(*iotbackend.InMemoryBackend)

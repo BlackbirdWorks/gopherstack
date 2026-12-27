@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/config"
 	snsevents "github.com/blackbirdworks/gopherstack/pkgs/events"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
@@ -235,7 +236,7 @@ func (a *sqsSenderAdapter) SendMessageToQueue(
 	queueURL := arnToSQSQueueURL(queueARN)
 	_, err := a.backend.SendMessage(&sqsbackend.SendMessageInput{
 		QueueURL:    queueURL,
-		Region:      arnRegion(queueARN),
+		Region:      common.ARNRegion(queueARN),
 		MessageBody: messageBody,
 	})
 	done(err)
@@ -256,7 +257,7 @@ func (a *sqsSenderAdapter) SendMessageWithAttributes(
 
 	_, err := a.backend.SendMessage(&sqsbackend.SendMessageInput{
 		QueueURL:          arnToSQSQueueURL(queueARN),
-		Region:            arnRegion(queueARN),
+		Region:            common.ARNRegion(queueARN),
 		MessageBody:       messageBody,
 		MessageAttributes: msgAttrs,
 	})
@@ -272,7 +273,7 @@ func (a *sqsSenderAdapter) SendMessageToFIFOQueue(
 	queueURL := arnToSQSQueueURL(queueARN)
 	_, err := a.backend.SendMessage(&sqsbackend.SendMessageInput{
 		QueueURL:       queueURL,
-		Region:         arnRegion(queueARN),
+		Region:         common.ARNRegion(queueARN),
 		MessageBody:    messageBody,
 		MessageGroupID: messageGroupID,
 	})
@@ -318,7 +319,7 @@ func (a *ebFirehoseAdapter) PutRecord(ctx context.Context, deliveryStreamARN, da
 	parts := strings.Split(deliveryStreamARN, "/")
 	streamName := parts[len(parts)-1]
 
-	return a.backend.PutRecord(inRegion(ctx, arnRegion(deliveryStreamARN)), streamName, []byte(data))
+	return a.backend.PutRecord(inRegion(ctx, common.ARNRegion(deliveryStreamARN)), streamName, []byte(data))
 }
 
 // ebECSTaskRunnerAdapter adapts the ECS backend to the eventbridge.ECSTaskRunner
@@ -326,18 +327,6 @@ func (a *ebFirehoseAdapter) PutRecord(ctx context.Context, deliveryStreamARN, da
 type ebECSTaskRunnerAdapter struct {
 	backend *ecsbackend.InMemoryBackend
 	handler *ecsbackend.Handler
-}
-
-const arnFieldCount = 6
-
-// arnRegion returns the region field of an ARN, or "" when s is not an ARN.
-func arnRegion(s string) string {
-	parts := strings.SplitN(s, ":", arnFieldCount)
-	if len(parts) < arnFieldCount || parts[0] != "arn" {
-		return ""
-	}
-
-	return parts[3]
 }
 
 func (a *ebECSTaskRunnerAdapter) RunTask(ctx context.Context, clusterARN string, payload []byte) error {
@@ -479,7 +468,7 @@ func (a *ebECSTaskRunnerAdapter) RunTaskWithParams(
 	bk := a.backend
 
 	if a.handler != nil {
-		if regional, ok := a.handler.BackendFor(arnRegion(clusterARN)).(*ecsbackend.InMemoryBackend); ok {
+		if regional, ok := a.handler.BackendFor(common.ARNRegion(clusterARN)).(*ecsbackend.InMemoryBackend); ok {
 			bk = regional
 		}
 	}

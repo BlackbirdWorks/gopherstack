@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	ecsbackend "github.com/blackbirdworks/gopherstack/services/ecs"
 	networkfirewallbackend "github.com/blackbirdworks/gopherstack/services/networkfirewall"
@@ -32,7 +33,7 @@ func (r firewallReferenceResolver) ResourceGroupCIDRCount(groupARN string) (int,
 		return 0, false
 	}
 
-	region := arnRegion(groupARN)
+	region := common.ARNRegion(groupARN)
 	ctx := resourcegroupsbackend.ContextWithRegion(context.Background(), region)
 	addrs := map[string]struct{}{}
 	token := ""
@@ -81,7 +82,7 @@ func (r firewallReferenceResolver) ECSClusterCIDRCount(clusterARN string, filter
 		return 0, false
 	}
 
-	lister, ok := r.ecs.BackendFor(arnRegion(clusterARN)).(taskIPLister)
+	lister, ok := r.ecs.BackendFor(common.ARNRegion(clusterARN)).(taskIPLister)
 	if !ok {
 		return 0, false
 	}

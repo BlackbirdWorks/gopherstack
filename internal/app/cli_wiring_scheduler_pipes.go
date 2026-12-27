@@ -11,6 +11,7 @@ import (
 	awsddbstreams "github.com/aws/aws-sdk-go-v2/service/dynamodbstreams"
 	ddbstreamstypes "github.com/aws/aws-sdk-go-v2/service/dynamodbstreams/types"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	cwlogsbackend "github.com/blackbirdworks/gopherstack/services/cloudwatchlogs"
 	ddbbackend "github.com/blackbirdworks/gopherstack/services/dynamodb"
@@ -251,7 +252,7 @@ func (a *pipesSQSReaderAdapter) ReceivePipeMessages(
 ) ([]*pipesbackend.SQSMessage, error) {
 	out, err := a.backend.ReceiveMessage(&sqsbackend.ReceiveMessageInput{
 		QueueURL:            arnToSQSQueueURL(queueARN),
-		Region:              arnRegion(queueARN),
+		Region:              common.ARNRegion(queueARN),
 		MaxNumberOfMessages: maxMessages,
 		VisibilityTimeout:   sqsbackend.NoVisibilityTimeout,
 	})
@@ -276,7 +277,7 @@ func (a *pipesSQSReaderAdapter) ReceivePipeMessages(
 func (a *pipesSQSReaderAdapter) DeletePipeMessages(queueARN string, receiptHandles []string) error {
 	for _, rh := range receiptHandles {
 		err := a.backend.DeleteMessage(&sqsbackend.DeleteMessageInput{
-			QueueURL: arnToSQSQueueURL(queueARN), Region: arnRegion(queueARN), ReceiptHandle: rh,
+			QueueURL: arnToSQSQueueURL(queueARN), Region: common.ARNRegion(queueARN), ReceiptHandle: rh,
 		})
 		if err != nil {
 			return err
@@ -517,7 +518,7 @@ func (a *pipesSQSSenderAdapter) SendMessage(
 	url := arnToSQSQueueURL(queueARN)
 	_, err := a.backend.SendMessage(&sqsbackend.SendMessageInput{
 		QueueURL:               url,
-		Region:                 arnRegion(queueARN),
+		Region:                 common.ARNRegion(queueARN),
 		MessageBody:            body,
 		MessageGroupID:         groupID,
 		MessageDeduplicationID: dedupID,
@@ -558,7 +559,7 @@ func (a *pipesEventBridgePutterAdapter) PutEvents(
 	// Convert event bus ARN to bus name (last segment after '/').
 	parts := strings.Split(eventBusARN, "/")
 	busName := parts[len(parts)-1]
-	ctx = inRegion(ctx, arnRegion(eventBusARN))
+	ctx = inRegion(ctx, common.ARNRegion(eventBusARN))
 
 	entries := make([]ebbackend.EventEntry, 0, len(events))
 
@@ -594,7 +595,7 @@ func (a *pipesCloudWatchLogsPutterAdapter) PutLogEvents(
 	messages []string,
 ) error {
 	groupName := logGroupNameFromLogsARN(logGroupARN)
-	ctx = inRegion(ctx, arnRegion(logGroupARN))
+	ctx = inRegion(ctx, common.ARNRegion(logGroupARN))
 	now := time.Now().UnixMilli()
 
 	events := make([]cwlogsbackend.InputLogEvent, len(messages))
@@ -635,7 +636,7 @@ func (a *pipesFirehosePutterAdapter) PutRecord(ctx context.Context, deliveryStre
 	parts := strings.Split(deliveryStreamARN, "/")
 	streamName := parts[len(parts)-1]
 
-	return a.backend.PutRecord(inRegion(ctx, arnRegion(deliveryStreamARN)), streamName, data)
+	return a.backend.PutRecord(inRegion(ctx, common.ARNRegion(deliveryStreamARN)), streamName, data)
 }
 
 type s3VectorsLogTargets struct{ s3 *s3backend.InMemoryBackend }

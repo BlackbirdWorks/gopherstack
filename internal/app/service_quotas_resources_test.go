@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	cfnbackend "github.com/blackbirdworks/gopherstack/services/cloudformation"
 	ecsbackend "github.com/blackbirdworks/gopherstack/services/ecs"
@@ -249,7 +250,7 @@ func TestQuotaUtilizationOfResourceServicesInFullApp(t *testing.T) {
 	t.Parallel()
 
 	fx := newSFNFixture(t)
-	byName := serviceByName(fx.services)
+	byName := common.ServiceByName(fx.services)
 
 	cfnH, ok := byName["CloudFormation"].(*cfnbackend.Handler)
 	require.True(t, ok)

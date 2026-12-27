@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	appsyncbackend "github.com/blackbirdworks/gopherstack/services/appsync"
 	ebbackend "github.com/blackbirdworks/gopherstack/services/eventbridge"
@@ -52,7 +53,7 @@ func (a *ebAppSyncAdapter) ExecuteAppSyncOperation(
 	_, apiID, _ := strings.Cut(apiARN, ":apis/")
 	apiID, _, _ = strings.Cut(apiID, "/")
 
-	bk := a.handler.RegionHandler(arnRegion(apiARN)).Backend
+	bk := a.handler.RegionHandler(common.ARNRegion(apiARN)).Backend
 	_, err := bk.ExecuteGraphQL(ctx, apiID, operation, "", variables, appsyncbackend.GraphQLAuth{ServiceInvoked: true})
 
 	return err

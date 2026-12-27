@@ -18,6 +18,7 @@ import (
 	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	firehosebackend "github.com/blackbirdworks/gopherstack/services/firehose"
@@ -50,7 +51,7 @@ func TestInitializeServices_FirehoseKinesisSourceWiring(t *testing.T) {
 	services, err := initializeServicesT(t, appCtx)
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 
 	firehoseH, ok := byName["Firehose"].(*firehosebackend.Handler)
 	require.True(t, ok, "Firehose handler must be registered")

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/roleauth"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	cwlogsbackend "github.com/blackbirdworks/gopherstack/services/cloudwatchlogs"
@@ -20,7 +21,7 @@ import (
 
 // buildServiceRoleAuthorizer returns the evaluator for service-initiated calls under IAM enforcement.
 func buildServiceRoleAuthorizer(services []service.Registerable) roleauth.Authorizer {
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 
 	iamH, ok := byName["IAM"].(*iambackend.Handler)
 	if !ok {
@@ -55,7 +56,7 @@ func wireServiceRoleAuthorizer(services []service.Registerable, enforceIAM bool)
 		return
 	}
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 
 	if h, ok := byName["StepFunctions"].(*sfnbackend.Handler); ok {
 		if bk, bkOk := h.Backend.(*sfnbackend.InMemoryBackend); bkOk {

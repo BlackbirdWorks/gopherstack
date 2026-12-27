@@ -7,6 +7,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	cwbackend "github.com/blackbirdworks/gopherstack/services/cloudwatch"
 	lambdabackend "github.com/blackbirdworks/gopherstack/services/lambda"
@@ -176,7 +177,7 @@ func registerLocalstackDevEndpoints(e *echo.Echo, services []service.Registerabl
 func serveLambdaRuntimes(c *echo.Context) error {
 	runtimes, err := lambdabackend.RuntimeIdentifiers(c.QueryParam("filter"))
 	if err != nil {
-		return c.JSON(http.StatusBadRequest, map[string]string{keyMessageField: err.Error()})
+		return c.JSON(http.StatusBadRequest, map[string]string{common.KeyMessageField: err.Error()})
 	}
 
 	return c.JSON(http.StatusOK, map[string][]string{"Runtimes": runtimes})

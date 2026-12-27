@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 )
@@ -58,7 +59,7 @@ func authzRole(t *testing.T, fx *sfnFixture, name, principal, action string) str
 func authzStartWorkers(t *testing.T, fx *sfnFixture, names ...string) {
 	t.Helper()
 
-	byName := serviceByName(fx.services)
+	byName := common.ServiceByName(fx.services)
 
 	for _, n := range names {
 		w, ok := byName[n].(service.BackgroundWorker)

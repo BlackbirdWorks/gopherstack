@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/portalloc/portalloctest"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
@@ -18,29 +19,6 @@ import (
 )
 
 const euRegion = "eu-west-1"
-
-func TestArnRegion(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		arn  string
-		want string
-	}{
-		{name: "ecs-cluster", arn: "arn:aws:ecs:eu-west-1:000000000000:cluster/c", want: "eu-west-1"},
-		{name: "global", arn: "arn:aws:iam::000000000000:role/r", want: ""},
-		{name: "name", arn: "my-cluster", want: ""},
-		{name: "empty", arn: "", want: ""},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, tc.want, arnRegion(tc.arn))
-		})
-	}
-}
 
 func TestInitializeServices_EC2ECSRegionWiring(t *testing.T) {
 	t.Parallel()
@@ -55,7 +33,7 @@ func TestInitializeServices_EC2ECSRegionWiring(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 
 	ec2H, ok := byName["EC2"].(*ec2backend.Handler)
 	require.True(t, ok)

@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	timestreamquerybackend "github.com/blackbirdworks/gopherstack/services/timestreamquery"
@@ -23,7 +24,7 @@ func TestInitializeServices_TimestreamQueryCatalogWiring(t *testing.T) {
 	services, err := initializeServicesT(t, appCtx)
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 
 	tsqH, ok := byName["TimestreamQuery"].(*timestreamquerybackend.Handler)
 	require.True(t, ok)

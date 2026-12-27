@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	redshiftbackend "github.com/blackbirdworks/gopherstack/services/redshift"
@@ -35,7 +36,7 @@ func TestRedshiftServerlessDataAPI(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 	wireRedshiftServerlessData(byName)
 	applyRedshiftServerless(byName["RedshiftServerless"], serverlessDwell)
 

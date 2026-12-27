@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	cfnbackend "github.com/blackbirdworks/gopherstack/services/cloudformation"
 	ec2backend "github.com/blackbirdworks/gopherstack/services/ec2"
@@ -42,7 +43,7 @@ func (r globalAcceleratorEndpoints) loadBalancerExists(lbARN string) bool {
 		return true
 	}
 
-	lbs, err := r.elb.BackendFor(arnRegion(lbARN)).DescribeLoadBalancers([]string{lbARN}, nil)
+	lbs, err := r.elb.BackendFor(common.ARNRegion(lbARN)).DescribeLoadBalancers([]string{lbARN}, nil)
 
 	return err == nil && len(lbs) > 0
 }
@@ -126,9 +127,9 @@ func wireTaggingGlobalAccelerator(bk rgtapibackend.StorageBackend, reg service.R
 
 	wireTaggingARNResources(
 		bk, "globalaccelerator",
-		func(arn string) string { return resourceTypeFromARN(arn, "globalaccelerator") },
-		func() []taggedARNEntry { return taggedEntries(h.Backend.TaggedResources()) },
-		func(context.Context) []taggedARNEntry { return taggedEntries(h.Backend.InventoryResources()) },
+		func(arn string) string { return common.ResourceTypeFromARN(arn, "globalaccelerator") },
+		func() []common.TaggedARNEntry { return taggedEntries(h.Backend.TaggedResources()) },
+		func(context.Context) []common.TaggedARNEntry { return taggedEntries(h.Backend.InventoryResources()) },
 		h.Backend.TagResource,
 		h.Backend.UntagResource,
 	)

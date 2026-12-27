@@ -29,6 +29,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	sagemakerbackend "github.com/blackbirdworks/gopherstack/services/sagemaker"
@@ -152,7 +153,7 @@ func smStack(t *testing.T) smClients {
 	require.NoError(t, err)
 
 	t.Cleanup(func() {
-		if h, ok := serviceByName(services)["SageMaker"].(*sagemakerbackend.Handler); ok {
+		if h, ok := common.ServiceByName(services)["SageMaker"].(*sagemakerbackend.Handler); ok {
 			h.Shutdown(context.Background())
 		}
 	})

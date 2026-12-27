@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	rgtapibackend "github.com/blackbirdworks/gopherstack/services/resourcegroupstaggingapi"
 	s3backend "github.com/blackbirdworks/gopherstack/services/s3"
@@ -58,12 +59,12 @@ func wireInventoryTimestreamQuery(bk rgtapibackend.StorageBackend, reg service.R
 		return
 	}
 
-	registerInventory(bk, func(ctx context.Context) []taggedARNEntry {
+	registerInventory(bk, func(ctx context.Context) []common.TaggedARNEntry {
 		queries := tsqBk.ListScheduledQueriesFull(ctx)
-		out := make([]taggedARNEntry, 0, len(queries))
+		out := make([]common.TaggedARNEntry, 0, len(queries))
 
 		for _, q := range queries {
-			out = append(out, taggedARNEntry{ARN: q.Arn, Tags: q.Tags})
+			out = append(out, common.TaggedARNEntry{ARN: q.Arn, Tags: q.Tags})
 		}
 
 		return out

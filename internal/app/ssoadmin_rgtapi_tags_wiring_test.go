@@ -10,6 +10,7 @@ import (
 	rgtapibackend "github.com/blackbirdworks/gopherstack/services/resourcegroupstaggingapi"
 	ssoadminbackend "github.com/blackbirdworks/gopherstack/services/ssoadmin"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 )
@@ -33,7 +34,7 @@ func TestInitializeServices_SSOAdminTagsWiring(t *testing.T) {
 	services, err := initializeServicesT(t, appCtx)
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 
 	ssoH, ok := byName["SsoAdmin"].(*ssoadminbackend.Handler)
 	require.True(t, ok, "SsoAdmin handler must be registered")

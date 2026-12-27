@@ -17,6 +17,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	codebuildbackend "github.com/blackbirdworks/gopherstack/services/codebuild"
+
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 )
 
 func pipelineSiteZip(t *testing.T) []byte {
@@ -228,7 +230,7 @@ func TestCodePipelineS3CodeBuildPipeline(t *testing.T) {
 					_, err = cbc.StopBuild(ctx, &codebuild.StopBuildInput{Id: aws.String(buildID)})
 					require.NoError(t, err)
 				} else {
-					cbH, _ := serviceByName(fx.services)["CodeBuild"].(*codebuildbackend.Handler)
+					cbH, _ := common.ServiceByName(fx.services)["CodeBuild"].(*codebuildbackend.Handler)
 					codebuildbackend.NewJanitor(cbH.Backend, 0, 0).SweepOnce(ctx)
 				}
 			}
