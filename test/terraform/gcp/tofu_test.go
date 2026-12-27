@@ -69,6 +69,8 @@ func newRunner(t *testing.T, hcl string) *tofuRunner {
 		t.Skip("gcp terraform suite was skipped in TestMain")
 	}
 
+	dumpContainerLogsOnFailure(t)
+
 	dir := t.TempDir()
 
 	if err := os.WriteFile(filepath.Join(dir, "main.tf"), []byte(providerBlock()+hcl), 0o600); err != nil {
