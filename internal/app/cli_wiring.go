@@ -6,6 +6,7 @@ import (
 
 	"github.com/blackbirdworks/gopherstack/dashboard"
 	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
+	wiringgcp "github.com/blackbirdworks/gopherstack/internal/wiring/gcp"
 	wiringoci "github.com/blackbirdworks/gopherstack/internal/wiring/oci"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
@@ -169,8 +170,7 @@ func wireMessagingAndEventingIntegrations(byName map[string]service.Registerable
 	wireBudgets(byName)
 	wireSignin(byName)
 	wireS3VectorsKMS(byName)
-	wireGCPCMEK(byName)
-	wireGCPPubSubIdentity(byName)
+	wiringgcp.WireKeyAndIdentityLinks(byName)
 	wireAWSKeyLookups(byName)
 
 	// Wire AWS Config's DeliverConfigSnapshot to S3 (and SNS, when a
@@ -304,13 +304,7 @@ func wireComputeAndObservabilityIntegrations(appCtx *service.AppContext, byName 
 	wireServiceCatalog(byName)
 	wireAgentCore(byName)
 	wireS3Files(byName)
-	wireGCPScheduler(byName)
-	wireGCPFunctions(byName)
-	wireGCPBigQuery(byName)
-	wireGCPSQL(byName)
-	wireGCPLogging(byName)
-	wireGCPMonitoring(byName)
-	wireGCPStorageConsumers(byName)
+	wiringgcp.WireServiceLinks(byName)
 	wireAzureData(byName)
 
 	// Wire Auto Scaling → EC2 so scale-out launches real (mock) EC2 instances
