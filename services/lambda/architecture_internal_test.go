@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"os"
+	"runtime"
 	"testing"
 	"time"
 
@@ -218,4 +221,87 @@ func TestInvokeSync_ExitedServerKeepsReplacement(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Unhandled", fnErr)
 	assert.Same(t, replacement, b.runtimes["fn"].srv)
+}
+
+type logExitRuntime struct {
+	logs string
+	exitedRuntime
+}
+
+func (r *logExitRuntime) ReadLogs(_ context.Context, _, _ string, _ bool, stdout, _ io.Writer) error {
+	_, err := io.WriteString(stdout, r.logs)
+
+	return err
+}
+
+func hostArchitecture() string {
+	if runtime.GOARCH == "arm64" {
+		return architectureARM
+	}
+
+	return architectureX86
+}
+
+func foreignArchitecture() string {
+	if hostArchitecture() == architectureARM {
+		return architectureX86
+	}
+
+	return architectureARM
+}
+
+func TestInvoke_ExecFormatExitNamesArchitecture(t *testing.T) {
+	t.Parallel()
+
+	foreign := foreignArchitecture()
+
+	tests := []struct {
+		name    string
+		arch    string
+		logs    string
+		code    int
+		wantErr bool
+	}{
+		{
+			name: "foreign arch exec format", arch: foreign,
+			logs: "exec /bootstrap: exec format error\n", code: 255, wantErr: true,
+		},
+		{name: "foreign arch other failure", arch: foreign, logs: "boom\n", code: 255},
+		{name: "host arch exec format", arch: hostArchitecture(), logs: "exec format error\n", code: 255},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rt := &logExitRuntime{logs: tt.logs}
+			rt.code = tt.code
+			b := NewInMemoryBackend(rt, portalloctest.New(t, 10), DefaultSettings(), "000000000000", "us-east-1")
+			t.Cleanup(func() { b.Close(context.Background()) })
+
+			require.NoError(t, b.CreateFunction(&FunctionConfiguration{
+				FunctionName: "fn", FunctionArn: "arn:aws:lambda:us-east-1:000000000000:function:fn",
+				PackageType: PackageTypeZip, Runtime: "provided.al2023", Handler: "bootstrap", MemorySize: 128,
+				Timeout: 300, ZipData: archiveZip(t), State: FunctionStateActive, Architectures: []string{tt.arch},
+			}))
+
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+
+			result, _, fnErr, _, err := b.InvokeFunctionWithQualifier(
+				ctx, "fn", "", "", "", InvocationTypeRequestResponse, []byte(`{}`),
+			)
+
+			if !tt.wantErr {
+				require.NoError(t, err)
+				assert.Equal(t, "Unhandled", fnErr)
+				assert.Contains(t, string(result), fmt.Sprintf("exit status %d", tt.code))
+
+				return
+			}
+
+			require.ErrorIs(t, err, container.ErrPlatformUnsupported)
+			assert.ErrorContains(t, err, fmt.Sprintf("architecture %s", tt.arch))
+		})
+	}
 }
