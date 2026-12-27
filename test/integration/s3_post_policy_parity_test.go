@@ -2,7 +2,6 @@ package integration_test
 
 import (
 	"bytes"
-	"context"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -23,8 +22,6 @@ import (
 
 	"github.com/blackbirdworks/gopherstack/pkgs/httpclient"
 )
-
-const s3StartupTimeout = 60 * time.Second
 
 func startS3Server(t *testing.T, env ...string) string {
 	t.Helper()
@@ -56,24 +53,21 @@ func startS3Server(t *testing.T, env ...string) string {
 		<-done
 	})
 
-	startCtx, cancel := context.WithTimeout(t.Context(), s3StartupTimeout)
-	defer cancel()
-
 	base := "http://127.0.0.1:" + strconv.Itoa(port)
 	tick := time.NewTicker(100 * time.Millisecond)
 
 	defer tick.Stop()
 
 	for {
-		if _, gerr := httpGetBody(startCtx, base+"/_gopherstack/health"); gerr == nil {
+		if _, gerr := httpGetBody(t.Context(), base+"/_gopherstack/health"); gerr == nil {
 			return base
 		}
 
 		select {
 		case <-done:
 			t.Fatalf("server exited before becoming ready")
-		case <-startCtx.Done():
-			t.Fatalf("server did not become ready: %v", startCtx.Err())
+		case <-t.Context().Done():
+			t.Fatalf("server did not become ready: %v", t.Context().Err())
 		case <-tick.C:
 		}
 	}
