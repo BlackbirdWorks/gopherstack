@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
+	"github.com/blackbirdworks/gopherstack/internal/wiring/wiringtest"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	firehosebackend "github.com/blackbirdworks/gopherstack/services/firehose"
@@ -64,7 +65,7 @@ func TestInitializeServices_FirehoseKinesisSourceWiring(t *testing.T) {
 
 	kinesisBk, ok := kinesisH.Backend.(*kinesisbackend.InMemoryBackend)
 	require.True(t, ok, "Kinesis backend must be an InMemoryBackend")
-	kinesisClock := newKinesisFakeClock(time.Now())
+	kinesisClock := wiringtest.NewFakeClock(time.Now())
 	kinesisBk.WithClock(kinesisClock.Now)
 
 	s3H, ok := byName["S3"].(*s3backend.S3Handler)
@@ -105,7 +106,7 @@ func TestInitializeServices_FirehoseKinesisSourceWiring(t *testing.T) {
 		StreamName: streamName,
 		ShardCount: 1,
 	}))
-	kinesisClock.Advance(kinesisStreamSettleWait)
+	kinesisClock.Advance(wiringtest.StreamSettleWait)
 
 	roleARN := "arn:aws:iam::000000000000:role/role"
 	streamARN := "arn:aws:kinesis:us-east-1:000000000000:stream/" + streamName

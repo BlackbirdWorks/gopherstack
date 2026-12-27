@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/apptrace"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 )
@@ -25,7 +26,7 @@ func inspectorServer(t *testing.T) (*echo.Echo, *apptrace.Tracer) {
 	e.Any("/api", func(c *echo.Context) error {
 		apptrace.FromContext(c.Request().Context()).SetOperation("sns", "Publish", "topic")
 
-		done := traceSQSDelivery(c.Request().Context(), "arn:aws:sqs:eu-west-1:000000000000:q")
+		done := common.TraceSQSDelivery(c.Request().Context(), "arn:aws:sqs:eu-west-1:000000000000:q")
 		done(assert.AnError)
 
 		return c.String(http.StatusOK, "ok")

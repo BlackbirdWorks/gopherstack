@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
+	"github.com/blackbirdworks/gopherstack/internal/wiring/messaging"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	"github.com/blackbirdworks/gopherstack/pkgs/regionpeers"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
@@ -517,7 +517,7 @@ type ddbKinesisEmitterAdapter struct {
 func (a *ddbKinesisEmitterAdapter) EmitDynamoDBStreamRecord(
 	streamARN, tableName string, record ddbmodels.StreamRecord,
 ) {
-	ctx, streamName := kinesisRefContext(context.Background(), streamARN)
+	ctx, streamName := messaging.KinesisRefContext(context.Background(), streamARN)
 
 	partitionKey := tableName
 	if keys, err := json.Marshal(record.Keys, jsonx.V1()); err == nil {
@@ -569,17 +569,8 @@ type kinesisStreamReaderAdapter struct {
 // unexported (services/kinesis/models.go:40).
 const kinesisTrimHorizonIteratorType = "TRIM_HORIZON"
 
-// kinesisRefContext resolves a stream ARN to its region-scoped context and name; a bare name stays as is.
-func kinesisRefContext(ctx context.Context, ref string) (context.Context, string) {
-	if common.ARNRegion(ref) == "" {
-		return ctx, ref
-	}
-
-	return kinesisbackend.ContextAndNameFromStreamARN(ctx, ref)
-}
-
 func (a *kinesisStreamReaderAdapter) ListShards(streamRef string) ([]string, error) {
-	ctx, streamName := kinesisRefContext(context.Background(), streamRef)
+	ctx, streamName := messaging.KinesisRefContext(context.Background(), streamRef)
 
 	out, err := a.backend.ListShards(ctx, &kinesisbackend.ListShardsInput{StreamName: streamName})
 	if err != nil {
@@ -595,7 +586,7 @@ func (a *kinesisStreamReaderAdapter) ListShards(streamRef string) ([]string, err
 }
 
 func (a *kinesisStreamReaderAdapter) GetShardIterator(streamRef, shardID string) (string, error) {
-	ctx, streamName := kinesisRefContext(context.Background(), streamRef)
+	ctx, streamName := messaging.KinesisRefContext(context.Background(), streamRef)
 
 	out, err := a.backend.GetShardIterator(ctx, &kinesisbackend.GetShardIteratorInput{
 		StreamName:        streamName,

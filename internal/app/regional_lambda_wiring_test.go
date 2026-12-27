@@ -13,10 +13,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/messaging"
 	"github.com/blackbirdworks/gopherstack/pkgs/arn"
 	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/container"
 	"github.com/blackbirdworks/gopherstack/pkgs/portalloc/portalloctest"
+	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	asgbackend "github.com/blackbirdworks/gopherstack/services/autoscaling"
 	cfnbackend "github.com/blackbirdworks/gopherstack/services/cloudformation"
 	elbbackend "github.com/blackbirdworks/gopherstack/services/elb"
@@ -131,7 +133,9 @@ func TestInitializeServices_SNSInvokesLambdaInARNRegion(t *testing.T) {
 		{name: "us-west-2", region: usWest2, other: euRegion},
 	}
 	lambdaH, rec := regionalLambda(t, len(tests))
-	wireSNSToLambdaFirehose(byName["SNS"], lambdaH, byName["Firehose"], byName["SQS"])
+	messaging.WireSNSDelivery(map[string]service.Registerable{
+		"SNS": byName["SNS"], "Lambda": lambdaH, "Firehose": byName["Firehose"], "SQS": byName["SQS"],
+	})
 
 	snsH, ok := byName["SNS"].(*snsbackend.Handler)
 	require.True(t, ok)
@@ -244,7 +248,7 @@ func TestInitializeServices_InProcessInvokersResolveFunctionByARNRegion(t *testi
 			return err
 		}},
 		{name: "scheduler", invoke: func(ctx context.Context, e invokerEnv, fnARN string) error {
-			_, _, err := (&schedulerLambdaAdapter{backend: e.home}).InvokeFunction(ctx, fnARN, "Event", nil)
+			_, _, err := messaging.NewSchedulerLambdaTarget(e.home).InvokeFunction(ctx, fnARN, "Event", nil)
 
 			return err
 		}},
@@ -266,8 +270,10 @@ func TestInitializeServices_InProcessInvokersResolveFunctionByARNRegion(t *testi
 
 	lambdaH, rec := regionalLambda(t, len(invokers))
 
-	dt := &ebbackend.DeliveryTargets{}
-	wireEventBridgeCoreTargets(dt, lambdaH, nil, nil)
+	lambdaBk, ok := lambdaH.Backend.(*lambdabackend.InMemoryBackend)
+	require.True(t, ok)
+
+	dt := &ebbackend.DeliveryTargets{Lambda: lambdaBk}
 
 	env := invokerEnv{home: regionalBackend(t, lambdaH, crossHome), dt: dt}
 

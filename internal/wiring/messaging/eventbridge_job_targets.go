@@ -1,4 +1,4 @@
-package app
+package messaging
 
 import (
 	"context"
@@ -72,7 +72,7 @@ type ebCodePipelineAdapter struct {
 
 func (a *ebCodePipelineAdapter) StartCodePipeline(ctx context.Context, pipelineARN string) error {
 	_, err := a.backend.StartPipelineExecution(
-		inRegion(ctx, common.ARNRegion(pipelineARN)),
+		common.InRegion(ctx, common.ARNRegion(pipelineARN)),
 		arnLastSegment(pipelineARN),
 	)
 
@@ -95,7 +95,7 @@ func (a *ebSageMakerPipelineAdapter) StartSageMakerPipeline(
 		}
 	}
 
-	_, err := a.backend.StartPipelineExecutionFull(inRegion(ctx, common.ARNRegion(pipelineARN)), opts)
+	_, err := a.backend.StartPipelineExecutionFull(common.InRegion(ctx, common.ARNRegion(pipelineARN)), opts)
 
 	return err
 }
@@ -111,7 +111,7 @@ func (a *ebRedshiftDataAdapter) ExecuteRedshiftStatement(
 		return fmt.Errorf("%w: redshift target %s", errMissingTargetParams, clusterARN)
 	}
 
-	ctx = inRegion(ctx, common.ARNRegion(clusterARN))
+	ctx = common.InRegion(ctx, common.ARNRegion(clusterARN))
 	cluster := arnLastSegment(clusterARN)
 
 	if len(params.Sqls) > 0 {

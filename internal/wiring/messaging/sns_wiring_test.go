@@ -1,16 +1,14 @@
-package app
+package messaging
 
 import (
 	"context"
 	"encoding/json/v2"
-	"io"
 	"testing"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
-	s3sdk "github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/wiringtest"
 	"github.com/blackbirdworks/gopherstack/pkgs/arn"
 	"github.com/blackbirdworks/gopherstack/pkgs/config"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
@@ -19,32 +17,6 @@ import (
 	snsbackend "github.com/blackbirdworks/gopherstack/services/sns"
 	sqsbackend "github.com/blackbirdworks/gopherstack/services/sqs"
 )
-
-// wiringMockS3Storer implements firehose.S3Storer so the test can observe that a
-// record delivered through the SNS→Firehose path actually reached S3.
-type wiringMockS3Storer struct {
-	calls []wiringS3PutCall
-}
-
-type wiringS3PutCall struct {
-	bucket string
-	key    string
-	body   []byte
-}
-
-func (m *wiringMockS3Storer) PutObject(
-	_ context.Context,
-	input *s3sdk.PutObjectInput,
-) (*s3sdk.PutObjectOutput, error) {
-	body, _ := io.ReadAll(input.Body)
-	m.calls = append(m.calls, wiringS3PutCall{
-		bucket: aws.ToString(input.Bucket),
-		key:    aws.ToString(input.Key),
-		body:   body,
-	})
-
-	return &s3sdk.PutObjectOutput{}, nil
-}
 
 // TestWireSNSToLambdaFirehose_EndToEndDelivery exercises the exact composition-root
 // wiring used by cli.go's setup (wireSNSToLambdaFirehose) against REAL Lambda, Firehose,
@@ -75,7 +47,7 @@ func TestWireSNSToLambdaFirehose_EndToEndDelivery(t *testing.T) {
 	ctx := context.Background()
 
 	// --- SNS -> Firehose: publish must reach the real Firehose backend and flush to S3. ---
-	s3mock := &wiringMockS3Storer{}
+	s3mock := &wiringtest.S3Storer{}
 	firehoseBk.SetS3Backend(s3mock)
 
 	_, err := firehoseBk.CreateDeliveryStream(ctx, firehosebackend.CreateDeliveryStreamInput{
@@ -104,9 +76,9 @@ func TestWireSNSToLambdaFirehose_EndToEndDelivery(t *testing.T) {
 
 	firehoseBk.FlushAll(ctx)
 
-	require.Len(t, s3mock.calls, 1,
+	require.Len(t, s3mock.Calls, 1,
 		"SNS publish must have been delivered to the real Firehose backend via cli.go's wireSNSToLambdaFirehose")
-	assert.Contains(t, string(s3mock.calls[0].body), "hello-firehose")
+	assert.Contains(t, string(s3mock.Calls[0].Body), "hello-firehose")
 
 	// --- SNS -> Lambda with DLQ: publish must reach the real Lambda backend. There is
 	// no Docker runtime available in this test, so the invocation fails deterministically

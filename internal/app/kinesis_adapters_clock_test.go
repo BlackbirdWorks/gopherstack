@@ -8,6 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/messaging"
+	"github.com/blackbirdworks/gopherstack/internal/wiring/wiringtest"
 	kinesisbackend "github.com/blackbirdworks/gopherstack/services/kinesis"
 )
 
@@ -16,18 +18,18 @@ const (
 	skewStreamARN  = "arn:aws:kinesis:us-east-1:000000000000:stream/" + skewStreamName
 )
 
-func newSkewedKinesis(t *testing.T, skew time.Duration) (*kinesisbackend.InMemoryBackend, *kinesisFakeClock) {
+func newSkewedKinesis(t *testing.T, skew time.Duration) (*kinesisbackend.InMemoryBackend, *wiringtest.FakeClock) {
 	t.Helper()
 
 	ctx := context.Background()
-	clock := newKinesisFakeClock(time.Now().Add(skew))
+	clock := wiringtest.NewFakeClock(time.Now().Add(skew))
 	bk := kinesisbackend.NewInMemoryBackendWithConfig("000000000000", "us-east-1").WithClock(clock.Now)
 
 	require.NoError(t, bk.CreateStream(ctx, &kinesisbackend.CreateStreamInput{
 		StreamName: skewStreamName,
 		ShardCount: 1,
 	}))
-	clock.Advance(kinesisStreamSettleWait)
+	clock.Advance(wiringtest.StreamSettleWait)
 
 	_, err := bk.PutRecord(ctx, &kinesisbackend.PutRecordInput{
 		StreamName: skewStreamName, PartitionKey: "pk", Data: []byte("payload"),
@@ -82,7 +84,7 @@ func readViaLambdaReader(bk *kinesisbackend.InMemoryBackend) (int, error) {
 }
 
 func readViaPipesReader(bk *kinesisbackend.InMemoryBackend) (int, error) {
-	a := &pipesKinesisReaderAdapter{backend: bk}
+	a := messaging.NewPipesKinesisReader(bk)
 
 	shards, err := a.GetShardIDs(skewStreamARN)
 	if err != nil || len(shards) != 1 {

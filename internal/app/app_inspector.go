@@ -8,7 +8,6 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/apptrace"
 )
 
@@ -156,25 +155,5 @@ func appInspectorPutConfig(tr *apptrace.Tracer) echo.HandlerFunc {
 		}
 
 		return c.JSON(http.StatusOK, appInspectorConfigView(tr))
-	}
-}
-
-// traceSQSDelivery opens a child span for a cross-service delivery into an SQS
-// queue; call the returned func with the delivery error.
-func traceSQSDelivery(ctx context.Context, queueARN string) func(error) {
-	region := common.ARNRegion(queueARN)
-
-	_, span := apptrace.StartChild(ctx, apptrace.ChildInfo{
-		Service: "sqs", Operation: "SendMessage", Resource: queueARN, Region: region,
-	})
-
-	return func(err error) {
-		if err != nil {
-			span.Finish("DeliveryFailed")
-
-			return
-		}
-
-		span.Finish("")
 	}
 }

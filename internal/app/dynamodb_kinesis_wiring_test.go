@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
+	"github.com/blackbirdworks/gopherstack/internal/wiring/wiringtest"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	ddbbackend "github.com/blackbirdworks/gopherstack/services/dynamodb"
@@ -56,7 +57,7 @@ func TestInitializeServices_DynamoDBKinesisWiring(t *testing.T) {
 
 	kinesisBk, ok := kinesisH.Backend.(*kinesisbackend.InMemoryBackend)
 	require.True(t, ok, "Kinesis backend must be an InMemoryBackend")
-	kinesisClock := newKinesisFakeClock(time.Now())
+	kinesisClock := wiringtest.NewFakeClock(time.Now())
 	kinesisBk.WithClock(kinesisClock.Now)
 
 	ctx := t.Context()
@@ -66,7 +67,7 @@ func TestInitializeServices_DynamoDBKinesisWiring(t *testing.T) {
 		StreamName: streamName,
 		ShardCount: 1,
 	}))
-	kinesisClock.Advance(kinesisStreamSettleWait)
+	kinesisClock.Advance(wiringtest.StreamSettleWait)
 
 	tableName := "dynamodb-kinesis-wiring-table"
 	_, err = ddbBk.CreateTable(ctx, &sdkddb.CreateTableInput{
@@ -103,7 +104,7 @@ func TestInitializeServices_DynamoDBKinesisWiring(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Eventually(t, func() bool {
-		return kinesisStreamContains(t, kinesisBk, streamName, itemValue)
+		return wiringtest.KinesisStreamContains(t, kinesisBk, streamName, itemValue)
 	}, 10*time.Second, 100*time.Millisecond,
 		"a table mutation must reach its Kinesis streaming destination through the actual "+
 			"cli.go composition root's wiring (wireDynamoDBKinesis), not just wired via the "+

@@ -7,8 +7,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/messaging"
 	"github.com/blackbirdworks/gopherstack/pkgs/config"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
+	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	s3backend "github.com/blackbirdworks/gopherstack/services/s3"
 	snsbackend "github.com/blackbirdworks/gopherstack/services/sns"
 	sqsbackend "github.com/blackbirdworks/gopherstack/services/sqs"
@@ -17,7 +19,7 @@ import (
 // TestS3SNSPublisherAdapter_ForwardsSubject drives the real production types cli.go wires
 // together for S3-to-SNS bucket notifications: s3SNSPublisherAdapter (as constructed by
 // wireS3Notifications), the real SNS InMemoryBackend, and the real SNS->SQS delivery path
-// (as wired by wireSNSToSQS), then reads the delivered message back off a real SQS queue --
+// (as wired by messaging.WireSNSDelivery), then reads the delivered message back off a real SQS queue --
 // the same envelope a real AWS client would receive.
 //
 // Regression test for gopherstack-91tc: s3SNSPublisherAdapter.PublishToTopic hardcoded an
@@ -36,7 +38,7 @@ func TestS3SNSPublisherAdapter_ForwardsSubject(t *testing.T) {
 
 	// The exact production wiring call cli.go's setup makes to connect SNS publishes to
 	// subscribed SQS queues.
-	wireSNSToSQS(snsH, sqsH)
+	messaging.WireSNSDelivery(map[string]service.Registerable{"SNS": snsH, "SQS": sqsH})
 
 	topic, err := snsBk.CreateTopic("s3-notification-topic", nil)
 	require.NoError(t, err)

@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/messaging"
 	kinesisbackend "github.com/blackbirdworks/gopherstack/services/kinesis"
 )
 
@@ -38,7 +39,7 @@ func TestKinesisAdaptersReportShardLineage(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, want, lambdaParents)
 
-	pipeParents, err := (&pipesKinesisReaderAdapter{backend: bk}).KinesisShardParents(arn)
+	pipeParents, err := messaging.NewPipesKinesisReader(bk).KinesisShardParents(arn)
 	require.NoError(t, err)
 	assert.Equal(t, want, pipeParents)
 }
