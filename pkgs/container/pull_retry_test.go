@@ -77,8 +77,8 @@ func TestDockerRuntime_PlatformPullRetry(t *testing.T) {
 			wantErr: container.ErrPlatformUnsupported, wantAttempts: 1},
 		{name: "cached wrong platform unsupported", script: []error{errNoManifest}, cached: true,
 			wantErr: container.ErrPlatformUnsupported, wantAttempts: 1},
-		{name: "cached wrong platform transient tolerated", cached: true,
-			script: []error{errThrottled, errThrottled, errThrottled}, wantAttempts: 3},
+		{name: "cached wrong platform transient", cached: true,
+			script: []error{errThrottled, errThrottled, errThrottled}, wantErr: errThrottled, wantAttempts: 3},
 		{name: "cancel during backoff", script: []error{errThrottled, nil}, cancelAfter: 1,
 			wantErr: errThrottled, wantAttempts: 1},
 	}
