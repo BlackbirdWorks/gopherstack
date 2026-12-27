@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"strings"
 
 	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
@@ -11,7 +10,6 @@ import (
 	elbv2backend "github.com/blackbirdworks/gopherstack/services/elbv2"
 	globalacceleratorbackend "github.com/blackbirdworks/gopherstack/services/globalaccelerator"
 	organizationsbackend "github.com/blackbirdworks/gopherstack/services/organizations"
-	rgtapibackend "github.com/blackbirdworks/gopherstack/services/resourcegroupstaggingapi"
 )
 
 // globalAcceleratorEndpoints verifies Global Accelerator endpoints against ELBv2 and EC2.
@@ -117,20 +115,4 @@ func wireGlobalAcceleratorCloudFormation(gaReg, cfnReg service.Registerable) {
 	if cfnBk, ok := cfnH.Backend.(*cfnbackend.InMemoryBackend); ok {
 		cfnBk.SetGlobalAccelerator(gaH)
 	}
-}
-
-func wireTaggingGlobalAccelerator(bk rgtapibackend.StorageBackend, reg service.Registerable) {
-	h, ok := reg.(*globalacceleratorbackend.Handler)
-	if !ok {
-		return
-	}
-
-	wireTaggingARNResources(
-		bk, "globalaccelerator",
-		func(arn string) string { return common.ResourceTypeFromARN(arn, "globalaccelerator") },
-		func() []common.TaggedARNEntry { return taggedEntries(h.Backend.TaggedResources()) },
-		func(context.Context) []common.TaggedARNEntry { return taggedEntries(h.Backend.InventoryResources()) },
-		h.Backend.TagResource,
-		h.Backend.UntagResource,
-	)
 }
