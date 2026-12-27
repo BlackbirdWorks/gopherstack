@@ -347,3 +347,50 @@ func TestIntegration_S3_Parity_CompleteMultipartLoserKeepsUpload(t *testing.T) {
 
 	require.NoError(t, complete(loserID, loserParts))
 }
+
+func TestIntegration_S3_Parity_ObjectTaggingNoSuchKey(t *testing.T) {
+	t.Parallel()
+	dumpContainerLogsOnFailure(t)
+	client := createS3Client(t)
+	ctx := t.Context()
+
+	bucket := "otag-" + uuid.NewString()
+	_, err := client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)})
+	require.NoError(t, err)
+
+	tests := []struct {
+		call func() error
+		name string
+	}{
+		{
+			name: "delete",
+			call: func() error {
+				_, e := client.DeleteObjectTagging(ctx, &s3.DeleteObjectTaggingInput{
+					Bucket: aws.String(bucket), Key: aws.String("nope"),
+				})
+
+				return e
+			},
+		},
+		{
+			name: "get",
+			call: func() error {
+				_, e := client.GetObjectTagging(ctx, &s3.GetObjectTaggingInput{
+					Bucket: aws.String(bucket), Key: aws.String("nope"),
+				})
+
+				return e
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			callErr := tt.call()
+			require.Error(t, callErr)
+			assert.Equal(t, "NoSuchKey", awsErrorCode(callErr))
+		})
+	}
+}

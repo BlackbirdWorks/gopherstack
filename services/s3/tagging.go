@@ -150,36 +150,34 @@ func (b *InMemoryBackend) DeleteObjectTagging(
 
 		obj, objExists := bucket.Objects[key]
 		if !objExists {
-			return "", nil // S3 Delete is idempotent
+			return "", ErrNoSuchKey
 		}
 
+		var ver *StoredObjectVersion
 		if versionID != nil && *versionID != "" {
-			return *versionID, nil
-		}
-
-		for _, v := range obj.Versions {
-			if v.IsLatest {
-				return v.VersionID, nil
+			v, ok := obj.Versions[*versionID]
+			if !ok {
+				return "", versionMissError(key, *versionID)
 			}
+			ver = v
+		} else {
+			ver = findLatestVersion(obj.Versions)
 		}
 
-		return "", nil
+		if ver == nil || ver.Deleted {
+			return "", ErrNoSuchKey
+		}
+
+		return ver.VersionID, nil
 	}()
 	if err != nil {
 		return nil, err
 	}
 
-	if vid == "" {
-		return &s3.DeleteObjectTaggingOutput{}, nil
-	}
-
 	b.mu.Lock("DeleteObjectTagging")
 	defer b.mu.Unlock()
 
-	tagKey := bucketName + "/" + key + "/" + vid
-	if b.tags != nil {
-		delete(b.tags, tagKey)
-	}
+	delete(b.tags, tagMapKey(bucketName, key, vid))
 
 	return &s3.DeleteObjectTaggingOutput{}, nil
 }
