@@ -428,8 +428,7 @@ func (b *InMemoryBackend) runAsyncInvocationRetryLoop(
 			// A container timeout means the process is hung; evict it so the next
 			// invocation gets a fresh container, matching the synchronous timeout path.
 			b.cleanupTimedOutRuntime(functionName, srv)
-			srv.logs.finish(b.ctx, currentInv.requestID, false, fmt.Sprintf(
-				"RequestId: %s Error: Task timed out after %.2f seconds", currentInv.requestID, timeout.Seconds()))
+			srv.finishUnanswered(b.ctx, currentInv.requestID, timeout)
 
 			isError = true
 		}
@@ -536,7 +535,9 @@ func (b *InMemoryBackend) waitForAsyncResult(
 		return result, true, false
 	case <-waitTimer.C:
 		// Container timed out; remove the stale pending entry to prevent a memory leak.
-		srv.pending.LoadAndDelete(inv.requestID)
+		if res, ok, _ := srv.lateResult(inv); ok {
+			return res, true, false
+		}
 
 		return invocationResult{}, false, true
 	case <-b.shutdown:

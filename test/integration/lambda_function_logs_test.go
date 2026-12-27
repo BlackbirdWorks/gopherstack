@@ -226,7 +226,7 @@ func TestLambdaIntegration_FunctionOutputReachesCloudWatchAndLogResult(t *testin
 			t.Parallel()
 
 			stack := newFunctionLogsStack(t)
-			fn := stack.createFunction(t, tt.script, lambdatypes.ArchitectureX8664)
+			fn := stack.createFunction(t, tt.script, nativeArchitecture())
 
 			ctx, cancel := context.WithTimeout(t.Context(), lambdaInvokeTimeout)
 			defer cancel()
@@ -268,6 +268,15 @@ func TestLambdaIntegration_FunctionOutputReachesCloudWatchAndLogResult(t *testin
 			}
 		})
 	}
+}
+
+// nativeArchitecture is the Lambda architecture matching the host.
+func nativeArchitecture() lambdatypes.Architecture {
+	if runtime.GOARCH == "arm64" {
+		return lambdatypes.ArchitectureArm64
+	}
+
+	return lambdatypes.ArchitectureX8664
 }
 
 // foreignArchitecture is a Lambda architecture the host cannot run natively.

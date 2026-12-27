@@ -239,7 +239,7 @@ func (s *runtimeServer) awaitResult(
 	case res := <-inv.result:
 		return res.payload, res.isError, reqID, nil
 	case <-timeoutTimer.C:
-		if res, ok := s.lateResult(inv); ok {
+		if res, ok, _ := s.lateResult(inv); ok {
 			return res.payload, res.isError, reqID, nil
 		}
 
@@ -259,28 +259,34 @@ func (s *runtimeServer) awaitResult(
 
 		return s.exitResult(ctx, reqID)
 	case <-ctx.Done():
-		if res, ok := s.lateResult(inv); ok {
+		res, ok, removed := s.lateResult(inv)
+		if ok {
 			return res.payload, res.isError, reqID, nil
+		}
+
+		if removed {
+			s.logs.finish(context.WithoutCancel(ctx), reqID, false)
 		}
 
 		return nil, false, "", ctx.Err()
 	}
 }
 
-// lateResult removes inv from pending; if the handler already claimed it, it waits briefly for the result.
-func (s *runtimeServer) lateResult(inv *pendingInvocation) (invocationResult, bool) {
-	if _, claimed := s.pending.LoadAndDelete(inv.requestID); claimed {
-		return invocationResult{}, false
+// lateResult removes inv from pending, reporting removed. If the handler already claimed it, it waits for the
+// result, allowing for the log settling the handler does before delivering it.
+func (s *runtimeServer) lateResult(inv *pendingInvocation) (invocationResult, bool, bool) {
+	if _, removed := s.pending.LoadAndDelete(inv.requestID); removed {
+		return invocationResult{}, false, true
 	}
 
-	graceTimer := time.NewTimer(containerResponseGracePeriod)
+	graceTimer := time.NewTimer(containerResponseGracePeriod + logSettleMax)
 	defer graceTimer.Stop()
 
 	select {
 	case res := <-inv.result:
-		return res, true
+		return res, true, false
 	case <-graceTimer.C:
-		return invocationResult{}, false
+		return invocationResult{}, false, false
 	}
 }
 
@@ -298,15 +304,31 @@ func (s *runtimeServer) markExitedErr(code int, err error) {
 
 // exitResult is the outcome of an invocation whose runtime exited.
 func (s *runtimeServer) exitResult(ctx context.Context, reqID string) ([]byte, bool, string, error) {
-	s.logs.finish(ctx, reqID, true,
-		fmt.Sprintf("RequestId: %s Error: Runtime exited with error: exit status %d", reqID, s.exitCode.Load()),
-		"Runtime.ExitError")
+	s.finishExited(ctx, reqID)
 
 	if s.exitErr != nil {
 		return nil, false, "", s.exitErr
 	}
 
 	return s.exitPayload(reqID), true, reqID, nil
+}
+
+func (s *runtimeServer) finishExited(ctx context.Context, reqID string) {
+	s.logs.finish(ctx, reqID, true,
+		fmt.Sprintf("RequestId: %s Error: Runtime exited with error: exit status %d", reqID, s.exitCode.Load()),
+		"Runtime.ExitError")
+}
+
+// finishUnanswered ends the log of an invocation the runtime never answered: it exited, or timed out.
+func (s *runtimeServer) finishUnanswered(ctx context.Context, reqID string, timeout time.Duration) {
+	if s.hasExited() {
+		s.finishExited(ctx, reqID)
+
+		return
+	}
+
+	s.logs.finish(ctx, reqID, false,
+		fmt.Sprintf("RequestId: %s Error: Task timed out after %.2f seconds", reqID, timeout.Seconds()))
 }
 
 func (s *runtimeServer) hasExited() bool {

@@ -7,6 +7,7 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -28,6 +29,9 @@ const (
 	maxPendingLogLines = 10000
 	// logPutBatch is the most lines sent to CloudWatch Logs in one call.
 	logPutBatch = 1000
+	// logPutBatchBytes and logEventOverhead mirror PutLogEvents' 1 MiB limit, which counts len(message)+26 per event.
+	logPutBatchBytes = 1024 * 1024
+	logEventOverhead = 26
 	// retainedTails is how many finished invocation logs are kept for LogResult.
 	retainedTails = 16
 	// defaultLogMemoryMB is the REPORT memory size when the function has none configured.
@@ -52,6 +56,7 @@ type logRecorder struct {
 	cur        *invocationLog
 	wake       chan struct{}
 	followDone chan struct{}
+	asm        []*lineAssembler
 	tails      map[string]string
 	cancel     context.CancelFunc
 	group      string
@@ -64,6 +69,8 @@ type logRecorder struct {
 	looseSize  int
 	draining   bool
 	streamOK   bool
+	stopped    bool
+	followEnd  bool
 }
 
 func newLogRecorder() *logRecorder {
@@ -105,30 +112,55 @@ func (r *logRecorder) follow(ls container.LogStreamer, containerID string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 
+	out, errw := &lineAssembler{r: r}, &lineAssembler{r: r}
+
 	r.mu.Lock("follow")
-	r.cancel, r.followDone = cancel, done
+	r.cancel, r.followDone, r.followEnd = cancel, done, false
+	r.asm = []*lineAssembler{out, errw}
 	r.mu.Unlock()
 
 	go func() {
 		defer close(done)
 
-		out, errw := &lineAssembler{emit: r.lines}, &lineAssembler{emit: r.lines}
-
 		_ = ls.StreamLogs(ctx, containerID, out, errw)
 
-		out.flush()
-		errw.flush()
+		r.mu.Lock("follow.end")
+		r.flushPartialsLocked()
+		r.followEnd = true
+		closeMu := r.releasableLocked()
+		r.mu.Unlock()
+
+		if closeMu {
+			r.mu.Close()
+		}
 	}()
 }
 
-// stop ends the container output follow.
+// stop ends the container output follow and releases the recorder's lock metrics once its workers are idle.
 func (r *logRecorder) stop() {
-	r.mu.RLock("stop")
+	r.mu.Lock("stop")
 	cancel := r.cancel
-	r.mu.RUnlock()
+	r.stopped = true
+	closeMu := r.releasableLocked()
+	r.mu.Unlock()
 
 	if cancel != nil {
 		cancel()
+	}
+
+	if closeMu {
+		r.mu.Close()
+	}
+}
+
+// releasableLocked reports whether the recorder is stopped with no follow or drain worker left to use its lock.
+func (r *logRecorder) releasableLocked() bool {
+	return r.stopped && (r.followDone == nil || r.followEnd) && !r.draining
+}
+
+func (r *logRecorder) flushPartialsLocked() {
+	for _, a := range r.asm {
+		a.flushLocked()
 	}
 }
 
@@ -137,6 +169,10 @@ func (r *logRecorder) lines(lines []string) {
 	r.mu.Lock("lines")
 	defer r.mu.Unlock()
 
+	r.linesLocked(lines)
+}
+
+func (r *logRecorder) linesLocked(lines []string) {
 	kept := lines[:0:0]
 
 	for _, l := range lines {
@@ -196,7 +232,7 @@ func (r *logRecorder) begin(reqID string) {
 	r.mu.Lock("begin")
 	defer r.mu.Unlock()
 
-	r.beginLocked(reqID, nil)
+	r.beginLocked(reqID, r.loose)
 }
 
 func (r *logRecorder) beginLocked(reqID string, prefix []string) {
@@ -216,6 +252,8 @@ func (r *logRecorder) finish(ctx context.Context, reqID string, untilEOF bool, e
 
 	r.mu.Lock("finish")
 	defer r.mu.Unlock()
+
+	r.flushPartialsLocked()
 
 	if r.cur == nil || r.cur.reqID != reqID {
 		r.beginLocked(reqID, r.loose)
@@ -337,42 +375,90 @@ func (r *logRecorder) drain() {
 
 		if len(r.pending) == 0 {
 			r.draining = false
+			closeMu := r.releasableLocked()
 			r.mu.Unlock()
+
+			if closeMu {
+				r.mu.Close()
+			}
 
 			return
 		}
 
-		batch := r.pending[:min(len(r.pending), logPutBatch)]
+		batch := r.pending[:batchLen(r.pending)]
 		r.pending = r.pending[len(batch):]
-		cwl, group, stream, ready := r.cwl, r.group, r.stream, r.streamOK
+		cwl, group, stream := r.cwl, r.group, r.stream
 		r.mu.Unlock()
+
+		r.deliver(ctx, cwl, group, stream, batch)
+	}
+}
+
+// batchLen is how many leading lines fit one PutLogEvents call; always at least one.
+func batchLen(pending []string) int {
+	n, size := 0, 0
+
+	for n < len(pending) && n < logPutBatch {
+		size += len(pending[n]) + logEventOverhead
+		if size > logPutBatchBytes && n > 0 {
+			break
+		}
+
+		n++
+	}
+
+	return n
+}
+
+// deliver puts a batch, re-ensuring the log group and stream first when it has not been done or a put failed.
+func (r *logRecorder) deliver(ctx context.Context, cwl CWLogsBackend, group, stream string, batch []string) {
+	const attempts = 2
+
+	for attempt := range attempts {
+		r.mu.RLock("deliver")
+		ready := r.streamOK
+		r.mu.RUnlock()
 
 		if !ready {
 			if err := cwl.EnsureLogGroupAndStream(group, stream); err != nil {
 				logger.Load(ctx).WarnContext(ctx, "lambda: failed to ensure log group/stream",
 					"group", group, "error", err)
 
-				continue
+				return
 			}
 
-			r.mu.Lock("drain.ready")
-			r.streamOK = true
-			r.mu.Unlock()
+			r.setStreamOK(true)
 		}
 
-		if err := cwl.PutLogLines(group, stream, batch); err != nil {
+		err := cwl.PutLogLines(group, stream, batch)
+		if err == nil {
+			return
+		}
+
+		r.setStreamOK(false)
+
+		if attempt == attempts-1 {
 			logger.Load(ctx).WarnContext(ctx, "lambda: failed to put log lines", "group", group, "error", err)
 		}
 	}
 }
 
-// lineAssembler turns chunks of container output into lines.
+func (r *logRecorder) setStreamOK(ok bool) {
+	r.mu.Lock("streamOK")
+	r.streamOK = ok
+	r.mu.Unlock()
+}
+
+// lineAssembler turns chunks of one container output stream into lines for the recorder.
 type lineAssembler struct {
-	emit func([]string)
-	buf  []byte
+	r   *logRecorder
+	buf []byte
 }
 
 func (l *lineAssembler) Write(p []byte) (int, error) {
+	l.r.mu.Lock("assemble")
+	defer l.r.mu.Unlock()
+
 	l.buf = append(l.buf, p...)
 
 	var lines []string
@@ -383,25 +469,46 @@ func (l *lineAssembler) Write(p []byte) (int, error) {
 			break
 		}
 
-		lines = append(lines, string(l.buf[:i]))
+		lines = append(lines, chunkLine(l.buf[:i])...)
 		l.buf = l.buf[i+1:]
 	}
 
 	if len(l.buf) > maxLogLineBytes {
-		lines = append(lines, string(l.buf))
+		lines = append(lines, chunkLine(l.buf)...)
 		l.buf = nil
 	}
 
 	if len(lines) > 0 {
-		l.emit(lines)
+		l.r.linesLocked(lines)
 	}
 
 	return len(p), nil
 }
 
-func (l *lineAssembler) flush() {
+func (l *lineAssembler) flushLocked() {
 	if len(l.buf) > 0 {
-		l.emit([]string{string(l.buf)})
+		l.r.linesLocked(chunkLine(l.buf))
 		l.buf = nil
 	}
+}
+
+// chunkLine splits a line into messages CloudWatch Logs accepts, never cutting a UTF-8 sequence.
+func chunkLine(line []byte) []string {
+	var out []string
+
+	for len(line) > maxLogLineBytes {
+		n := maxLogLineBytes
+		for n > 0 && !utf8.RuneStart(line[n]) {
+			n--
+		}
+
+		if n == 0 {
+			n = maxLogLineBytes
+		}
+
+		out = append(out, string(line[:n]))
+		line = line[n:]
+	}
+
+	return append(out, string(line))
 }

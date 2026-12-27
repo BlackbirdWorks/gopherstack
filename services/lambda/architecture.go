@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
+	"time"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/container"
 )
@@ -48,6 +50,9 @@ func architectureStartError(fn *FunctionConfiguration, err error) error {
 // exitLogTail is how many trailing log lines are inspected when a container exits.
 const exitLogTail = "20"
 
+// exitLogReadTimeout bounds the best-effort log read so a stalled log endpoint cannot delay exit reporting.
+const exitLogReadTimeout = 5 * time.Second
+
 // exitArchitectureError names the architecture when a failed container's output shows its binary cannot exec here.
 func (b *InMemoryBackend) exitArchitectureError(
 	ctx context.Context,
@@ -57,13 +62,16 @@ func (b *InMemoryBackend) exitArchitectureError(
 	lr, ok := b.docker.(container.LogReader)
 	platform := platformForArchitectures(fn.Architectures)
 
-	if !ok || platform == "" {
+	if !ok || platform == "" || platform == "linux/"+runtime.GOARCH {
 		return nil
 	}
 
 	var out bytes.Buffer
 
-	_ = lr.ReadLogs(ctx, containerID, exitLogTail, false, &out, &out)
+	readCtx, cancel := context.WithTimeout(ctx, exitLogReadTimeout)
+	defer cancel()
+
+	_ = lr.ReadLogs(readCtx, containerID, exitLogTail, false, &out, &out)
 
 	perr := container.PlatformExitError(platform, out.String())
 	if perr == nil {
