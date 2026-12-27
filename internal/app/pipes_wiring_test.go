@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/base64"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -101,6 +102,11 @@ func newPipesWiringRig(t *testing.T) *pipesWiringRig {
 		waitCtx, waitCancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer waitCancel()
 		runner.Wait(waitCtx)
+		pipesBk.Shutdown(waitCtx)
+		sqsBk.Close()
+		ebBk.Close()
+		cwlogsBk.Close()
+		lambdaBk.Close(waitCtx)
 	})
 
 	return &pipesWiringRig{
@@ -147,11 +153,26 @@ func (r *pipesWiringRig) createSQSSourcedPipe(t *testing.T, pipeName, targetARN 
 func (r *pipesWiringRig) waitPipeRunning(t *testing.T, name string) {
 	t.Helper()
 
-	require.Eventually(t, func() bool {
+	awaitVirtual(t, func() bool {
 		p, err := r.pipesBk.GetPipe(context.Background(), name)
 
 		return err == nil && p.CurrentState == "RUNNING"
-	}, 2*time.Second, 5*time.Millisecond, "pipe %q did not reach RUNNING", name)
+	}, "pipe "+name+" did not reach RUNNING")
+}
+
+// awaitVirtual steps the synctest bubble clock until cond holds.
+func awaitVirtual(t *testing.T, cond func() bool, msg string) {
+	t.Helper()
+
+	for range 300 {
+		if cond() {
+			return
+		}
+
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	require.Fail(t, msg)
 }
 
 func (r *pipesWiringRig) sendSourceMessage(t *testing.T, queueURL, body string) {
@@ -174,199 +195,205 @@ func TestWirePipesRunner_SQSSourceTargets(t *testing.T) {
 
 	t.Run("SNS", func(t *testing.T) {
 		t.Parallel()
-		rig := newPipesWiringRig(t)
+		synctest.Test(t, func(t *testing.T) {
+			rig := newPipesWiringRig(t)
 
-		// Delivery is observed through a real SQS subscription: a bare
-		// Publish() with no subscriptions leaves nothing to assert on, and
-		// SNS's message archive is only legal on FIFO topics (whose publishes
-		// require a MessageGroupId the pipes SNS adapter does not send).
-		topic, err := rig.snsBk.CreateTopic("pipes-sns-target", nil)
-		require.NoError(t, err)
+			// Delivery is observed through a real SQS subscription: a bare
+			// Publish() with no subscriptions leaves nothing to assert on, and
+			// SNS's message archive is only legal on FIFO topics (whose publishes
+			// require a MessageGroupId the pipes SNS adapter does not send).
+			topic, err := rig.snsBk.CreateTopic("pipes-sns-target", nil)
+			require.NoError(t, err)
 
-		sinkOut, err := rig.sqsBk.CreateQueue(&sqsbackend.CreateQueueInput{QueueName: "pipes-sns-sink"})
-		require.NoError(t, err)
+			sinkOut, err := rig.sqsBk.CreateQueue(&sqsbackend.CreateQueueInput{QueueName: "pipes-sns-sink"})
+			require.NoError(t, err)
 
-		sinkARN := arn.Build("sqs", config.DefaultRegion, config.DefaultAccountID, "pipes-sns-sink")
-		_, err = rig.snsBk.Subscribe(topic.TopicArn, "sqs", sinkARN, "")
-		require.NoError(t, err)
+			sinkARN := arn.Build("sqs", config.DefaultRegion, config.DefaultAccountID, "pipes-sns-sink")
+			_, err = rig.snsBk.Subscribe(topic.TopicArn, "sqs", sinkARN, "")
+			require.NoError(t, err)
 
-		qURL := rig.createSQSSourcedPipe(t, "sns-target-pipe", topic.TopicArn)
-		rig.sendSourceMessage(t, qURL, "hello-sns-target")
+			qURL := rig.createSQSSourcedPipe(t, "sns-target-pipe", topic.TopicArn)
+			rig.sendSourceMessage(t, qURL, "hello-sns-target")
 
-		require.Eventually(t, func() bool {
-			out, recvErr := rig.sqsBk.ReceiveMessage(&sqsbackend.ReceiveMessageInput{
-				QueueURL:            sinkOut.QueueURL,
-				MaxNumberOfMessages: 10,
-			})
-			if recvErr != nil {
-				return false
-			}
-			for _, m := range out.Messages {
-				if containsSubstring(m.Body, "hello-sns-target") {
-					return true
+			awaitVirtual(t, func() bool {
+				out, recvErr := rig.sqsBk.ReceiveMessage(&sqsbackend.ReceiveMessageInput{
+					QueueURL:            sinkOut.QueueURL,
+					MaxNumberOfMessages: 10,
+				})
+				if recvErr != nil {
+					return false
 				}
-			}
+				for _, m := range out.Messages {
+					if containsSubstring(m.Body, "hello-sns-target") {
+						return true
+					}
+				}
 
-			return false
-		}, 3*time.Second, 20*time.Millisecond,
-			"SQS-sourced pipe must deliver to the real SNS backend via wirePipesRunner's SNS adapter")
+				return false
+			}, "SQS-sourced pipe must deliver to the real SNS backend via wirePipesRunner's SNS adapter")
+		})
 	})
 
 	t.Run("SQS", func(t *testing.T) {
 		t.Parallel()
-		rig := newPipesWiringRig(t)
+		synctest.Test(t, func(t *testing.T) {
+			rig := newPipesWiringRig(t)
 
-		targetOut, err := rig.sqsBk.CreateQueue(&sqsbackend.CreateQueueInput{QueueName: "pipes-sqs-target"})
-		require.NoError(t, err)
-		targetARN := arn.Build("sqs", config.DefaultRegion, config.DefaultAccountID, "pipes-sqs-target")
+			targetOut, err := rig.sqsBk.CreateQueue(&sqsbackend.CreateQueueInput{QueueName: "pipes-sqs-target"})
+			require.NoError(t, err)
+			targetARN := arn.Build("sqs", config.DefaultRegion, config.DefaultAccountID, "pipes-sqs-target")
 
-		qURL := rig.createSQSSourcedPipe(t, "sqs-target-pipe", targetARN)
-		rig.sendSourceMessage(t, qURL, "hello-sqs-target")
+			qURL := rig.createSQSSourcedPipe(t, "sqs-target-pipe", targetARN)
+			rig.sendSourceMessage(t, qURL, "hello-sqs-target")
 
-		require.Eventually(t, func() bool {
-			out, recvErr := rig.sqsBk.ReceiveMessage(&sqsbackend.ReceiveMessageInput{
-				QueueURL:            targetOut.QueueURL,
-				MaxNumberOfMessages: 1,
-			})
+			awaitVirtual(t, func() bool {
+				out, recvErr := rig.sqsBk.ReceiveMessage(&sqsbackend.ReceiveMessageInput{
+					QueueURL:            targetOut.QueueURL,
+					MaxNumberOfMessages: 1,
+				})
 
-			return recvErr == nil && len(out.Messages) == 1 &&
-				containsSubstring(out.Messages[0].Body, "hello-sqs-target")
-		}, 3*time.Second, 20*time.Millisecond,
-			"SQS-sourced pipe must deliver to the real SQS target backend via wirePipesRunner's SQS adapter")
+				return recvErr == nil && len(out.Messages) == 1 &&
+					containsSubstring(out.Messages[0].Body, "hello-sqs-target")
+			}, "SQS-sourced pipe must deliver to the real SQS target backend via wirePipesRunner's SQS adapter")
+		})
 	})
 
 	t.Run("Kinesis", func(t *testing.T) {
 		t.Parallel()
-		rig := newPipesWiringRig(t)
+		synctest.Test(t, func(t *testing.T) {
+			rig := newPipesWiringRig(t)
 
-		require.NoError(t, rig.kinesisBk.CreateStream(context.Background(), &kinesisbackend.CreateStreamInput{
-			StreamName: "pipes-kinesis-target",
-			ShardCount: 1,
-		}))
-		rig.kinesisClock.Advance(kinesisStreamSettleWait)
-		targetARN := arn.Build("kinesis", config.DefaultRegion, config.DefaultAccountID, "stream/pipes-kinesis-target")
+			require.NoError(t, rig.kinesisBk.CreateStream(context.Background(), &kinesisbackend.CreateStreamInput{
+				StreamName: "pipes-kinesis-target",
+				ShardCount: 1,
+			}))
+			rig.kinesisClock.Advance(kinesisStreamSettleWait)
+			targetARN := arn.Build(
+				"kinesis", config.DefaultRegion, config.DefaultAccountID, "stream/pipes-kinesis-target",
+			)
 
-		qURL := rig.createSQSSourcedPipe(t, "kinesis-target-pipe", targetARN)
-		rig.sendSourceMessage(t, qURL, "hello-kinesis-target")
+			qURL := rig.createSQSSourcedPipe(t, "kinesis-target-pipe", targetARN)
+			rig.sendSourceMessage(t, qURL, "hello-kinesis-target")
 
-		require.Eventually(t, func() bool {
-			return kinesisStreamContains(t, rig.kinesisBk, "pipes-kinesis-target", "hello-kinesis-target")
-		}, 3*time.Second, 20*time.Millisecond,
-			"SQS-sourced pipe must deliver to the real Kinesis target backend via wirePipesRunner's Kinesis adapter")
+			awaitVirtual(t, func() bool {
+				return kinesisStreamContains(t, rig.kinesisBk, "pipes-kinesis-target", "hello-kinesis-target")
+			}, "SQS-sourced pipe must deliver to the real Kinesis target backend via wirePipesRunner's Kinesis adapter")
+		})
 	})
 
 	t.Run("EventBridge", func(t *testing.T) {
 		t.Parallel()
-		rig := newPipesWiringRig(t)
+		synctest.Test(t, func(t *testing.T) {
+			rig := newPipesWiringRig(t)
 
-		busARN := arn.Build("events", config.DefaultRegion, config.DefaultAccountID, "event-bus/default")
+			busARN := arn.Build("events", config.DefaultRegion, config.DefaultAccountID, "event-bus/default")
 
-		archive, err := rig.ebBk.CreateArchive(context.Background(), ebbackend.CreateArchiveInput{
-			ArchiveName:    "pipes-eb-archive",
-			EventSourceArn: busARN,
-		})
-		require.NoError(t, err)
+			archive, err := rig.ebBk.CreateArchive(context.Background(), ebbackend.CreateArchiveInput{
+				ArchiveName:    "pipes-eb-archive",
+				EventSourceArn: busARN,
+			})
+			require.NoError(t, err)
 
-		qURL := rig.createSQSSourcedPipe(t, "eb-target-pipe", busARN)
-		rig.sendSourceMessage(t, qURL, "hello-eb-target")
+			qURL := rig.createSQSSourcedPipe(t, "eb-target-pipe", busARN)
+			rig.sendSourceMessage(t, qURL, "hello-eb-target")
 
-		require.Eventually(
-			t,
-			func() bool {
+			awaitVirtual(t, func() bool {
 				got, descErr := rig.ebBk.DescribeArchive(context.Background(), archive.ArchiveName)
 
 				return descErr == nil && got.EventCount >= 1
-			},
-			3*time.Second,
-			20*time.Millisecond,
-			"SQS-sourced pipe must deliver to the real EventBridge target backend via wirePipesRunner's EventBridge adapter",
-		)
+			}, "SQS-sourced pipe must deliver to the real EventBridge backend via wirePipesRunner's adapter")
+		})
 	})
 
 	t.Run("CloudWatchLogs", func(t *testing.T) {
 		t.Parallel()
-		rig := newPipesWiringRig(t)
+		synctest.Test(t, func(t *testing.T) {
+			rig := newPipesWiringRig(t)
 
-		_, err := rig.cwlogsBk.CreateLogGroup(context.Background(), "pipes-cwlogs-target", "", "")
-		require.NoError(t, err)
-		_, err = rig.cwlogsBk.CreateLogStream(context.Background(), "pipes-cwlogs-target", "pipes-stream")
-		require.NoError(t, err)
+			_, err := rig.cwlogsBk.CreateLogGroup(context.Background(), "pipes-cwlogs-target", "", "")
+			require.NoError(t, err)
+			_, err = rig.cwlogsBk.CreateLogStream(context.Background(), "pipes-cwlogs-target", "pipes-stream")
+			require.NoError(t, err)
 
-		targetARN := arn.Build("logs", config.DefaultRegion, config.DefaultAccountID, "log-group:pipes-cwlogs-target")
-
-		_, err = rig.pipesBk.CreatePipe(context.Background(), pipesbackend.CreatePipeInput{
-			Name:         "cwlogs-target-pipe",
-			RoleARN:      "arn:aws:iam::" + config.DefaultAccountID + ":role/r",
-			Source:       arn.Build("sqs", config.DefaultRegion, config.DefaultAccountID, "cwlogs-target-pipe-src"),
-			Target:       targetARN,
-			DesiredState: "RUNNING",
-			TargetParameters: &pipesbackend.TargetParameters{
-				CloudWatchLogsParameters: &pipesbackend.CloudWatchLogsTargetParameters{
-					LogStreamName: "pipes-stream",
-				},
-			},
-		})
-		require.NoError(t, err)
-		qOut, err := rig.sqsBk.CreateQueue(&sqsbackend.CreateQueueInput{QueueName: "cwlogs-target-pipe-src"})
-		require.NoError(t, err)
-		rig.waitPipeRunning(t, "cwlogs-target-pipe")
-		rig.sendSourceMessage(t, qOut.QueueURL, "hello-cwlogs-target")
-
-		require.Eventually(t, func() bool {
-			events, _, _, getErr := rig.cwlogsBk.GetLogEvents(
-				context.Background(), "pipes-cwlogs-target", "pipes-stream", nil, nil, 0, "", true,
+			targetARN := arn.Build(
+				"logs", config.DefaultRegion, config.DefaultAccountID, "log-group:pipes-cwlogs-target",
 			)
-			if getErr != nil {
-				return false
-			}
-			for _, e := range events {
-				if containsSubstring(e.Message, "hello-cwlogs-target") {
-					return true
-				}
-			}
 
-			return false
-		}, 3*time.Second, 20*time.Millisecond,
-			"SQS-sourced pipe must deliver to the real CloudWatch Logs target backend via wirePipesRunner's adapter")
+			_, err = rig.pipesBk.CreatePipe(context.Background(), pipesbackend.CreatePipeInput{
+				Name:         "cwlogs-target-pipe",
+				RoleARN:      "arn:aws:iam::" + config.DefaultAccountID + ":role/r",
+				Source:       arn.Build("sqs", config.DefaultRegion, config.DefaultAccountID, "cwlogs-target-pipe-src"),
+				Target:       targetARN,
+				DesiredState: "RUNNING",
+				TargetParameters: &pipesbackend.TargetParameters{
+					CloudWatchLogsParameters: &pipesbackend.CloudWatchLogsTargetParameters{
+						LogStreamName: "pipes-stream",
+					},
+				},
+			})
+			require.NoError(t, err)
+			qOut, err := rig.sqsBk.CreateQueue(&sqsbackend.CreateQueueInput{QueueName: "cwlogs-target-pipe-src"})
+			require.NoError(t, err)
+			rig.waitPipeRunning(t, "cwlogs-target-pipe")
+			rig.sendSourceMessage(t, qOut.QueueURL, "hello-cwlogs-target")
+
+			awaitVirtual(t, func() bool {
+				events, _, _, getErr := rig.cwlogsBk.GetLogEvents(
+					context.Background(), "pipes-cwlogs-target", "pipes-stream", nil, nil, 0, "", true,
+				)
+				if getErr != nil {
+					return false
+				}
+				for _, e := range events {
+					if containsSubstring(e.Message, "hello-cwlogs-target") {
+						return true
+					}
+				}
+
+				return false
+			}, "SQS-sourced pipe must deliver to the real CloudWatch Logs target backend via wirePipesRunner's adapter")
+		})
 	})
 
 	t.Run("Firehose", func(t *testing.T) {
 		t.Parallel()
-		rig := newPipesWiringRig(t)
+		synctest.Test(t, func(t *testing.T) {
+			rig := newPipesWiringRig(t)
 
-		s3mock := &wiringMockS3Storer{}
-		rig.firehoseBk.SetS3Backend(s3mock)
+			s3mock := &wiringMockS3Storer{}
+			rig.firehoseBk.SetS3Backend(s3mock)
 
-		_, err := rig.firehoseBk.CreateDeliveryStream(context.Background(), firehosebackend.CreateDeliveryStreamInput{
-			Name: "pipes-firehose-target",
-			S3Destination: &firehosebackend.S3DestinationDescription{
-				BucketARN: "arn:aws:s3:::pipes-firehose-bucket",
-				BufferingHints: &firehosebackend.BufferingHints{
-					SizeInMBs:         128,
-					IntervalInSeconds: 900,
+			streamIn := firehosebackend.CreateDeliveryStreamInput{
+				Name: "pipes-firehose-target",
+				S3Destination: &firehosebackend.S3DestinationDescription{
+					BucketARN: "arn:aws:s3:::pipes-firehose-bucket",
+					BufferingHints: &firehosebackend.BufferingHints{
+						SizeInMBs:         128,
+						IntervalInSeconds: 900,
+					},
 				},
-			},
-		})
-		require.NoError(t, err)
-		targetARN := arn.Build(
-			"firehose", config.DefaultRegion, config.DefaultAccountID, "deliverystream/pipes-firehose-target",
-		)
-
-		qURL := rig.createSQSSourcedPipe(t, "firehose-target-pipe", targetARN)
-		rig.sendSourceMessage(t, qURL, "hello-firehose-target")
-
-		require.Eventually(t, func() bool {
-			rig.firehoseBk.FlushAll(context.Background())
-
-			for _, c := range s3mock.calls {
-				if containsSubstring(string(c.body), "hello-firehose-target") {
-					return true
-				}
 			}
+			_, err := rig.firehoseBk.CreateDeliveryStream(context.Background(), streamIn)
+			require.NoError(t, err)
+			targetARN := arn.Build(
+				"firehose", config.DefaultRegion, config.DefaultAccountID, "deliverystream/pipes-firehose-target",
+			)
 
-			return false
-		}, 3*time.Second, 20*time.Millisecond,
-			"SQS-sourced pipe must deliver to the real Firehose target backend via wirePipesRunner's Firehose adapter")
+			qURL := rig.createSQSSourcedPipe(t, "firehose-target-pipe", targetARN)
+			rig.sendSourceMessage(t, qURL, "hello-firehose-target")
+
+			awaitVirtual(t, func() bool {
+				rig.firehoseBk.FlushAll(context.Background())
+
+				for _, c := range s3mock.calls {
+					if containsSubstring(string(c.body), "hello-firehose-target") {
+						return true
+					}
+				}
+
+				return false
+			}, "SQS-sourced pipe must deliver to the real Firehose backend via wirePipesRunner's adapter")
+		})
 	})
 }
 
@@ -375,47 +402,48 @@ func TestWirePipesRunner_SQSSourceTargets(t *testing.T) {
 // closing the "Kinesis sources are modeled but never polled" PARITY.md gap.
 func TestWirePipesRunner_KinesisSource(t *testing.T) {
 	t.Parallel()
-	rig := newPipesWiringRig(t)
+	synctest.Test(t, func(t *testing.T) {
+		rig := newPipesWiringRig(t)
 
-	require.NoError(t, rig.kinesisBk.CreateStream(context.Background(), &kinesisbackend.CreateStreamInput{
-		StreamName: "pipes-kinesis-source",
-		ShardCount: 1,
-	}))
-	rig.kinesisClock.Advance(kinesisStreamSettleWait)
-	sourceARN := arn.Build("kinesis", config.DefaultRegion, config.DefaultAccountID, "stream/pipes-kinesis-source")
+		require.NoError(t, rig.kinesisBk.CreateStream(context.Background(), &kinesisbackend.CreateStreamInput{
+			StreamName: "pipes-kinesis-source",
+			ShardCount: 1,
+		}))
+		rig.kinesisClock.Advance(kinesisStreamSettleWait)
+		sourceARN := arn.Build("kinesis", config.DefaultRegion, config.DefaultAccountID, "stream/pipes-kinesis-source")
 
-	targetOut, err := rig.sqsBk.CreateQueue(&sqsbackend.CreateQueueInput{QueueName: "pipes-kinesis-source-target"})
-	require.NoError(t, err)
-	targetARN := arn.Build("sqs", config.DefaultRegion, config.DefaultAccountID, "pipes-kinesis-source-target")
+		targetOut, err := rig.sqsBk.CreateQueue(&sqsbackend.CreateQueueInput{QueueName: "pipes-kinesis-source-target"})
+		require.NoError(t, err)
+		targetARN := arn.Build("sqs", config.DefaultRegion, config.DefaultAccountID, "pipes-kinesis-source-target")
 
-	_, err = rig.pipesBk.CreatePipe(context.Background(), pipesbackend.CreatePipeInput{
-		Name:         "kinesis-source-pipe",
-		RoleARN:      "arn:aws:iam::" + config.DefaultAccountID + ":role/r",
-		Source:       sourceARN,
-		Target:       targetARN,
-		DesiredState: "RUNNING",
-	})
-	require.NoError(t, err)
-	rig.waitPipeRunning(t, "kinesis-source-pipe")
-
-	_, err = rig.kinesisBk.PutRecord(context.Background(), &kinesisbackend.PutRecordInput{
-		StreamName:   "pipes-kinesis-source",
-		PartitionKey: "pk",
-		Data:         []byte("hello-kinesis-source"),
-	})
-	require.NoError(t, err)
-
-	require.Eventually(t, func() bool {
-		out, recvErr := rig.sqsBk.ReceiveMessage(&sqsbackend.ReceiveMessageInput{
-			QueueURL:            targetOut.QueueURL,
-			MaxNumberOfMessages: 1,
+		_, err = rig.pipesBk.CreatePipe(context.Background(), pipesbackend.CreatePipeInput{
+			Name:         "kinesis-source-pipe",
+			RoleARN:      "arn:aws:iam::" + config.DefaultAccountID + ":role/r",
+			Source:       sourceARN,
+			Target:       targetARN,
+			DesiredState: "RUNNING",
 		})
+		require.NoError(t, err)
+		rig.waitPipeRunning(t, "kinesis-source-pipe")
 
-		return recvErr == nil && len(out.Messages) == 1 &&
-			containsSubstring(out.Messages[0].Body, "aws:kinesis")
-	}, 3*time.Second, 20*time.Millisecond,
-		"a real Kinesis PutRecord must be polled by the pipes Runner and delivered to the target "+
+		_, err = rig.kinesisBk.PutRecord(context.Background(), &kinesisbackend.PutRecordInput{
+			StreamName:   "pipes-kinesis-source",
+			PartitionKey: "pk",
+			Data:         []byte("hello-kinesis-source"),
+		})
+		require.NoError(t, err)
+
+		awaitVirtual(t, func() bool {
+			out, recvErr := rig.sqsBk.ReceiveMessage(&sqsbackend.ReceiveMessageInput{
+				QueueURL:            targetOut.QueueURL,
+				MaxNumberOfMessages: 1,
+			})
+
+			return recvErr == nil && len(out.Messages) == 1 &&
+				containsSubstring(out.Messages[0].Body, "aws:kinesis")
+		}, "a real Kinesis PutRecord must be polled by the pipes Runner and delivered to the target "+
 			"via wirePipesRunner's Kinesis source adapter")
+	})
 }
 
 // TestWirePipesRunner_DynamoDBStreamSource proves the real DynamoDB backend
@@ -424,64 +452,65 @@ func TestWirePipesRunner_KinesisSource(t *testing.T) {
 // source type.
 func TestWirePipesRunner_DynamoDBStreamSource(t *testing.T) {
 	t.Parallel()
-	rig := newPipesWiringRig(t)
+	synctest.Test(t, func(t *testing.T) {
+		rig := newPipesWiringRig(t)
 
-	ctx := context.Background()
+		ctx := context.Background()
 
-	_, err := rig.ddbBk.CreateTable(ctx, &ddbsdk.CreateTableInput{
-		TableName: aws.String("pipes-ddb-source"),
-		KeySchema: []ddbsdktypes.KeySchemaElement{
-			{AttributeName: aws.String("pk"), KeyType: ddbsdktypes.KeyTypeHash},
-		},
-		AttributeDefinitions: []ddbsdktypes.AttributeDefinition{
-			{AttributeName: aws.String("pk"), AttributeType: ddbsdktypes.ScalarAttributeTypeS},
-		},
-		ProvisionedThroughput: &ddbsdktypes.ProvisionedThroughput{
-			ReadCapacityUnits:  aws.Int64(5),
-			WriteCapacityUnits: aws.Int64(5),
-		},
-	})
-	require.NoError(t, err)
-	require.NoError(t, rig.ddbBk.EnableStream(ctx, "pipes-ddb-source", "NEW_IMAGE"))
-
-	table, ok := rig.ddbBk.GetTable("pipes-ddb-source")
-	require.True(t, ok)
-	sourceARN := table.StreamARN
-	require.NotEmpty(t, sourceARN)
-
-	targetOut, err := rig.sqsBk.CreateQueue(&sqsbackend.CreateQueueInput{QueueName: "pipes-ddb-source-target"})
-	require.NoError(t, err)
-	targetARN := arn.Build("sqs", config.DefaultRegion, config.DefaultAccountID, "pipes-ddb-source-target")
-
-	_, err = rig.pipesBk.CreatePipe(ctx, pipesbackend.CreatePipeInput{
-		Name:         "ddb-source-pipe",
-		RoleARN:      "arn:aws:iam::" + config.DefaultAccountID + ":role/r",
-		Source:       sourceARN,
-		Target:       targetARN,
-		DesiredState: "RUNNING",
-	})
-	require.NoError(t, err)
-	rig.waitPipeRunning(t, "ddb-source-pipe")
-
-	_, err = rig.ddbBk.PutItem(ctx, &ddbsdk.PutItemInput{
-		TableName: aws.String("pipes-ddb-source"),
-		Item: map[string]ddbsdktypes.AttributeValue{
-			"pk": &ddbsdktypes.AttributeValueMemberS{Value: "hello-ddb-source"},
-		},
-	})
-	require.NoError(t, err)
-
-	require.Eventually(t, func() bool {
-		out, recvErr := rig.sqsBk.ReceiveMessage(&sqsbackend.ReceiveMessageInput{
-			QueueURL:            targetOut.QueueURL,
-			MaxNumberOfMessages: 1,
+		_, err := rig.ddbBk.CreateTable(ctx, &ddbsdk.CreateTableInput{
+			TableName: aws.String("pipes-ddb-source"),
+			KeySchema: []ddbsdktypes.KeySchemaElement{
+				{AttributeName: aws.String("pk"), KeyType: ddbsdktypes.KeyTypeHash},
+			},
+			AttributeDefinitions: []ddbsdktypes.AttributeDefinition{
+				{AttributeName: aws.String("pk"), AttributeType: ddbsdktypes.ScalarAttributeTypeS},
+			},
+			ProvisionedThroughput: &ddbsdktypes.ProvisionedThroughput{
+				ReadCapacityUnits:  aws.Int64(5),
+				WriteCapacityUnits: aws.Int64(5),
+			},
 		})
+		require.NoError(t, err)
+		require.NoError(t, rig.ddbBk.EnableStream(ctx, "pipes-ddb-source", "NEW_IMAGE"))
 
-		return recvErr == nil && len(out.Messages) == 1 &&
-			containsSubstring(out.Messages[0].Body, "hello-ddb-source")
-	}, 3*time.Second, 20*time.Millisecond,
-		"a real DynamoDB PutItem must be polled from the stream by the pipes Runner and delivered to the "+
+		table, ok := rig.ddbBk.GetTable("pipes-ddb-source")
+		require.True(t, ok)
+		sourceARN := table.StreamARN
+		require.NotEmpty(t, sourceARN)
+
+		targetOut, err := rig.sqsBk.CreateQueue(&sqsbackend.CreateQueueInput{QueueName: "pipes-ddb-source-target"})
+		require.NoError(t, err)
+		targetARN := arn.Build("sqs", config.DefaultRegion, config.DefaultAccountID, "pipes-ddb-source-target")
+
+		_, err = rig.pipesBk.CreatePipe(ctx, pipesbackend.CreatePipeInput{
+			Name:         "ddb-source-pipe",
+			RoleARN:      "arn:aws:iam::" + config.DefaultAccountID + ":role/r",
+			Source:       sourceARN,
+			Target:       targetARN,
+			DesiredState: "RUNNING",
+		})
+		require.NoError(t, err)
+		rig.waitPipeRunning(t, "ddb-source-pipe")
+
+		_, err = rig.ddbBk.PutItem(ctx, &ddbsdk.PutItemInput{
+			TableName: aws.String("pipes-ddb-source"),
+			Item: map[string]ddbsdktypes.AttributeValue{
+				"pk": &ddbsdktypes.AttributeValueMemberS{Value: "hello-ddb-source"},
+			},
+		})
+		require.NoError(t, err)
+
+		awaitVirtual(t, func() bool {
+			out, recvErr := rig.sqsBk.ReceiveMessage(&sqsbackend.ReceiveMessageInput{
+				QueueURL:            targetOut.QueueURL,
+				MaxNumberOfMessages: 1,
+			})
+
+			return recvErr == nil && len(out.Messages) == 1 &&
+				containsSubstring(out.Messages[0].Body, "hello-ddb-source")
+		}, "a real DynamoDB PutItem must be polled from the stream by the pipes Runner and delivered to the "+
 			"target via wirePipesRunner's DynamoDB Streams source adapter")
+	})
 }
 
 // TestWirePipesRunner_DLQDelivery proves that a failed target delivery (a
@@ -494,56 +523,57 @@ func TestWirePipesRunner_DynamoDBStreamSource(t *testing.T) {
 // and SQS sources have no DLQ config at all).
 func TestWirePipesRunner_DLQDelivery(t *testing.T) {
 	t.Parallel()
-	rig := newPipesWiringRig(t)
+	synctest.Test(t, func(t *testing.T) {
+		rig := newPipesWiringRig(t)
 
-	dlqOut, err := rig.sqsBk.CreateQueue(&sqsbackend.CreateQueueInput{QueueName: "pipes-dlq"})
-	require.NoError(t, err)
-	dlqARN := arn.Build("sqs", config.DefaultRegion, config.DefaultAccountID, "pipes-dlq")
+		dlqOut, err := rig.sqsBk.CreateQueue(&sqsbackend.CreateQueueInput{QueueName: "pipes-dlq"})
+		require.NoError(t, err)
+		dlqARN := arn.Build("sqs", config.DefaultRegion, config.DefaultAccountID, "pipes-dlq")
 
-	lambdaARN := arn.Build("lambda", config.DefaultRegion, config.DefaultAccountID, "function:pipes-dlq-fn")
+		lambdaARN := arn.Build("lambda", config.DefaultRegion, config.DefaultAccountID, "function:pipes-dlq-fn")
 
-	require.NoError(t, rig.kinesisBk.CreateStream(context.Background(), &kinesisbackend.CreateStreamInput{
-		StreamName: "pipes-dlq-source",
-		ShardCount: 1,
-	}))
-	rig.kinesisClock.Advance(kinesisStreamSettleWait)
-	sourceARN := arn.Build("kinesis", config.DefaultRegion, config.DefaultAccountID, "stream/pipes-dlq-source")
+		require.NoError(t, rig.kinesisBk.CreateStream(context.Background(), &kinesisbackend.CreateStreamInput{
+			StreamName: "pipes-dlq-source",
+			ShardCount: 1,
+		}))
+		rig.kinesisClock.Advance(kinesisStreamSettleWait)
+		sourceARN := arn.Build("kinesis", config.DefaultRegion, config.DefaultAccountID, "stream/pipes-dlq-source")
 
-	_, err = rig.pipesBk.CreatePipe(context.Background(), pipesbackend.CreatePipeInput{
-		Name:         "dlq-pipe",
-		RoleARN:      "arn:aws:iam::" + config.DefaultAccountID + ":role/r",
-		Source:       sourceARN,
-		Target:       lambdaARN,
-		DesiredState: "RUNNING",
-		SourceParameters: &pipesbackend.SourceParameters{
-			KinesisStreamParameters: &pipesbackend.KinesisStreamSourceParameters{
-				StartingPosition: "TRIM_HORIZON",
-				DeadLetterConfig: &pipesbackend.DeadLetterConfig{Arn: dlqARN},
+		_, err = rig.pipesBk.CreatePipe(context.Background(), pipesbackend.CreatePipeInput{
+			Name:         "dlq-pipe",
+			RoleARN:      "arn:aws:iam::" + config.DefaultAccountID + ":role/r",
+			Source:       sourceARN,
+			Target:       lambdaARN,
+			DesiredState: "RUNNING",
+			SourceParameters: &pipesbackend.SourceParameters{
+				KinesisStreamParameters: &pipesbackend.KinesisStreamSourceParameters{
+					StartingPosition: "TRIM_HORIZON",
+					DeadLetterConfig: &pipesbackend.DeadLetterConfig{Arn: dlqARN},
+				},
 			},
-		},
-	})
-	require.NoError(t, err)
-	rig.waitPipeRunning(t, "dlq-pipe")
-
-	_, err = rig.kinesisBk.PutRecord(context.Background(), &kinesisbackend.PutRecordInput{
-		StreamName:   "pipes-dlq-source",
-		PartitionKey: "pk",
-		Data:         []byte("hello-dlq"),
-	})
-	require.NoError(t, err)
-
-	wantData := base64.StdEncoding.EncodeToString([]byte("hello-dlq"))
-	require.Eventually(t, func() bool {
-		out, recvErr := rig.sqsBk.ReceiveMessage(&sqsbackend.ReceiveMessageInput{
-			QueueURL:            dlqOut.QueueURL,
-			MaxNumberOfMessages: 1,
 		})
+		require.NoError(t, err)
+		rig.waitPipeRunning(t, "dlq-pipe")
 
-		return recvErr == nil && len(out.Messages) == 1 &&
-			containsSubstring(out.Messages[0].Body, wantData)
-	}, 3*time.Second, 20*time.Millisecond,
-		"a failed Lambda target delivery for a Kinesis-sourced pipe must be redirected to the real SQS "+
+		_, err = rig.kinesisBk.PutRecord(context.Background(), &kinesisbackend.PutRecordInput{
+			StreamName:   "pipes-dlq-source",
+			PartitionKey: "pk",
+			Data:         []byte("hello-dlq"),
+		})
+		require.NoError(t, err)
+
+		wantData := base64.StdEncoding.EncodeToString([]byte("hello-dlq"))
+		awaitVirtual(t, func() bool {
+			out, recvErr := rig.sqsBk.ReceiveMessage(&sqsbackend.ReceiveMessageInput{
+				QueueURL:            dlqOut.QueueURL,
+				MaxNumberOfMessages: 1,
+			})
+
+			return recvErr == nil && len(out.Messages) == 1 &&
+				containsSubstring(out.Messages[0].Body, wantData)
+		}, "a failed Lambda target delivery for a Kinesis-sourced pipe must be redirected to the real SQS "+
 			"DLQ configured under SourceParameters.KinesisStreamParameters.DeadLetterConfig")
+	})
 }
 
 // kinesisStreamContains reads every record currently on the stream's shards
