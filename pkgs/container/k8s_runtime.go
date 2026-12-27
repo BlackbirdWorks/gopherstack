@@ -399,6 +399,10 @@ func podStarted(pod *corev1.Pod) (bool, error) {
 	case corev1.PodRunning, corev1.PodSucceeded:
 		return true, nil
 	case corev1.PodFailed:
+		if appContainerRan(pod) {
+			return true, nil
+		}
+
 		return false, fmt.Errorf(
 			"%w: pod %q failed: %s",
 			ErrPodFailed,
@@ -424,6 +428,10 @@ func podStarted(pod *corev1.Pod) (bool, error) {
 		}
 
 		if t := cs.State.Terminated; t != nil && t.ExitCode != 0 {
+			if isAppContainer(pod, cs.Name) && ranBeforeExit(t) {
+				return true, nil
+			}
+
 			return false, fmt.Errorf(
 				"%w: pod %q container %q exited %d: %s",
 				ErrPodFailed,
@@ -436,6 +444,33 @@ func podStarted(pod *corev1.Pod) (bool, error) {
 	}
 
 	return false, nil
+}
+
+func isAppContainer(pod *corev1.Pod, name string) bool {
+	for _, cs := range pod.Status.ContainerStatuses {
+		if cs.Name == name {
+			return true
+		}
+	}
+
+	return false
+}
+
+// ranBeforeExit reports a container that started and then exited, as opposed to one the runtime could not start.
+func ranBeforeExit(t *corev1.ContainerStateTerminated) bool {
+	return t.Reason != "ContainerCannotRun" && t.Reason != "StartError"
+}
+
+// appContainerRan reports a Pod whose app container started and exited, the way Docker starts a container whose
+// process dies at once: start succeeds and the exit is observed afterwards.
+func appContainerRan(pod *corev1.Pod) bool {
+	for _, cs := range pod.Status.ContainerStatuses {
+		if t := cs.State.Terminated; t != nil && ranBeforeExit(t) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // StopAndRemove deletes the Pod and waits, by watch, until it is gone; a missing Pod is not an error.
