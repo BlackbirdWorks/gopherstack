@@ -1,4 +1,4 @@
-package app
+package rgtapi
 
 import (
 	"context"
@@ -217,7 +217,7 @@ func wireTaggingECS(bk resourcegroupstaggingapibackend.StorageBackend, ecsReg se
 		return
 	}
 
-	in := regionalECSBackend(ecsH, home)
+	in := common.RegionalBackend[*ecsbackend.InMemoryBackend](ecsH.BackendFor, home)
 
 	registerInventoryProvider(bk, func(ctx context.Context) []resourcegroupstaggingapibackend.TaggedResource {
 		return toTaggedResources(in(awsmeta.Region(ctx)).InventoryResources(), arnResourceType("ecs"))

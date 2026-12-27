@@ -8,6 +8,7 @@ import (
 	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	wiringgcp "github.com/blackbirdworks/gopherstack/internal/wiring/gcp"
 	wiringoci "github.com/blackbirdworks/gopherstack/internal/wiring/oci"
+	"github.com/blackbirdworks/gopherstack/internal/wiring/rgtapi"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
@@ -686,7 +687,7 @@ func wireSchedulerAndPipesIntegrations(byName map[string]service.Registerable) {
 func wireGovernanceIntegrations(byName map[string]service.Registerable, services []service.Registerable) {
 	// Wire Resource Groups Tagging API → service backends so GetResources, TagResources, etc.
 	// aggregate and mutate tags across all services.
-	wireResourceGroupsTagging(byName["ResourceGroupsTaggingAPI"], byName)
+	rgtapi.Wire(byName["ResourceGroupsTaggingAPI"], byName)
 
 	// Wire IAM → STS for ExternalId validation and MaxSessionDuration enforcement.
 	wireIAMToSTS(byName["IAM"], byName["STS"])

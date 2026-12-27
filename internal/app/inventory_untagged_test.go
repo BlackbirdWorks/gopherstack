@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
+	"github.com/blackbirdworks/gopherstack/internal/wiring/rgtapi"
 	"github.com/blackbirdworks/gopherstack/pkgs/arn"
 	rgtapibackend "github.com/blackbirdworks/gopherstack/services/resourcegroupstaggingapi"
 )
@@ -232,7 +233,9 @@ func (r *inventoryRecorder) RegisterFilteredProvider(p rgtapibackend.FilteredRes
 func (r *inventoryRecorder) RegisterInventoryProvider(p rgtapibackend.ResourceProvider) {
 	r.inventory++
 
-	if reg, ok := r.StorageBackend.(inventoryRegistrar); ok {
+	if reg, ok := r.StorageBackend.(interface {
+		RegisterInventoryProvider(p rgtapibackend.ResourceProvider)
+	}); ok {
 		reg.RegisterInventoryProvider(p)
 	}
 }
@@ -269,7 +272,7 @@ func TestTaggingWiringRegistersInventory(t *testing.T) {
 		StorageBackend: rgtapibackend.NewInMemoryBackend(inventoryTestAccount, inventoryTestRegion),
 	}
 
-	wireResourceGroupsTagging(&rgtapibackend.Handler{Backend: rec}, byName)
+	rgtapi.Wire(&rgtapibackend.Handler{Backend: rec}, byName)
 
 	require.NotNil(t, rgtH)
 	assert.Positive(t, rec.providers)
