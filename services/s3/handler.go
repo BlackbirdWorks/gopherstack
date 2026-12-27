@@ -402,6 +402,25 @@ func (h *S3Handler) enforceBucketRegion(
 	r *http.Request,
 	bucketName, requestRegion string,
 ) bool {
+	if h.postRegionDeferred(r) {
+		return true
+	}
+
+	return h.redirectWrongRegion(ctx, w, r, bucketName, requestRegion)
+}
+
+// postRegionDeferred reports whether r is a form POST whose credentials are
+// checked in handlePostObject, which then runs the region check itself.
+func (h *S3Handler) postRegionDeferred(r *http.Request) bool {
+	return h.creds.Enabled() && h.defersCredentialCheck(r)
+}
+
+func (h *S3Handler) redirectWrongRegion(
+	ctx context.Context,
+	w http.ResponseWriter,
+	r *http.Request,
+	bucketName, requestRegion string,
+) bool {
 	if requestRegion == "" {
 		return true
 	}
