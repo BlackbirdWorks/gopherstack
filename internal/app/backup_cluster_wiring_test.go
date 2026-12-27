@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/sdktest"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
@@ -49,7 +50,7 @@ func TestBackupWiring_RestoreRecreatesClusters(t *testing.T) {
 			services, err := initializeServicesT(t, appCtx)
 			require.NoError(t, err)
 
-			byName := serviceByName(services)
+			byName := common.ServiceByName(services)
 			backupH, ok := byName["Backup"].(*backupbk.Handler)
 			require.True(t, ok)
 

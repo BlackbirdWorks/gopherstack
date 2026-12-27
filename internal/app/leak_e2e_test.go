@@ -26,6 +26,7 @@ import (
 	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	cloudtrailbackend "github.com/blackbirdworks/gopherstack/services/cloudtrail"
@@ -97,7 +98,7 @@ func newLeakEnv(t *testing.T) *leakEnv {
 	)
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 	startBackgroundWorkers(t.Context(), []service.Registerable{
 		byName["S3"], byName["DynamoDB"], byName["DynamoDBStreams"],
 	})

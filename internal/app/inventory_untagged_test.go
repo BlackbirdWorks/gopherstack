@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/arn"
 	rgtapibackend "github.com/blackbirdworks/gopherstack/services/resourcegroupstaggingapi"
 )
@@ -56,7 +57,7 @@ func newInventoryEnv(t *testing.T) *inventoryEnv {
 	t.Helper()
 
 	fx := newSFNFixture(t)
-	byName := serviceByName(fx.services)
+	byName := common.ServiceByName(fx.services)
 
 	rgtH, ok := byName["ResourceGroupsTaggingAPI"].(*rgtapibackend.Handler)
 	require.True(t, ok)

@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/portalloc/portalloctest"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
@@ -67,7 +68,7 @@ func TestInitializeServices_LambdaS3CodeWiring(t *testing.T) {
 	services, err := initializeServicesT(t, appCtx)
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 
 	lambdaH, ok := byName["Lambda"].(*lambdabackend.Handler)
 	require.True(t, ok, "Lambda handler must be registered")

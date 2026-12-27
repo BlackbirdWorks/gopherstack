@@ -11,6 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	s3backend "github.com/blackbirdworks/gopherstack/services/s3"
+
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 )
 
 func TestLambdaS3FetcherObjectVersion(t *testing.T) {
@@ -41,7 +43,7 @@ func TestLambdaS3FetcherObjectVersion(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	h, ok := serviceByName(fx.services)["S3"].(*s3backend.S3Handler)
+	h, ok := common.ServiceByName(fx.services)["S3"].(*s3backend.S3Handler)
 	require.True(t, ok)
 
 	f := lambdaS3Fetcher{backend: h.Backend}

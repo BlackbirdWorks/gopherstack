@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	codebuildbackend "github.com/blackbirdworks/gopherstack/services/codebuild"
 	codepipelinebackend "github.com/blackbirdworks/gopherstack/services/codepipeline"
@@ -15,7 +16,7 @@ type schedFirehoseAdapter struct {
 }
 
 func (a *schedFirehoseAdapter) PutRecord(ctx context.Context, streamARN string, data []byte) error {
-	return a.backend.PutRecord(inRegion(ctx, arnRegion(streamARN)), arnLastSegment(streamARN), data)
+	return a.backend.PutRecord(inRegion(ctx, common.ARNRegion(streamARN)), arnLastSegment(streamARN), data)
 }
 
 // wireSchedulerDeliveryTargets lets schedules target Firehose delivery streams, CodeBuild

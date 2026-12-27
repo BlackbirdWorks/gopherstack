@@ -20,6 +20,7 @@ import (
 	textractbackend "github.com/blackbirdworks/gopherstack/services/textract"
 	timestreaminfluxdbbackend "github.com/blackbirdworks/gopherstack/services/timestreaminfluxdb"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 )
@@ -57,7 +58,7 @@ func toTaggedResources[T ~struct {
 }](items []T, resourceTypeOf func(string) string) []rgtapibackend.TaggedResource {
 	out := make([]rgtapibackend.TaggedResource, 0, len(items))
 	for _, it := range items {
-		e := taggedARNEntry(it)
+		e := common.TaggedARNEntry(it)
 		out = append(out, rgtapibackend.TaggedResource{
 			ResourceARN: e.ARN, ResourceType: resourceTypeOf(e.ARN), Tags: e.Tags,
 		})
@@ -101,14 +102,14 @@ func wireTaggingIoTAnalytics(bk rgtapibackend.StorageBackend, reg service.Regist
 		resourceTypeOf: arnResourceType("iotanalytics"),
 		backendFor: regionalBackendFor[*iotanalyticsbackend.InMemoryBackend](
 			func(region string) any { return h.BackendFor(region) }),
-		list: func(b *iotanalyticsbackend.InMemoryBackend) []taggedARNEntry {
+		list: func(b *iotanalyticsbackend.InMemoryBackend) []common.TaggedARNEntry {
 			return taggedEntries(b.TaggedResources())
 		},
-		inventory: func(b *iotanalyticsbackend.InMemoryBackend) []taggedARNEntry {
+		inventory: func(b *iotanalyticsbackend.InMemoryBackend) []common.TaggedARNEntry {
 			return taggedEntries(b.InventoryResources())
 		},
 		tag: func(b *iotanalyticsbackend.InMemoryBackend, _ context.Context, arn string, tags map[string]string) error {
-			return b.TagResource(arn, mapToTagSlice(tags, func(k, v string) iotanalyticsbackend.TagDTO {
+			return b.TagResource(arn, common.MapToTagSlice(tags, func(k, v string) iotanalyticsbackend.TagDTO {
 				return iotanalyticsbackend.TagDTO{Key: k, Value: v}
 			}))
 		},
@@ -219,7 +220,7 @@ func wireTaggingAPIGatewayV2(bk rgtapibackend.StorageBackend, reg service.Regist
 	}
 
 	ownsARN := func(b *apigwv2backend.InMemoryBackend, arn string) bool {
-		if b == nil || !arnServiceIs(arn, "apigateway") {
+		if b == nil || !common.ARNServiceIs(arn, "apigateway") {
 			return false
 		}
 

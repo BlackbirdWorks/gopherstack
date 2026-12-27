@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/cwmetric"
 	"github.com/blackbirdworks/gopherstack/pkgs/regionpeers"
@@ -25,7 +26,7 @@ var errOpenSearchRegionUnavailable = errors.New("opensearch backend unavailable 
 // originRegion returns the region of the first ARN that names one, else the context region.
 func originRegion(ctx context.Context, arns ...string) string {
 	for _, a := range arns {
-		if r := arnRegion(a); r != "" {
+		if r := common.ARNRegion(a); r != "" {
 			return r
 		}
 	}
@@ -143,10 +144,10 @@ func regionalELBv2Backend(
 func taggedEntries[T ~struct {
 	Tags map[string]string
 	ARN  string
-}](items []T) []taggedARNEntry {
-	out := make([]taggedARNEntry, len(items))
+}](items []T) []common.TaggedARNEntry {
+	out := make([]common.TaggedARNEntry, len(items))
 	for i, it := range items {
-		out[i] = taggedARNEntry(it)
+		out[i] = common.TaggedARNEntry(it)
 	}
 
 	return out
@@ -165,8 +166,8 @@ func asBackend[B any](v any, home B) B {
 type regionalTagSpec[B any] struct {
 	backendFor     func(region string) B
 	backendForCtx  func(ctx context.Context, region string) B
-	list           func(B) []taggedARNEntry
-	inventory      func(B) []taggedARNEntry
+	list           func(B) []common.TaggedARNEntry
+	inventory      func(B) []common.TaggedARNEntry
 	tag            func(B, context.Context, string, map[string]string) error
 	untag          func(B, context.Context, string, []string) error
 	resourceTypeOf func(arn string) string
@@ -184,7 +185,7 @@ func (s regionalTagSpec[B]) resolve(ctx context.Context, region string) B {
 
 // entryResources converts bridge entries to tagging resources typed by resourceTypeOf.
 func entryResources(
-	items []taggedARNEntry, resourceTypeOf func(string) string,
+	items []common.TaggedARNEntry, resourceTypeOf func(string) string,
 ) []resourcegroupstaggingapibackend.TaggedResource {
 	out := make([]resourcegroupstaggingapibackend.TaggedResource, 0, len(items))
 
@@ -198,7 +199,9 @@ func entryResources(
 }
 
 // provider lists the request region's entries through list as tagging resources.
-func (s regionalTagSpec[B]) provider(list func(B) []taggedARNEntry) resourcegroupstaggingapibackend.ResourceProvider {
+func (s regionalTagSpec[B]) provider(
+	list func(B) []common.TaggedARNEntry,
+) resourcegroupstaggingapibackend.ResourceProvider {
 	return func(ctx context.Context) []resourcegroupstaggingapibackend.TaggedResource {
 		return entryResources(list(s.resolve(ctx, awsmeta.Region(ctx))), s.resourceTypeOf)
 	}
@@ -255,8 +258,8 @@ func wireStdRegionalTagging[B tagSurface[E], E taggedEntry](
 		arnService:     arnService,
 		resourceTypeOf: resourceTypeOf,
 		backendFor:     func(region string) B { return asBackend(backendOf(region), home) },
-		list:           func(b B) []taggedARNEntry { return taggedEntries(b.TaggedResources()) },
-		inventory:      func(b B) []taggedARNEntry { return taggedEntries(b.InventoryResources()) },
+		list:           func(b B) []common.TaggedARNEntry { return taggedEntries(b.TaggedResources()) },
+		inventory:      func(b B) []common.TaggedARNEntry { return taggedEntries(b.InventoryResources()) },
 		tag: func(b B, _ context.Context, arn string, tags map[string]string) error {
 			return b.TagResource(arn, tags)
 		},
@@ -268,7 +271,7 @@ func wireStdRegionalTagging[B tagSurface[E], E taggedEntry](
 
 // arnResourceType returns a resourceTypeOf that derives the type from the ARN for service.
 func arnResourceType(service string) func(string) string {
-	return func(arn string) string { return resourceTypeFromARN(arn, service) }
+	return func(arn string) string { return common.ResourceTypeFromARN(arn, service) }
 }
 
 // regionalBackendFor resolves a region's backend as B through backendOf, falling back to the home one.
@@ -282,7 +285,7 @@ func regionalBackendFor[B any](backendOf func(region string) any) func(string) B
 type mqRegionResolver struct{ handler *mqbackend.Handler }
 
 func (r *mqRegionResolver) MQConsumerEndpoint(brokerARN string) (string, string, bool) {
-	bk, ok := r.handler.BackendFor(arnRegion(brokerARN)).(*mqbackend.InMemoryBackend)
+	bk, ok := r.handler.BackendFor(common.ARNRegion(brokerARN)).(*mqbackend.InMemoryBackend)
 	if !ok {
 		return "", "", false
 	}
@@ -294,7 +297,7 @@ func (r *mqRegionResolver) MQConsumerEndpoint(brokerARN string) (string, string,
 type rdsDataResolver struct{ handler *rdsbackend.Handler }
 
 func (r *rdsDataResolver) DataAPITarget(resourceARN string) (rdsdatabackend.RealTarget, error) {
-	return r.handler.BackendFor(arnRegion(resourceARN)).DataAPITarget(resourceARN)
+	return r.handler.BackendFor(common.ARNRegion(resourceARN)).DataAPITarget(resourceARN)
 }
 
 // timestreamTagWriter mirrors scheduled-query tags into the Timestream Write backend of the ARN's region.
@@ -303,11 +306,11 @@ type timestreamTagWriter struct {
 }
 
 func (w *timestreamTagWriter) TagResource(arn string, tags map[string]string) error {
-	return w.handler.BackendFor(arnRegion(arn)).TagResource(arn, tags)
+	return w.handler.BackendFor(common.ARNRegion(arn)).TagResource(arn, tags)
 }
 
 func (w *timestreamTagWriter) UntagResource(arn string, keys []string) error {
-	return w.handler.BackendFor(arnRegion(arn)).UntagResource(arn, keys)
+	return w.handler.BackendFor(common.ARNRegion(arn)).UntagResource(arn, keys)
 }
 
 // timestreamCatalog answers Timestream Query's table-existence checks from the Timestream Write backends.

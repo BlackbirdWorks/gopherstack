@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/services/azurekeyvault"
 	"github.com/blackbirdworks/gopherstack/services/azureservicebus"
 	"github.com/blackbirdworks/gopherstack/services/ecs"
@@ -25,7 +26,7 @@ func (a *schedEventBusAdapter) PutSchedulerEvent(
 ) error {
 	parts := strings.Split(busARN, "/")
 	busName := parts[len(parts)-1]
-	ctx = inRegion(ctx, arnRegion(busARN))
+	ctx = inRegion(ctx, common.ARNRegion(busARN))
 
 	now := time.Now()
 	entries := []eventbridge.EventEntry{
@@ -72,7 +73,7 @@ func (a *schedSageMakerAdapter) StartPipelineExecution(
 ) error {
 	parts := strings.Split(pipelineARN, "/")
 	pipelineName := parts[len(parts)-1]
-	ctx = inRegion(ctx, arnRegion(pipelineARN))
+	ctx = inRegion(ctx, common.ARNRegion(pipelineARN))
 
 	pipelineParams := make([]sagemaker.PipelineParameter, 0, len(params))
 	for name, value := range params {

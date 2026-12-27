@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	s3backend "github.com/blackbirdworks/gopherstack/services/s3"
@@ -40,7 +41,7 @@ func TestLambdaESMS3Destination(t *testing.T) {
 			})
 			require.NoError(t, err)
 
-			s3H, ok := serviceByName(services)["S3"].(*s3backend.S3Handler)
+			s3H, ok := common.ServiceByName(services)["S3"].(*s3backend.S3Handler)
 			require.True(t, ok)
 
 			_, err = s3H.Backend.CreateBucket(t.Context(), &s3.CreateBucketInput{Bucket: aws.String("dlq")})

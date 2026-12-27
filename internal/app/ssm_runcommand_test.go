@@ -17,6 +17,8 @@ import (
 
 	ec2backend "github.com/blackbirdworks/gopherstack/services/ec2"
 	ssmbackend "github.com/blackbirdworks/gopherstack/services/ssm"
+
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 )
 
 const ssmRunCommandImage = "alpine:3.21"
@@ -55,7 +57,7 @@ func TestSSMRunCommandInDockerInstance(t *testing.T) {
 	}
 
 	fx := newSFNFixture(t)
-	byName := serviceByName(fx.services)
+	byName := common.ServiceByName(fx.services)
 
 	h := ec2HandlerOf(byName)
 	require.NotNil(t, h)

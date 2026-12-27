@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	"github.com/blackbirdworks/gopherstack/services/ociartifacts"
 	ocicorebackend "github.com/blackbirdworks/gopherstack/services/ocicore"
@@ -138,7 +139,7 @@ func functionDestinations(byName map[string]service.Registerable) ocifunctionsba
 // functionOutputSink writes each stdout or stderr line to the SERVICE log enabled for the function's application.
 func functionOutputSink(b *ocilogging.InMemoryBackend) func(ocifunctionsbackend.LogLine) int {
 	return func(l ocifunctionsbackend.LogLine) int {
-		data := map[string]any{keyMessageField: l.Text}
+		data := map[string]any{common.KeyMessageField: l.Text}
 		if l.LineFormat == lineFormatJSON {
 			data["stream"], data["applicationId"], data["functionId"], data["callId"] = l.Stream, l.AppID, l.FunctionID, l.CallID
 		}

@@ -20,6 +20,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/gcpenforce"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	"github.com/blackbirdworks/gopherstack/pkgs/portalloc/portalloctest"
@@ -64,7 +65,7 @@ func startEnforceEnv(t *testing.T, enf gcpenforce.Settings) *enforceEnv {
 	})
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 	ctx := gcpenforce.WithGateFrom(t.Context(), services)
 
 	env := &enforceEnv{}

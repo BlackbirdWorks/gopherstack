@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	ec2backend "github.com/blackbirdworks/gopherstack/services/ec2"
 	fisbackend "github.com/blackbirdworks/gopherstack/services/fis"
@@ -73,7 +74,7 @@ func TestInitializeServices_FISTargetResolution(t *testing.T) {
 			services, err := initializeServicesT(t, newTestAppContext(t))
 			require.NoError(t, err)
 
-			byName := serviceByName(services)
+			byName := common.ServiceByName(services)
 
 			ec2H, ok := byName["EC2"].(*ec2backend.Handler)
 			require.True(t, ok)

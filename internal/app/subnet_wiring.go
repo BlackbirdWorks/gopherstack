@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	directconnectbackend "github.com/blackbirdworks/gopherstack/services/directconnect"
 	docdbbackend "github.com/blackbirdworks/gopherstack/services/docdb"
@@ -174,7 +175,7 @@ func (a ec2SubnetAdapter) PrefixListCIDRCount(arn string) (int, bool) {
 		return 0, false
 	}
 
-	entries, err := a.regions.handler.BackendFor(arnRegion(arn)).GetManagedPrefixListEntries(id)
+	entries, err := a.regions.handler.BackendFor(common.ARNRegion(arn)).GetManagedPrefixListEntries(id)
 	if err != nil {
 		return 0, false
 	}
@@ -275,7 +276,7 @@ type ramShareAdapter struct {
 
 // ResourceShareResources implements mq.ResourceShareResolver.
 func (a ramShareAdapter) ResourceShareResources(shareARN string) ([]string, bool) {
-	b := a.handler.BackendFor(arnRegion(shareARN))
+	b := a.handler.BackendFor(common.ARNRegion(shareARN))
 
 	if _, err := b.GetResourceShare(shareARN); err != nil {
 		return nil, false

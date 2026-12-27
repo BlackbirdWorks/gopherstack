@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	iotbackend "github.com/blackbirdworks/gopherstack/services/iot"
 )
@@ -372,7 +373,7 @@ func TestIoTRuleAWSLambdaFunction(t *testing.T) {
 			fnARN := authzLambda(t, f.fx, "iot-fn")
 			fake := &iotFakeLambda{out: `{"out":"done"}`}
 
-			iotH, ok := serviceByName(f.fx.services)["IoT"].(*iotbackend.Handler)
+			iotH, ok := common.ServiceByName(f.fx.services)["IoT"].(*iotbackend.Handler)
 			require.True(t, ok)
 
 			iotBk, bkOk := iotH.Backend.(*iotbackend.InMemoryBackend)

@@ -7,6 +7,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	batchbackend "github.com/blackbirdworks/gopherstack/services/batch"
 	codebuildbackend "github.com/blackbirdworks/gopherstack/services/codebuild"
@@ -48,7 +49,7 @@ func (a *ebBatchAdapter) SubmitBatchJob(
 	}
 
 	_, err := a.backend.SubmitJob(
-		batchbackend.WithRegion(ctx, arnRegion(queueARN)),
+		batchbackend.WithRegion(ctx, common.ARNRegion(queueARN)),
 		params.JobName, queueARN, params.JobDefinition,
 		nil, nil, nil, retry, nil, array, nil, nil, "", 0, false,
 	)
@@ -59,7 +60,7 @@ func (a *ebBatchAdapter) SubmitBatchJob(
 type ebCodeBuildAdapter struct{ handler *codebuildbackend.Handler }
 
 func (a *ebCodeBuildAdapter) StartCodeBuild(_ context.Context, projectARN string) error {
-	bk := a.handler.RegionHandler(arnRegion(projectARN)).Backend
+	bk := a.handler.RegionHandler(common.ARNRegion(projectARN)).Backend
 	_, err := bk.StartBuild(arnLastSegment(projectARN), codebuildbackend.StartBuildConfig{})
 
 	return err
@@ -70,7 +71,10 @@ type ebCodePipelineAdapter struct {
 }
 
 func (a *ebCodePipelineAdapter) StartCodePipeline(ctx context.Context, pipelineARN string) error {
-	_, err := a.backend.StartPipelineExecution(inRegion(ctx, arnRegion(pipelineARN)), arnLastSegment(pipelineARN))
+	_, err := a.backend.StartPipelineExecution(
+		inRegion(ctx, common.ARNRegion(pipelineARN)),
+		arnLastSegment(pipelineARN),
+	)
 
 	return err
 }
@@ -91,7 +95,7 @@ func (a *ebSageMakerPipelineAdapter) StartSageMakerPipeline(
 		}
 	}
 
-	_, err := a.backend.StartPipelineExecutionFull(inRegion(ctx, arnRegion(pipelineARN)), opts)
+	_, err := a.backend.StartPipelineExecutionFull(inRegion(ctx, common.ARNRegion(pipelineARN)), opts)
 
 	return err
 }
@@ -107,7 +111,7 @@ func (a *ebRedshiftDataAdapter) ExecuteRedshiftStatement(
 		return fmt.Errorf("%w: redshift target %s", errMissingTargetParams, clusterARN)
 	}
 
-	ctx = inRegion(ctx, arnRegion(clusterARN))
+	ctx = inRegion(ctx, common.ARNRegion(clusterARN))
 	cluster := arnLastSegment(clusterARN)
 
 	if len(params.Sqls) > 0 {

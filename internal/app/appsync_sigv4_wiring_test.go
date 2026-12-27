@@ -15,6 +15,7 @@ import (
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/portalloc/portalloctest"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
@@ -68,7 +69,7 @@ func TestInitializeServices_AppSyncSigV4SecretWiring(t *testing.T) {
 			services, err := initializeServicesT(t, appCtx)
 			require.NoError(t, err)
 
-			h, ok := serviceByName(services)["AppSync"].(*appsyncbackend.Handler)
+			h, ok := common.ServiceByName(services)["AppSync"].(*appsyncbackend.Handler)
 			require.True(t, ok)
 
 			bk, ok := h.Backend.(*appsyncbackend.InMemoryBackend)

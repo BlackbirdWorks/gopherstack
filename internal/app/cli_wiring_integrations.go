@@ -13,6 +13,7 @@ import (
 	awsddbstreams "github.com/aws/aws-sdk-go-v2/service/dynamodbstreams"
 	ddbstreamstypes "github.com/aws/aws-sdk-go-v2/service/dynamodbstreams/types"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	apigwbackend "github.com/blackbirdworks/gopherstack/services/apigateway"
@@ -715,7 +716,7 @@ func (a *lambdaAsyncDeliveryAdapter) DeliverToTarget(
 
 		_, err := a.sqs.SendMessage(&sqsbackend.SendMessageInput{
 			QueueURL:          arnToSQSQueueURL(targetARN),
-			Region:            arnRegion(targetARN),
+			Region:            common.ARNRegion(targetARN),
 			MessageBody:       string(payload),
 			MessageAttributes: attrs,
 		})
@@ -753,7 +754,7 @@ func (a *sqsReaderAdapter) ReceiveMessagesLocal(
 ) ([]*lambdabackend.SQSMessage, error) {
 	out, err := a.backend.ReceiveMessage(&sqsbackend.ReceiveMessageInput{
 		QueueURL:            arnToSQSQueueURL(queueARN),
-		Region:              arnRegion(queueARN),
+		Region:              common.ARNRegion(queueARN),
 		MaxNumberOfMessages: maxMessages,
 		VisibilityTimeout:   sqsbackend.NoVisibilityTimeout,
 	})
@@ -794,7 +795,7 @@ func (a *sqsReaderAdapter) ReceiveMessagesLocal(
 func (a *sqsReaderAdapter) DeleteMessagesLocal(queueARN string, receiptHandles []string) error {
 	for _, rh := range receiptHandles {
 		err := a.backend.DeleteMessage(&sqsbackend.DeleteMessageInput{
-			QueueURL: arnToSQSQueueURL(queueARN), Region: arnRegion(queueARN), ReceiptHandle: rh,
+			QueueURL: arnToSQSQueueURL(queueARN), Region: common.ARNRegion(queueARN), ReceiptHandle: rh,
 		})
 		if err != nil {
 			return err
@@ -1015,7 +1016,7 @@ func sdkDDBStreamAttrToWire(av ddbstreamstypes.AttributeValue) map[string]any {
 // wireStepFunctionsSDKIntegration lets Step Functions Task states call every
 // registered service in-process; with IAM enforcement on, calls run as the execution role.
 func wireStepFunctionsSDKIntegration(e http.Handler, services []service.Registerable, region string, enforceIAM bool) {
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 
 	sfnH, ok := byName["StepFunctions"].(*sfnbackend.Handler)
 	if !ok {

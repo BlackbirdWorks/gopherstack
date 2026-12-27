@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	acmbackend "github.com/blackbirdworks/gopherstack/services/acm"
 	directconnectbackend "github.com/blackbirdworks/gopherstack/services/directconnect"
@@ -31,7 +32,7 @@ func (r ec2Regions) any(fn func(ec2backend.Backend) bool) bool {
 
 // forARN returns the backend for the region named by arn, or the home backend.
 func (r ec2Regions) forARN(arn string) *ec2backend.InMemoryBackend {
-	bk, _ := r.handler.BackendFor(arnRegion(arn)).(*ec2backend.InMemoryBackend)
+	bk, _ := r.handler.BackendFor(common.ARNRegion(arn)).(*ec2backend.InMemoryBackend)
 
 	return bk
 }
@@ -166,7 +167,7 @@ func (a *networkManagerEC2ResolverAdapter) TransitGatewayPeerAttachment(
 			}
 
 			region, owner := p.AccepterRegion, p.AccepterOwnerID
-			if arnRegion(fromAttachmentArn) == p.AccepterRegion {
+			if common.ARNRegion(fromAttachmentArn) == p.AccepterRegion {
 				region, owner = p.RequesterRegion, p.RequesterOwnerID
 			}
 
@@ -195,7 +196,7 @@ func (a *networkManagerEC2ResolverAdapter) TransitGatewayContexts(
 	transitGatewayArn string,
 ) []networkmanagerbackend.EC2ContextEntry {
 	backend := a.regions.forARN(transitGatewayArn)
-	region := arnRegion(transitGatewayArn)
+	region := common.ARNRegion(transitGatewayArn)
 	tgwID := arnResourceID(transitGatewayArn)
 
 	var out []networkmanagerbackend.EC2ContextEntry
@@ -242,7 +243,7 @@ func (a *networkManagerEC2ResolverAdapter) TransitGatewayRouteTableForAttachment
 	attachmentID := arnResourceID(transitGatewayAttachmentArn)
 	backend := a.regions.forARN(transitGatewayAttachmentArn)
 
-	tgwID, ok := attachmentTransitGateway(backend, attachmentID, arnRegion(transitGatewayAttachmentArn))
+	tgwID, ok := attachmentTransitGateway(backend, attachmentID, common.ARNRegion(transitGatewayAttachmentArn))
 	if !ok {
 		return "", false
 	}

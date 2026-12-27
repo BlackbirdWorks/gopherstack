@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	ocievents "github.com/blackbirdworks/gopherstack/services/ocievents"
 	ocifunctionsbackend "github.com/blackbirdworks/gopherstack/services/ocifunctions"
@@ -78,7 +79,8 @@ func wireOCILoggingMonitoring(byName map[string]service.Registerable) {
 func functionLogObserver(b *ocilogging.InMemoryBackend) ocifunctionsbackend.InvokeObserver {
 	return func(ev ocifunctionsbackend.InvokeEvent) {
 		data := map[string]any{
-			keyMessageField: "function invocation finished", "applicationId": ev.AppID, "applicationName": ev.AppName,
+			common.KeyMessageField: "function invocation finished",
+			"applicationId":        ev.AppID, "applicationName": ev.AppName,
 			"functionId": ev.FunctionID, "functionName": ev.FunctionName, "callId": ev.CallID,
 			lifecycleCmdStatus: ev.Status, "durationMs": ev.Duration.Milliseconds(),
 		}
@@ -97,7 +99,8 @@ func ruleExecutionLogger(b *ocilogging.InMemoryBackend) func(ocievents.RuleExecu
 	return func(x ocievents.RuleExecution) {
 		b.EmitServiceLog(eventsLogService, x.RuleID, eventsLogCategory, ocilogging.ServiceEvent{
 			Time: x.Time, Type: eventsLogType, Subject: x.RuleID, Data: map[string]any{
-				"ruleId": x.RuleID, "eventId": x.EventID, keyMessageField: "Rule has matched event", "target": x.Target,
+				"ruleId": x.RuleID, "eventId": x.EventID, common.KeyMessageField: "Rule has matched event",
+				"target": x.Target,
 			},
 		})
 	}

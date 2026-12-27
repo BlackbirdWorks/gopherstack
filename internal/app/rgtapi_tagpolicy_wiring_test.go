@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	organizationsbackend "github.com/blackbirdworks/gopherstack/services/organizations"
@@ -34,7 +35,7 @@ func TestInitializeServices_ResourceGroupsTaggingPolicyWiring(t *testing.T) {
 	services, err := initializeServicesT(t, appCtx)
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 
 	rgtH, ok := byName["ResourceGroupsTaggingAPI"].(*rgtapibackend.Handler)
 	require.True(t, ok, "ResourceGroupsTaggingAPI handler must be registered")

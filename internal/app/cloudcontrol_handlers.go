@@ -27,6 +27,7 @@ import (
 
 	"github.com/blackbirdworks/gopherstack/internal/awswire/cloudwatchlogs"
 	"github.com/blackbirdworks/gopherstack/internal/awswire/sqs"
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/config"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
@@ -168,7 +169,7 @@ func ccGeneratedName(prefix string) string {
 // wireCloudControlHandlers makes CloudControl operate real service resources through the in-process
 // server for the types registered here and in wireCloudControlMoreHandlers.
 func wireCloudControlHandlers(e http.Handler, services []service.Registerable) {
-	ccH, ok := serviceByName(services)["CloudControl"].(*cloudcontrolbackend.Handler)
+	ccH, ok := common.ServiceByName(services)["CloudControl"].(*cloudcontrolbackend.Handler)
 	if !ok {
 		return
 	}
@@ -197,7 +198,7 @@ func wireCloudControlHandlers(e http.Handler, services []service.Registerable) {
 // wireCloudControlProvisionedTypes serves every other CloudFormation-provisionable type through the
 // stack engine's own resource creators and rejects AWS:: types it cannot provision.
 func wireCloudControlProvisionedTypes(bk *cloudcontrolbackend.InMemoryBackend, services []service.Registerable) {
-	cfnH, ok := serviceByName(services)["CloudFormation"].(*cfnbackend.Handler)
+	cfnH, ok := common.ServiceByName(services)["CloudFormation"].(*cfnbackend.Handler)
 	if !ok {
 		return
 	}

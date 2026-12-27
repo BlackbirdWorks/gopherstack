@@ -4,6 +4,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	"github.com/blackbirdworks/gopherstack/services/azureappconfig"
 	"github.com/blackbirdworks/gopherstack/services/azurearm"
@@ -45,7 +46,7 @@ func (a *azureAppConfigAdapter) StoreCreated(name string) (time.Time, bool) {
 }
 
 func (a *azureAppConfigAdapter) DeleteStore(name string) error {
-	return ignoreMissing(a.backend.DeleteStore(name), azureappconfig.ErrStoreNotFound)
+	return common.IgnoreMissing(a.backend.DeleteStore(name), azureappconfig.ErrStoreNotFound)
 }
 
 func (a *azureAppConfigAdapter) PurgeStore(name string) { a.backend.PurgeStore(name) }
@@ -128,7 +129,7 @@ func (a *azureAppConfigAdapter) DeleteKeyValue(store, key, label string) error {
 		return azurearm.ErrAppConfigKeyLocked
 	}
 
-	return ignoreMissing(err, azureappconfig.ErrKeyNotFound)
+	return common.IgnoreMissing(err, azureappconfig.ErrKeyNotFound)
 }
 
 func (a *azureAppConfigAdapter) ListKeyValues(store string) ([]azurearm.AppConfigKV, error) {

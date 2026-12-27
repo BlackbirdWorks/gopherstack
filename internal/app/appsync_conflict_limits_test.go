@@ -10,6 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	appsyncbackend "github.com/blackbirdworks/gopherstack/services/appsync"
+
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 )
 
 func TestAppSyncLambdaConflictHandlerLimits(t *testing.T) {
@@ -98,7 +100,7 @@ func TestAppSyncVersionedWritesUseTheInjectedClock(t *testing.T) {
 
 	f := newASCFFixture(t, asCFSync("OPTIMISTIC_CONCURRENCY", ""), nil)
 
-	h, ok := serviceByName(f.fx.services)["AppSync"].(*appsyncbackend.Handler)
+	h, ok := common.ServiceByName(f.fx.services)["AppSync"].(*appsyncbackend.Handler)
 	require.True(t, ok)
 
 	bk, ok := h.Backend.(*appsyncbackend.InMemoryBackend)

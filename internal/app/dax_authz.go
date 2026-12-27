@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	daxbackend "github.com/blackbirdworks/gopherstack/services/dax"
@@ -36,7 +37,7 @@ func wireDAXAuthorizer(
 	resolvers awsmeta.PrincipalResolverChain,
 	cfg iambackend.EnforcementConfig,
 ) {
-	daxH, ok := serviceByName(services)["DAX"].(*daxbackend.Handler)
+	daxH, ok := common.ServiceByName(services)["DAX"].(*daxbackend.Handler)
 	if !ok {
 		return
 	}

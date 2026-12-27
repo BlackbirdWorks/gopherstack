@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/portalloc/portalloctest"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
@@ -26,7 +27,7 @@ func TestFirewallReferenceResolver(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 	res := firewallReferences(
 		ec2SubnetAdapter{regions: ec2Regions{handler: byName["EC2"].(*ec2backend.Handler)}},
 		byName,

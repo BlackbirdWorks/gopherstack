@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/aadauth"
 	"github.com/blackbirdworks/gopherstack/pkgs/odatatable"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
@@ -271,7 +272,7 @@ func (a *azureSearchAdapter) PutService(name string, cfg azurearm.SearchServiceC
 }
 
 func (a *azureSearchAdapter) DeleteService(name string) error {
-	return ignoreMissing(a.b.DeleteService(name), azuresearch.ErrServiceNotFound)
+	return common.IgnoreMissing(a.b.DeleteService(name), azuresearch.ErrServiceNotFound)
 }
 
 func searchKeysOf(k azuresearch.AdminKeys, err error) (azurearm.SearchAdminKeys, error) {

@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	ddbsdktypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	appsyncbackend "github.com/blackbirdworks/gopherstack/services/appsync"
@@ -183,7 +184,7 @@ func (d *cwlogsSubscriptionDeliverer) DeliverLogEvents(
 		// resource is "deliverystream/<name>"
 		streamName := strings.TrimPrefix(resource, "deliverystream/")
 
-		return d.firehose.PutRecord(inRegion(ctx, arnRegion(destinationArn)), streamName, payload)
+		return d.firehose.PutRecord(inRegion(ctx, common.ARNRegion(destinationArn)), streamName, payload)
 	}
 
 	return nil

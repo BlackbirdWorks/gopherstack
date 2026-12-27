@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/blackbirdworks/gopherstack/dashboard"
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
@@ -31,16 +32,6 @@ import (
 	ocivaultbackend "github.com/blackbirdworks/gopherstack/services/ocivault"
 )
 
-// serviceByName builds a lookup map from service Name() to the service instance.
-func serviceByName(services []service.Registerable) map[string]service.Registerable {
-	m := make(map[string]service.Registerable, len(services))
-	for _, svc := range services {
-		m[svc.Name()] = svc
-	}
-
-	return m
-}
-
 // initializeServices initializes all service providers, wires the
 // cross-service integrations that need another service's handler, then
 // registers CloudFormation and the dashboard last. The three phases mirror
@@ -56,11 +47,11 @@ func initializeServices(appCtx *service.AppContext) ([]service.Registerable, err
 	// Store handlers in CLI so dashboard and CloudFormation can access them.
 	if cli, ok := appCtx.Config.(*CLI); ok {
 		storeCLIHandlers(cli, services)
-		wireLifecycleDelays(serviceByName(services), cli.Lifecycle)
+		wireLifecycleDelays(common.ServiceByName(services), cli.Lifecycle)
 	}
 
 	// Build name-based lookup for cross-service wiring.
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 
 	if cli, ok := appCtx.Config.(*CLI); ok {
 		wireTransferSFTP(cli.TransferSFTP, cli.TransferSFTPHost, byName)
@@ -923,10 +914,10 @@ func registerCloudFormationAndDashboard(
 
 	if cli, ok := appCtx.Config.(*CLI); ok {
 		cli.cloudFormationHandler = cfnSvc
-		wireServiceQuotas(cli.EnforceServiceQuotas, serviceByName(services))
+		wireServiceQuotas(cli.EnforceServiceQuotas, common.ServiceByName(services))
 	}
 
-	wireResourceExplorer(serviceByName(services))
+	wireResourceExplorer(common.ServiceByName(services))
 
 	// Init dashboard last so it can access all service handlers.
 	dashSvc, err := (&dashboard.Provider{}).Init(appCtx)

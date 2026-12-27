@@ -13,6 +13,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/inithooks"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 )
@@ -133,7 +134,7 @@ func buildInitRunHandler(st *localstackInitState) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		if !isLoopbackPeer(c.Request().RemoteAddr) {
 			return c.JSON(http.StatusForbidden, map[string]string{
-				keyMessageField: "running init hooks is only accepted from a loopback address",
+				common.KeyMessageField: "running init hooks is only accepted from a loopback address",
 			})
 		}
 
@@ -143,7 +144,7 @@ func buildInitRunHandler(st *localstackInitState) echo.HandlerFunc {
 			&req,
 			jsonx.V1(),
 		); err != nil {
-			return c.JSON(http.StatusBadRequest, map[string]string{keyMessageField: "invalid request body"})
+			return c.JSON(http.StatusBadRequest, map[string]string{common.KeyMessageField: "invalid request body"})
 		}
 
 		var m *inithooks.Manager
@@ -152,18 +153,18 @@ func buildInitRunHandler(st *localstackInitState) echo.HandlerFunc {
 		}
 
 		if m == nil {
-			return c.JSON(http.StatusConflict, map[string]string{keyMessageField: "init stages are not active"})
+			return c.JSON(http.StatusConflict, map[string]string{common.KeyMessageField: "init stages are not active"})
 		}
 
 		runs, err := m.RunNamed(c.Request().Context(), inithooks.Stage(req.Stage), req.Script)
 
 		switch {
 		case errors.Is(err, inithooks.ErrUnknownStage):
-			return c.JSON(http.StatusBadRequest, map[string]string{keyMessageField: err.Error()})
+			return c.JSON(http.StatusBadRequest, map[string]string{common.KeyMessageField: err.Error()})
 		case errors.Is(err, inithooks.ErrUnknownScript):
-			return c.JSON(http.StatusNotFound, map[string]string{keyMessageField: err.Error()})
+			return c.JSON(http.StatusNotFound, map[string]string{common.KeyMessageField: err.Error()})
 		case err != nil:
-			return c.JSON(http.StatusInternalServerError, map[string]string{keyMessageField: err.Error()})
+			return c.JSON(http.StatusInternalServerError, map[string]string{common.KeyMessageField: err.Error()})
 		}
 
 		out := make([]initRunResult, 0, len(runs))

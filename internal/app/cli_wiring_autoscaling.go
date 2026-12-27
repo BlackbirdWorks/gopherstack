@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/regionpeers"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
@@ -202,7 +203,7 @@ type elbv2TargetRegistrarAdapter struct {
 }
 
 func (a *elbv2TargetRegistrarAdapter) backendFor(tgArn string) *elbv2backend.InMemoryBackend {
-	return regionalELBv2Backend(a.handler, a.home)(arnRegion(tgArn))
+	return regionalELBv2Backend(a.handler, a.home)(common.ARNRegion(tgArn))
 }
 
 func (a *elbv2TargetRegistrarAdapter) port(tgArn string, targetPort int) int32 {

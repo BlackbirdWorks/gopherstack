@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	sesbackend "github.com/blackbirdworks/gopherstack/services/ses"
 )
@@ -82,7 +83,7 @@ func TestSESInboundKMSAndAuthWiring(t *testing.T) {
 	_, err = sesC.SetActiveReceiptRuleSet(ctx, &ses.SetActiveReceiptRuleSetInput{RuleSetName: aws.String("rs")})
 	require.NoError(t, err)
 
-	sesH, ok := serviceByName(fx.services)["SES"].(*sesbackend.Handler)
+	sesH, ok := common.ServiceByName(fx.services)["SES"].(*sesbackend.Handler)
 	require.True(t, ok)
 
 	sesH.WithInbound(sesbackend.InboundConfig{Addr: "127.0.0.1:0"})

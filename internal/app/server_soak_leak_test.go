@@ -40,6 +40,7 @@ import (
 
 	"net/http/httptest"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	"github.com/blackbirdworks/gopherstack/pkgs/testleak"
@@ -521,10 +522,10 @@ func TestServerSoak_BoundedGrowth(t *testing.T) {
 
 	startBackgroundWorkers(t.Context(), services)
 
-	ct, ok := serviceByName(services)["CloudTrail"].(*cloudtrailbackend.Handler)
+	ct, ok := common.ServiceByName(services)["CloudTrail"].(*cloudtrailbackend.Handler)
 	require.True(t, ok)
 
-	ddb, ok := serviceByName(services)["DynamoDB"].(*ddbbackend.DynamoDBHandler)
+	ddb, ok := common.ServiceByName(services)["DynamoDB"].(*ddbbackend.DynamoDBHandler)
 	require.True(t, ok)
 
 	env := &leakEnv{

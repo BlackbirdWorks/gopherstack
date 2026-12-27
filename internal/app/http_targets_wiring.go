@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	apigwbackend "github.com/blackbirdworks/gopherstack/services/apigateway"
@@ -130,7 +131,7 @@ func (a *schedUniversalAdapter) InvokeUniversalTarget(
 // wireSchedulerUniversalTargets lets aws-sdk universal schedule targets call every registered service
 // in-process; with IAM enforcement on, calls run as the schedule's role.
 func wireSchedulerUniversalTargets(e http.Handler, services []service.Registerable, region string, enforceIAM bool) {
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 
 	schedH, ok := byName["Scheduler"].(*schedulerbackend.Handler)
 	if !ok {

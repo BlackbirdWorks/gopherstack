@@ -10,6 +10,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/iampolicystream"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
@@ -74,7 +75,10 @@ func iamPolicyStreamHandler(rec *iampolicystream.Recorder) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		f, err := parseStreamFilter(c)
 		if err != nil {
-			return c.JSON(http.StatusBadRequest, map[string]any{keyMessageField: "invalid decision or since parameter"})
+			return c.JSON(
+				http.StatusBadRequest,
+				map[string]any{common.KeyMessageField: "invalid decision or since parameter"},
+			)
 		}
 
 		if v := c.QueryParam("follow"); v == "1" || strings.EqualFold(v, "true") {
@@ -182,7 +186,10 @@ func iamPolicySuggestHandler(rec *iampolicystream.Recorder) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		f, err := parseStreamFilter(c)
 		if err != nil {
-			return c.JSON(http.StatusBadRequest, map[string]any{keyMessageField: "invalid decision or since parameter"})
+			return c.JSON(
+				http.StatusBadRequest,
+				map[string]any{common.KeyMessageField: "invalid decision or since parameter"},
+			)
 		}
 
 		all := strings.EqualFold(c.QueryParam("include"), "all")

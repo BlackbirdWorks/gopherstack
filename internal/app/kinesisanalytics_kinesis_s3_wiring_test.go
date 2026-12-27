@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	kinesisbackend "github.com/blackbirdworks/gopherstack/services/kinesis"
@@ -59,7 +60,7 @@ func TestInitializeServices_KinesisAnalyticsKinesisS3Wiring(t *testing.T) {
 	services, err := initializeServicesT(t, appCtx)
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 
 	kaH, ok := byName["KinesisAnalytics"].(*kinesisanalyticsbackend.Handler)
 	require.True(t, ok, "KinesisAnalytics handler must be registered")

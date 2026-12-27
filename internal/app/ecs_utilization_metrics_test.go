@@ -8,6 +8,7 @@ import (
 	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	ecsbackend "github.com/blackbirdworks/gopherstack/services/ecs"
 )
@@ -24,7 +25,7 @@ func TestServiceMetrics_ECSUtilization(t *testing.T) {
 	t.Parallel()
 
 	fx := newSFNFixture(t)
-	byName := serviceByName(fx.services)
+	byName := common.ServiceByName(fx.services)
 
 	bk := ecsbackend.NewInMemoryBackend("000000000000", "us-east-1", fixedUsageRunner{ecsbackend.NewNoopRunner()})
 	byName["ECS"] = ecsbackend.NewHandler(bk)

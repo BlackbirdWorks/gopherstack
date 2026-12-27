@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	batchbackend "github.com/blackbirdworks/gopherstack/services/batch"
 	ecsbackend "github.com/blackbirdworks/gopherstack/services/ecs"
@@ -59,7 +60,7 @@ func (a *pipesBatchAdapter) SubmitBatchJob(
 	}
 
 	_, err := a.backend.SubmitJob(
-		batchbackend.WithRegion(ctx, arnRegion(queueARN)),
+		batchbackend.WithRegion(ctx, common.ARNRegion(queueARN)),
 		p.JobName, queueARN, p.JobDefinition,
 		nil, p.Parameters, deps, retry, nil, array, overrides, nil, "", 0, false,
 	)

@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/amqp1"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	"github.com/blackbirdworks/gopherstack/services/azurearm"
@@ -180,7 +181,7 @@ func (a *azureEventGridAdapter) TopicInfo(name string) (azurearm.EventGridTopic,
 }
 
 func (a *azureEventGridAdapter) DeleteTopic(name string) error {
-	return ignoreMissing(a.backend.DeleteTopic(name), azureeventgrid.ErrTopicNotFound)
+	return common.IgnoreMissing(a.backend.DeleteTopic(name), azureeventgrid.ErrTopicNotFound)
 }
 
 func keyPair(k azureeventgrid.Keys, err error) (string, string, error) {
@@ -208,7 +209,7 @@ func (a *azureEventGridAdapter) GetSubscription(topic, name string) (map[string]
 }
 
 func (a *azureEventGridAdapter) DeleteSubscription(topic, name string) error {
-	return ignoreMissing(
+	return common.IgnoreMissing(
 		a.backend.DeleteSubscription(topic, name),
 		azureeventgrid.ErrSubscriptionNotFound, azureeventgrid.ErrTopicNotFound,
 	)
@@ -221,7 +222,7 @@ func (a *azureEventGridAdapter) SubscriptionFullURL(topic, name string) (string,
 func (a *azureEventGridAdapter) PutNamespace(name string) error { return a.backend.PutNamespace(name) }
 
 func (a *azureEventGridAdapter) DeleteNamespace(name string) error {
-	return ignoreMissing(a.backend.DeleteNamespace(name), azureeventgrid.ErrNamespaceNotFound)
+	return common.IgnoreMissing(a.backend.DeleteNamespace(name), azureeventgrid.ErrNamespaceNotFound)
 }
 
 func (a *azureEventGridAdapter) NamespaceKeys(name string) (string, string, error) {
@@ -243,7 +244,7 @@ func (a *azureEventGridAdapter) NamespaceTopicCreated(ns, name string) (time.Tim
 }
 
 func (a *azureEventGridAdapter) DeleteNamespaceTopic(ns, name string) error {
-	return ignoreMissing(
+	return common.IgnoreMissing(
 		a.backend.DeleteNamespaceTopic(ns, name),
 		azureeventgrid.ErrNamespaceTopicNotFound, azureeventgrid.ErrNamespaceNotFound,
 	)
@@ -262,7 +263,7 @@ func (a *azureEventGridAdapter) GetPullSubscription(ns, topic, name string) (map
 }
 
 func (a *azureEventGridAdapter) DeletePullSubscription(ns, topic, name string) error {
-	return ignoreMissing(
+	return common.IgnoreMissing(
 		a.backend.DeletePullSubscription(ns, topic, name),
 		azureeventgrid.ErrPullSubNotFound, azureeventgrid.ErrNamespaceTopicNotFound,
 		azureeventgrid.ErrNamespaceNotFound,
@@ -299,7 +300,7 @@ func (a *azureEventGridAdapter) DomainInfo(name string) (azurearm.EventGridDomai
 }
 
 func (a *azureEventGridAdapter) DeleteDomain(name string) error {
-	return ignoreMissing(a.backend.DeleteDomain(name), azureeventgrid.ErrDomainNotFound)
+	return common.IgnoreMissing(a.backend.DeleteDomain(name), azureeventgrid.ErrDomainNotFound)
 }
 
 func (a *azureEventGridAdapter) DomainKeys(name string) (string, string, error) {
@@ -335,7 +336,7 @@ func (a *azureEventGridAdapter) DomainTopics(domain string) ([]azurearm.EventGri
 }
 
 func (a *azureEventGridAdapter) DeleteDomainTopic(domain, name string) error {
-	return ignoreMissing(
+	return common.IgnoreMissing(
 		a.backend.DeleteDomainTopic(domain, name),
 		azureeventgrid.ErrDomainTopicNotFound, azureeventgrid.ErrDomainNotFound,
 	)
@@ -395,7 +396,7 @@ func (a *azureEventGridAdapter) GetScopedSubscription(domain, topic, name string
 }
 
 func (a *azureEventGridAdapter) DeleteScopedSubscription(domain, topic, name string) error {
-	return ignoreMissing(
+	return common.IgnoreMissing(
 		a.backend.DeleteScopedSubscription(azureeventgrid.Scope{Domain: domain, Topic: topic}, name),
 		azureeventgrid.ErrSubscriptionNotFound, azureeventgrid.ErrTopicNotFound,
 		azureeventgrid.ErrDomainTopicNotFound, azureeventgrid.ErrDomainNotFound,
@@ -423,7 +424,7 @@ func (a *azureEventGridAdapter) GetResourceSubscription(scopeID, name string) (m
 }
 
 func (a *azureEventGridAdapter) DeleteResourceSubscription(scopeID, name string) error {
-	return ignoreMissing(
+	return common.IgnoreMissing(
 		a.backend.DeleteScopedSubscription(azureeventgrid.Scope{Resource: scopeID}, name),
 		azureeventgrid.ErrSubscriptionNotFound,
 	)
