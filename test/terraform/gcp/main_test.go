@@ -124,6 +124,12 @@ func run(m *testing.M, logger *slog.Logger) int {
 	if err != nil {
 		logger.Error("failed to start gopherstack container", "error", err)
 
+		if container != nil {
+			if termErr := container.Terminate(ctx); termErr != nil {
+				logger.Warn("failed to remove gopherstack container", "error", termErr)
+			}
+		}
+
 		return 1
 	}
 
