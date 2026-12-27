@@ -11,6 +11,7 @@ import (
 	wiringmessaging "github.com/blackbirdworks/gopherstack/internal/wiring/messaging"
 	wiringoci "github.com/blackbirdworks/gopherstack/internal/wiring/oci"
 	"github.com/blackbirdworks/gopherstack/internal/wiring/rgtapi"
+	wiringstorage "github.com/blackbirdworks/gopherstack/internal/wiring/storage"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
@@ -102,7 +103,7 @@ func wireCrossServiceDependencies(
 	wireMessagingAndEventingIntegrations(byName)
 
 	cli, _ := appCtx.Config.(*CLI)
-	wireCostMetering(byName, cli != nil && cli.CostResourceLevelData)
+	wiringstorage.WireCostMetering(byName, cli != nil && cli.CostResourceLevelData)
 
 	wireStepFunctionsIntegrations(byName)
 	wireParameterAndKeyIntegrations(byName)
@@ -151,7 +152,7 @@ func wireMessagingAndEventingIntegrations(byName map[string]service.Registerable
 	wireSESv2SNS(byName["SESv2"], byName["SNS"])
 	wireCognitoMessageDelivery(byName["CognitoIDP"], byName["SES"], byName["SNS"], byName["STS"])
 	wireCognitoCodeEncryption(byName["CognitoIDP"], byName["KMS"])
-	wireBudgets(byName)
+	wiringstorage.WireBudgets(byName)
 	wireSignin(byName)
 	wireS3VectorsKMS(byName)
 	wiringgcp.WireKeyAndIdentityLinks(byName)
@@ -330,13 +331,9 @@ func wireComputeAndObservabilityIntegrations(appCtx *service.AppContext, byName 
 	wireServiceDiscoveryRoute53(byName["ServiceDiscovery"], byName["Route53"])
 
 	// Wire Athena → Glue so a GLUE-type DataCatalog reads real Glue databases/tables
-	// instead of Athena's internal simulation.
-	wireAthenaGlue(byName["Athena"], byName["Glue"])
-
-	// Wire Athena → S3 so a succeeded query execution's result is actually written
-	// to ResultConfiguration.OutputLocation instead of only being stored/echoed.
-	// It also wires the s3tablescatalog/<table-bucket> federated catalog to S3 Tables.
-	wireAthenaStorage(byName)
+	// instead of Athena's internal simulation. Also Athena → S3 for query results
+	// and the s3tablescatalog/<table-bucket> federated catalog to S3 Tables.
+	wiringstorage.WireAthena(byName)
 
 	// Wire S3 → Lambda so a function deployed from Code.S3Bucket/S3Key
 	// actually starts instead of failing with ErrLambdaUnavailable: S3 code
@@ -429,8 +426,7 @@ func wireStorageAndSecretsIntegrations(byName map[string]service.Registerable) {
 	wireCloudWatchFirehose(byName["CloudWatch"], byName["Firehose"])
 
 	// Wire Firehose → S3 and Lambda for actual record delivery and transformation.
-	wireFirehoseDelivery(byName["Firehose"], byName["S3"], byName["Lambda"])
-	wireFirehoseGlue(byName["Firehose"], byName["Glue"])
+	wiringstorage.WireFirehoseDelivery(byName)
 
 	// Wire Firehose → Kinesis so a KinesisStreamAsSource delivery stream actually
 	// polls and ingests records instead of accepting the stream and never
@@ -539,7 +535,7 @@ func wireStorageAndSecretsIntegrations(byName map[string]service.Registerable) {
 	// names a bucket that actually exists, instead of accepting any
 	// non-empty ResourceArn regardless of whether it resolves to a real
 	// resource (gopherstack-0o0q).
-	wireBackupResources(byName)
+	wiringstorage.WireBackupResources(byName)
 
 	// Wire CodePipeline → CodeBuild/Lambda/CodeDeploy so a Build/CodeBuild
 	// action's ProjectName, an Invoke/Lambda action's FunctionName, and a
@@ -675,7 +671,7 @@ func registerCloudFormationAndDashboard(
 	wireServiceCatalogEngine(byName["ServiceCatalog"], cfnSvc)
 	wireGlobalAcceleratorCloudFormation(byName["GlobalAccelerator"], cfnSvc)
 	wireCodePipelineCloudFormation(byName["CodePipeline"], cfnSvc)
-	wireBackupStacks(byName["Backup"], cfnSvc)
+	wiringstorage.WireBackupStacks(byName["Backup"], cfnSvc)
 
 	// Wire CloudFormation -> Organizations so SERVICE_MANAGED StackSets can
 	// expand DeploymentTargets.OrganizationalUnitIds against the real OU
