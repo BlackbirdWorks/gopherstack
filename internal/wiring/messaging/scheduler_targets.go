@@ -1,4 +1,4 @@
-package app
+package messaging
 
 import (
 	"context"
@@ -16,7 +16,7 @@ type schedFirehoseAdapter struct {
 }
 
 func (a *schedFirehoseAdapter) PutRecord(ctx context.Context, streamARN string, data []byte) error {
-	return a.backend.PutRecord(inRegion(ctx, common.ARNRegion(streamARN)), arnLastSegment(streamARN), data)
+	return a.backend.PutRecord(common.InRegion(ctx, common.ARNRegion(streamARN)), arnLastSegment(streamARN), data)
 }
 
 // wireSchedulerDeliveryTargets lets schedules target Firehose delivery streams, CodeBuild

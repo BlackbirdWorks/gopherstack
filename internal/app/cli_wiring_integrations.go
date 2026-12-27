@@ -14,6 +14,7 @@ import (
 	ddbstreamstypes "github.com/aws/aws-sdk-go-v2/service/dynamodbstreams/types"
 
 	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
+	"github.com/blackbirdworks/gopherstack/internal/wiring/messaging"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	apigwbackend "github.com/blackbirdworks/gopherstack/services/apigateway"
@@ -293,13 +294,13 @@ func wireAPIGatewaySQSSNS(apigwReg, sqsReg, snsReg service.Registerable) {
 
 	if sqsH, ok2 := sqsReg.(*sqsbackend.Handler); ok2 {
 		if sqsBk, ok3 := sqsH.Backend.(*sqsbackend.InMemoryBackend); ok3 {
-			apigwH.SetSQSSender(&sqsSenderAdapter{backend: sqsBk})
+			apigwH.SetSQSSender(messaging.NewSQSSender(sqsBk))
 		}
 	}
 
 	if snsH, ok2 := snsReg.(*snsbackend.Handler); ok2 {
 		if snsBk, ok3 := snsH.Backend.(*snsbackend.InMemoryBackend); ok3 {
-			apigwH.SetSNSPublisher(&snsPublisherAdapter{backend: snsBk})
+			apigwH.SetSNSPublisher(messaging.NewSNSPublisher(snsBk))
 		}
 	}
 }
@@ -511,29 +512,7 @@ func (a *kinesisReaderAdapter) GetShardIDs(streamARN string) ([]string, error) {
 func (a *kinesisReaderAdapter) KinesisShardParents(streamARN string) (map[string][]string, error) {
 	ctx, name := kinesisbackend.ContextAndNameFromStreamARN(context.Background(), streamARN)
 
-	return kinesisShardParents(ctx, a.backend, name)
-}
-
-// kinesisShardParents maps each shard to its parents; a merged child lists both.
-func kinesisShardParents(
-	ctx context.Context, backend *kinesisbackend.InMemoryBackend, streamName string,
-) (map[string][]string, error) {
-	out, err := backend.DescribeStream(ctx, &kinesisbackend.DescribeStreamInput{StreamName: streamName})
-	if err != nil {
-		return nil, err
-	}
-
-	parents := make(map[string][]string)
-
-	for _, s := range out.Shards {
-		for _, id := range []string{s.ParentShardID, s.AdjacentParentShardID} {
-			if id != "" {
-				parents[s.ShardID] = append(parents[s.ShardID], id)
-			}
-		}
-	}
-
-	return parents, nil
+	return messaging.KinesisShardParents(ctx, a.backend, name)
 }
 
 func (a *kinesisReaderAdapter) GetShardIterator(
@@ -577,22 +556,6 @@ func (a *kinesisReaderAdapter) GetRecords(
 	}
 
 	return records, out.NextShardIterator, nil
-}
-
-// ARN format: arn:aws:sqs:region:accountId:queueName
-// URL format expected by SQS backend: http://endpoint/accountId/queueName
-func arnToSQSQueueURL(arn string) string {
-	parts := strings.Split(arn, ":")
-	// Minimum parts for a valid SQS ARN: arn, aws, sqs, region, accountId, queueName
-	const minARNParts = 6
-	if len(parts) < minARNParts {
-		return arn
-	}
-
-	accountID := parts[4]
-	queueName := parts[5]
-
-	return "http://local/" + accountID + "/" + queueName
 }
 
 // wireSQSLambda connects the SQS backend to the Lambda event source poller so
@@ -715,7 +678,7 @@ func (a *lambdaAsyncDeliveryAdapter) DeliverToTarget(
 		}
 
 		_, err := a.sqs.SendMessage(&sqsbackend.SendMessageInput{
-			QueueURL:          arnToSQSQueueURL(targetARN),
+			QueueURL:          common.SQSQueueURL(targetARN),
 			Region:            common.ARNRegion(targetARN),
 			MessageBody:       string(payload),
 			MessageAttributes: attrs,
@@ -753,7 +716,7 @@ func (a *sqsReaderAdapter) ReceiveMessagesLocal(
 	maxMessages int,
 ) ([]*lambdabackend.SQSMessage, error) {
 	out, err := a.backend.ReceiveMessage(&sqsbackend.ReceiveMessageInput{
-		QueueURL:            arnToSQSQueueURL(queueARN),
+		QueueURL:            common.SQSQueueURL(queueARN),
 		Region:              common.ARNRegion(queueARN),
 		MaxNumberOfMessages: maxMessages,
 		VisibilityTimeout:   sqsbackend.NoVisibilityTimeout,
@@ -795,7 +758,7 @@ func (a *sqsReaderAdapter) ReceiveMessagesLocal(
 func (a *sqsReaderAdapter) DeleteMessagesLocal(queueARN string, receiptHandles []string) error {
 	for _, rh := range receiptHandles {
 		err := a.backend.DeleteMessage(&sqsbackend.DeleteMessageInput{
-			QueueURL: arnToSQSQueueURL(queueARN), Region: common.ARNRegion(queueARN), ReceiptHandle: rh,
+			QueueURL: common.SQSQueueURL(queueARN), Region: common.ARNRegion(queueARN), ReceiptHandle: rh,
 		})
 		if err != nil {
 			return err
@@ -854,25 +817,7 @@ func (a *ddbStreamsReaderAdapter) DescribeStreamShards(streamARN string) ([]stri
 }
 
 func (a *ddbStreamsReaderAdapter) StreamShardParents(streamARN string) (map[string]string, error) {
-	out, err := a.backend.DescribeStream(
-		context.Background(),
-		&awsddbstreams.DescribeStreamInput{StreamArn: aws.String(streamARN)},
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	parents := make(map[string]string)
-
-	if out.StreamDescription != nil {
-		for _, s := range out.StreamDescription.Shards {
-			if s.ShardId != nil && s.ParentShardId != nil {
-				parents[*s.ShardId] = *s.ParentShardId
-			}
-		}
-	}
-
-	return parents, nil
+	return messaging.DDBStreamShardParents(a.backend, streamARN)
 }
 
 func (a *ddbStreamsReaderAdapter) GetStreamShardIterator(
@@ -953,64 +898,16 @@ func populateDDBStreamRecord(
 	}
 
 	if ddb.NewImage != nil {
-		rec.NewImage = sdkDDBStreamItemToWire(ddb.NewImage)
+		rec.NewImage = messaging.SDKDDBStreamItemToWire(ddb.NewImage)
 	}
 
 	if ddb.OldImage != nil {
-		rec.OldImage = sdkDDBStreamItemToWire(ddb.OldImage)
+		rec.OldImage = messaging.SDKDDBStreamItemToWire(ddb.OldImage)
 	}
 
 	if ddb.Keys != nil {
-		rec.Keys = sdkDDBStreamItemToWire(ddb.Keys)
+		rec.Keys = messaging.SDKDDBStreamItemToWire(ddb.Keys)
 	}
-}
-
-// sdkDDBStreamItemToWire converts a DynamoDB Streams SDK attribute map to DynamoDB JSON wire format.
-func sdkDDBStreamItemToWire(item map[string]ddbstreamstypes.AttributeValue) map[string]any {
-	out := make(map[string]any, len(item))
-
-	for k, v := range item {
-		if w := sdkDDBStreamAttrToWire(v); w != nil {
-			out[k] = w
-		}
-	}
-
-	return out
-}
-
-// sdkDDBStreamAttrToWire converts a single DynamoDB Streams SDK attribute value to DynamoDB JSON
-// wire format (map[string]any). Unknown attribute types are returned as nil and are excluded by
-// the caller.
-func sdkDDBStreamAttrToWire(av ddbstreamstypes.AttributeValue) map[string]any {
-	switch v := av.(type) {
-	case *ddbstreamstypes.AttributeValueMemberS:
-		return map[string]any{"S": v.Value}
-	case *ddbstreamstypes.AttributeValueMemberN:
-		return map[string]any{"N": v.Value}
-	case *ddbstreamstypes.AttributeValueMemberBOOL:
-		return map[string]any{"BOOL": v.Value}
-	case *ddbstreamstypes.AttributeValueMemberNULL:
-		return map[string]any{"NULL": v.Value}
-	case *ddbstreamstypes.AttributeValueMemberB:
-		return map[string]any{"B": v.Value}
-	case *ddbstreamstypes.AttributeValueMemberSS:
-		return map[string]any{"SS": v.Value}
-	case *ddbstreamstypes.AttributeValueMemberNS:
-		return map[string]any{"NS": v.Value}
-	case *ddbstreamstypes.AttributeValueMemberBS:
-		return map[string]any{"BS": v.Value}
-	case *ddbstreamstypes.AttributeValueMemberM:
-		return map[string]any{"M": sdkDDBStreamItemToWire(v.Value)}
-	case *ddbstreamstypes.AttributeValueMemberL:
-		items := make([]any, len(v.Value))
-		for i, elem := range v.Value {
-			items[i] = sdkDDBStreamAttrToWire(elem)
-		}
-
-		return map[string]any{"L": items}
-	}
-
-	return nil
 }
 
 // wireStepFunctionsSDKIntegration lets Step Functions Task states call every

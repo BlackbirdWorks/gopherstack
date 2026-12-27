@@ -1,4 +1,4 @@
-package app
+package messaging
 
 import (
 	"context"
@@ -163,7 +163,7 @@ func wirePipesJobTargets(byName map[string]service.Registerable) {
 
 	if h, hok := byName["ECS"].(*ecsbackend.Handler); hok {
 		if bk, bok := h.Backend.(*ecsbackend.InMemoryBackend); bok {
-			jobs.ECS = &pipesECSAdapter{eb: &ebECSTaskRunnerAdapter{backend: bk, handler: h}}
+			jobs.ECS = &pipesECSAdapter{eb: NewEventBridgeECSTarget(bk, h)}
 		}
 	}
 

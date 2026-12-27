@@ -13,6 +13,7 @@ import (
 	ddbsdktypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
+	"github.com/blackbirdworks/gopherstack/internal/wiring/messaging"
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	appsyncbackend "github.com/blackbirdworks/gopherstack/services/appsync"
@@ -169,7 +170,7 @@ func (d *cwlogsSubscriptionDeliverer) DeliverLogEvents(
 		if d.kinesis == nil {
 			return nil
 		}
-		kctx, streamName := kinesisRefContext(ctx, destinationArn)
+		kctx, streamName := messaging.KinesisRefContext(ctx, destinationArn)
 		_, err := d.kinesis.PutRecord(kctx, &kinesisbackend.PutRecordInput{
 			StreamName:   streamName,
 			PartitionKey: "cwlogs",

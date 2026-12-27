@@ -1,8 +1,7 @@
-package app
+package messaging
 
 import (
 	"context"
-	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -21,8 +20,6 @@ import (
 	kinesisbackend "github.com/blackbirdworks/gopherstack/services/kinesis"
 	lambdabackend "github.com/blackbirdworks/gopherstack/services/lambda"
 	pipesbackend "github.com/blackbirdworks/gopherstack/services/pipes"
-	s3backend "github.com/blackbirdworks/gopherstack/services/s3"
-	s3vectorsbackend "github.com/blackbirdworks/gopherstack/services/s3vectors"
 	sagemakerbackend "github.com/blackbirdworks/gopherstack/services/sagemaker"
 	schedulerbackend "github.com/blackbirdworks/gopherstack/services/scheduler"
 	snsbackend "github.com/blackbirdworks/gopherstack/services/sns"
@@ -52,13 +49,13 @@ func wireSchedulerMessaging(
 ) {
 	if lambdaH, ok := lambdaReg.(*lambdabackend.Handler); ok {
 		if lambdaBk, ok2 := lambdaH.Backend.(*lambdabackend.InMemoryBackend); ok2 {
-			runner.SetLambdaInvoker(&schedulerLambdaAdapter{backend: lambdaBk})
+			runner.SetLambdaInvoker(NewSchedulerLambdaTarget(lambdaBk))
 		}
 	}
 
 	if sqsH, ok := sqsReg.(*sqsbackend.Handler); ok {
 		if sqsBk, ok2 := sqsH.Backend.(*sqsbackend.InMemoryBackend); ok2 {
-			adapter := &sqsSenderAdapter{backend: sqsBk}
+			adapter := NewSQSSender(sqsBk)
 			runner.SetSQSSender(adapter)
 			runner.SetSQSFIFOSender(adapter)
 		}
@@ -66,7 +63,7 @@ func wireSchedulerMessaging(
 
 	if snsH, ok := snsReg.(*snsbackend.Handler); ok {
 		if snsBk, ok2 := snsH.Backend.(*snsbackend.InMemoryBackend); ok2 {
-			runner.SetSNSPublisher(&snsPublisherAdapter{backend: snsBk})
+			runner.SetSNSPublisher(NewSNSPublisher(snsBk))
 		}
 	}
 }
@@ -83,13 +80,13 @@ func wireSchedulerWorkflow(
 
 	if ebH, ok := ebReg.(*ebbackend.Handler); ok {
 		if ebBk, ok2 := ebH.Backend.(*ebbackend.InMemoryBackend); ok2 {
-			runner.SetEventBusPutter(&schedEventBusAdapter{backend: ebBk})
+			runner.SetEventBusPutter(NewSchedulerEventBusTarget(ebBk))
 		}
 	}
 
 	if kinesisH, ok := kinesisReg.(*kinesisbackend.Handler); ok {
 		if kinesisBk, ok2 := kinesisH.Backend.(*kinesisbackend.InMemoryBackend); ok2 {
-			runner.SetKinesisRecordPutter(&schedKinesisAdapter{backend: kinesisBk})
+			runner.SetKinesisRecordPutter(NewSchedulerKinesisTarget(kinesisBk))
 		}
 	}
 }
@@ -100,13 +97,13 @@ func wireSchedulerCompute(
 ) {
 	if sagemakerH, ok := sagemakerReg.(*sagemakerbackend.Handler); ok {
 		if sagemakerBk := sagemakerH.Backend; sagemakerBk != nil {
-			runner.SetSageMakerPipelineStarter(&schedSageMakerAdapter{backend: sagemakerBk})
+			runner.SetSageMakerPipelineStarter(NewSchedulerSageMakerTarget(sagemakerBk))
 		}
 	}
 
 	if ecsH, ok := ecsReg.(*ecsbackend.Handler); ok {
 		if ecsBk, ok2 := ecsH.Backend.(*ecsbackend.InMemoryBackend); ok2 {
-			runner.SetECSTaskRunner(&schedECSAdapter{handler: ecsH, home: ecsBk})
+			runner.SetECSTaskRunner(NewSchedulerECSTarget(ecsH, ecsBk))
 		}
 	}
 }
@@ -164,19 +161,19 @@ func wirePipesRunner(
 func wirePipesSources(runner *pipesbackend.Runner, sqsReg, kinesisReg, ddbReg service.Registerable) {
 	if sqsH, sqsOk := sqsReg.(*sqsbackend.Handler); sqsOk {
 		if sqsBk, bkOk := sqsH.Backend.(*sqsbackend.InMemoryBackend); bkOk {
-			runner.SetSQSReader(&pipesSQSReaderAdapter{backend: sqsBk})
+			runner.SetSQSReader(NewPipesSQSReader(sqsBk))
 		}
 	}
 
 	if kinesisH, kinesisOk := kinesisReg.(*kinesisbackend.Handler); kinesisOk {
 		if kinesisBk, bkOk := kinesisH.Backend.(*kinesisbackend.InMemoryBackend); bkOk {
-			runner.SetKinesisReader(&pipesKinesisReaderAdapter{backend: kinesisBk})
+			runner.SetKinesisReader(NewPipesKinesisReader(kinesisBk))
 		}
 	}
 
 	if ddbH, ddbOk := ddbReg.(*ddbbackend.DynamoDBHandler); ddbOk {
 		if ddbBk, bkOk := ddbH.Backend.(*ddbbackend.InMemoryDB); bkOk {
-			runner.SetDynamoDBStreamsReader(&pipesDDBStreamsReaderAdapter{backend: ddbBk})
+			runner.SetDynamoDBStreamsReader(NewPipesDDBStreamsReader(ddbBk))
 		}
 	}
 }
@@ -186,7 +183,7 @@ func wirePipesSources(runner *pipesbackend.Runner, sqsReg, kinesisReg, ddbReg se
 func wirePipesInvokers(runner *pipesbackend.Runner, lambdaReg, sfnReg service.Registerable) {
 	if lambdaH, lambdaOk := lambdaReg.(*lambdabackend.Handler); lambdaOk {
 		if lambdaBk, bk2Ok := lambdaH.Backend.(*lambdabackend.InMemoryBackend); bk2Ok {
-			runner.SetLambdaInvoker(&schedulerLambdaAdapter{backend: lambdaBk})
+			runner.SetLambdaInvoker(NewSchedulerLambdaTarget(lambdaBk))
 		}
 	}
 
@@ -212,25 +209,25 @@ func wirePipesTargets(
 
 	if sqsH, sqsOk := sqsReg.(*sqsbackend.Handler); sqsOk {
 		if sqsBk, bkOk := sqsH.Backend.(*sqsbackend.InMemoryBackend); bkOk {
-			runner.SetSQSSender(&pipesSQSSenderAdapter{backend: sqsBk})
+			runner.SetSQSSender(NewPipesSQSSender(sqsBk))
 		}
 	}
 
 	if kinesisH, kinesisOk := kinesisReg.(*kinesisbackend.Handler); kinesisOk {
 		if kinesisBk, bkOk := kinesisH.Backend.(*kinesisbackend.InMemoryBackend); bkOk {
-			runner.SetKinesisPutter(&pipesKinesisPutterAdapter{backend: kinesisBk})
+			runner.SetKinesisPutter(NewPipesKinesisPutter(kinesisBk))
 		}
 	}
 
 	if ebH, ebOk := ebReg.(*ebbackend.Handler); ebOk {
 		if ebBk, bkOk := ebH.Backend.(*ebbackend.InMemoryBackend); bkOk {
-			runner.SetEventBridgePutter(&pipesEventBridgePutterAdapter{backend: ebBk})
+			runner.SetEventBridgePutter(NewPipesEventBridgePutter(ebBk))
 		}
 	}
 
 	if cwlogsH, cwlogsOk := cwlogsReg.(*cwlogsbackend.Handler); cwlogsOk {
 		if cwlogsBk, bkOk := cwlogsH.Backend.(*cwlogsbackend.InMemoryBackend); bkOk {
-			runner.SetCloudWatchLogsPutter(&pipesCloudWatchLogsPutterAdapter{backend: cwlogsBk})
+			runner.SetCloudWatchLogsPutter(NewPipesCloudWatchLogsPutter(cwlogsBk))
 		}
 	}
 
@@ -251,7 +248,7 @@ func (a *pipesSQSReaderAdapter) ReceivePipeMessages(
 	maxMessages int,
 ) ([]*pipesbackend.SQSMessage, error) {
 	out, err := a.backend.ReceiveMessage(&sqsbackend.ReceiveMessageInput{
-		QueueURL:            arnToSQSQueueURL(queueARN),
+		QueueURL:            common.SQSQueueURL(queueARN),
 		Region:              common.ARNRegion(queueARN),
 		MaxNumberOfMessages: maxMessages,
 		VisibilityTimeout:   sqsbackend.NoVisibilityTimeout,
@@ -277,7 +274,7 @@ func (a *pipesSQSReaderAdapter) ReceivePipeMessages(
 func (a *pipesSQSReaderAdapter) DeletePipeMessages(queueARN string, receiptHandles []string) error {
 	for _, rh := range receiptHandles {
 		err := a.backend.DeleteMessage(&sqsbackend.DeleteMessageInput{
-			QueueURL: arnToSQSQueueURL(queueARN), Region: common.ARNRegion(queueARN), ReceiptHandle: rh,
+			QueueURL: common.SQSQueueURL(queueARN), Region: common.ARNRegion(queueARN), ReceiptHandle: rh,
 		})
 		if err != nil {
 			return err
@@ -306,7 +303,7 @@ type pipesKinesisReaderAdapter struct {
 }
 
 func (a *pipesKinesisReaderAdapter) GetShardIDs(streamRef string) ([]string, error) {
-	ctx, streamName := kinesisRefContext(context.Background(), streamRef)
+	ctx, streamName := KinesisRefContext(context.Background(), streamRef)
 
 	out, err := a.backend.DescribeStream(ctx, &kinesisbackend.DescribeStreamInput{StreamName: streamName})
 	if err != nil {
@@ -322,15 +319,15 @@ func (a *pipesKinesisReaderAdapter) GetShardIDs(streamRef string) ([]string, err
 }
 
 func (a *pipesKinesisReaderAdapter) KinesisShardParents(streamRef string) (map[string][]string, error) {
-	ctx, streamName := kinesisRefContext(context.Background(), streamRef)
+	ctx, streamName := KinesisRefContext(context.Background(), streamRef)
 
-	return kinesisShardParents(ctx, a.backend, streamName)
+	return KinesisShardParents(ctx, a.backend, streamName)
 }
 
 func (a *pipesKinesisReaderAdapter) GetShardIterator(
 	streamRef, shardID, iteratorType, startingSeqNum string,
 ) (string, error) {
-	ctx, streamName := kinesisRefContext(context.Background(), streamRef)
+	ctx, streamName := KinesisRefContext(context.Background(), streamRef)
 
 	out, err := a.backend.GetShardIterator(ctx, &kinesisbackend.GetShardIteratorInput{
 		StreamName:             streamName,
@@ -402,7 +399,7 @@ func (a *pipesDDBStreamsReaderAdapter) DescribeStreamShards(streamARN string) ([
 }
 
 func (a *pipesDDBStreamsReaderAdapter) StreamShardParents(streamARN string) (map[string]string, error) {
-	return (&ddbStreamsReaderAdapter{backend: a.backend}).StreamShardParents(streamARN)
+	return DDBStreamShardParents(a.backend, streamARN)
 }
 
 func (a *pipesDDBStreamsReaderAdapter) GetStreamShardIterator(
@@ -481,15 +478,15 @@ func populatePipesDDBStreamRecord(
 	}
 
 	if ddb.NewImage != nil {
-		rec.NewImage = sdkDDBStreamItemToWire(ddb.NewImage)
+		rec.NewImage = SDKDDBStreamItemToWire(ddb.NewImage)
 	}
 
 	if ddb.OldImage != nil {
-		rec.OldImage = sdkDDBStreamItemToWire(ddb.OldImage)
+		rec.OldImage = SDKDDBStreamItemToWire(ddb.OldImage)
 	}
 
 	if ddb.Keys != nil {
-		rec.Keys = sdkDDBStreamItemToWire(ddb.Keys)
+		rec.Keys = SDKDDBStreamItemToWire(ddb.Keys)
 	}
 }
 
@@ -515,7 +512,7 @@ func (a *pipesSQSSenderAdapter) SendMessage(
 	_ context.Context,
 	queueARN, body, groupID, dedupID string,
 ) error {
-	url := arnToSQSQueueURL(queueARN)
+	url := common.SQSQueueURL(queueARN)
 	_, err := a.backend.SendMessage(&sqsbackend.SendMessageInput{
 		QueueURL:               url,
 		Region:                 common.ARNRegion(queueARN),
@@ -534,7 +531,7 @@ type pipesKinesisPutterAdapter struct {
 }
 
 func (a *pipesKinesisPutterAdapter) PutRecord(ctx context.Context, streamARN, partitionKey string, data []byte) error {
-	ctx, streamName := kinesisRefContext(ctx, streamARN)
+	ctx, streamName := KinesisRefContext(ctx, streamARN)
 
 	_, err := a.backend.PutRecord(ctx, &kinesisbackend.PutRecordInput{
 		StreamName:   streamName,
@@ -559,7 +556,7 @@ func (a *pipesEventBridgePutterAdapter) PutEvents(
 	// Convert event bus ARN to bus name (last segment after '/').
 	parts := strings.Split(eventBusARN, "/")
 	busName := parts[len(parts)-1]
-	ctx = inRegion(ctx, common.ARNRegion(eventBusARN))
+	ctx = common.InRegion(ctx, common.ARNRegion(eventBusARN))
 
 	entries := make([]ebbackend.EventEntry, 0, len(events))
 
@@ -595,7 +592,7 @@ func (a *pipesCloudWatchLogsPutterAdapter) PutLogEvents(
 	messages []string,
 ) error {
 	groupName := logGroupNameFromLogsARN(logGroupARN)
-	ctx = inRegion(ctx, common.ARNRegion(logGroupARN))
+	ctx = common.InRegion(ctx, common.ARNRegion(logGroupARN))
 	now := time.Now().UnixMilli()
 
 	events := make([]cwlogsbackend.InputLogEvent, len(messages))
@@ -636,55 +633,5 @@ func (a *pipesFirehosePutterAdapter) PutRecord(ctx context.Context, deliveryStre
 	parts := strings.Split(deliveryStreamARN, "/")
 	streamName := parts[len(parts)-1]
 
-	return a.backend.PutRecord(inRegion(ctx, common.ARNRegion(deliveryStreamARN)), streamName, data)
-}
-
-type s3VectorsLogTargets struct{ s3 *s3backend.InMemoryBackend }
-
-func (l s3VectorsLogTargets) CheckLogTarget(bucket, region string) error {
-	got := l.s3.BucketRegion(bucket)
-	if got == "" {
-		return fmt.Errorf("%w: target bucket %q does not exist", s3vectorsbackend.ErrLogTargetInvalid, bucket)
-	}
-
-	if got != region {
-		return fmt.Errorf(
-			"%w: target bucket %q is not in Region %s",
-			s3vectorsbackend.ErrLogTargetInvalid,
-			bucket,
-			region,
-		)
-	}
-
-	ctx := context.Background()
-
-	if enc, err := l.s3.GetBucketEncryption(ctx, bucket); err == nil && strings.Contains(enc, "aws:kms") {
-		return fmt.Errorf(
-			"%w: target bucket %q uses KMS default encryption",
-			s3vectorsbackend.ErrLogTargetInvalid,
-			bucket,
-		)
-	}
-
-	if lock, err := l.s3.GetObjectLockConfiguration(ctx, bucket); err == nil && strings.Contains(lock, ">Enabled<") {
-		return fmt.Errorf("%w: target bucket %q has Object Lock enabled", s3vectorsbackend.ErrLogTargetInvalid, bucket)
-	}
-
-	return nil
-}
-
-func wireS3VectorsLogTargets(vecReg, s3Reg service.Registerable) {
-	vecH, ok := vecReg.(*s3vectorsbackend.Handler)
-	if !ok {
-		return
-	}
-
-	s3H, ok := s3Reg.(*s3backend.S3Handler)
-	if !ok {
-		return
-	}
-
-	if s3Bk, bkOk := s3H.Backend.(*s3backend.InMemoryBackend); bkOk {
-		vecH.Backend.SetLogTargetChecker(s3VectorsLogTargets{s3: s3Bk})
-	}
+	return a.backend.PutRecord(common.InRegion(ctx, common.ARNRegion(deliveryStreamARN)), streamName, data)
 }

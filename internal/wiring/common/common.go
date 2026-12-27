@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/blackbirdworks/gopherstack/pkgs/apptrace"
 	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/regionpeers"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
@@ -144,5 +145,33 @@ func RegionalBackend[B, I any](backendFor func(region string) I, home B) func(st
 		}
 
 		return home
+	}
+}
+
+// SQSQueueURL converts an SQS ARN to the queue URL form the SQS backend expects.
+func SQSQueueURL(arn string) string {
+	parts := strings.Split(arn, ":")
+	const minARNParts = 6
+	if len(parts) < minARNParts {
+		return arn
+	}
+
+	return "http://local/" + parts[4] + "/" + parts[5]
+}
+
+// TraceSQSDelivery opens a child span for a delivery into an SQS queue; call the returned func with the error.
+func TraceSQSDelivery(ctx context.Context, queueARN string) func(error) {
+	_, span := apptrace.StartChild(ctx, apptrace.ChildInfo{
+		Service: "sqs", Operation: "SendMessage", Resource: queueARN, Region: ARNRegion(queueARN),
+	})
+
+	return func(err error) {
+		if err != nil {
+			span.Finish("DeliveryFailed")
+
+			return
+		}
+
+		span.Finish("")
 	}
 }

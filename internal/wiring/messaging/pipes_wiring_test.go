@@ -1,4 +1,4 @@
-package app
+package messaging
 
 // Exercises wirePipesRunner (cli.go) end to end against REAL service backends
 // -- not test doubles -- to prove that the composition-root wiring this pass
@@ -20,6 +20,7 @@ import (
 	ddbsdktypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/wiringtest"
 	"github.com/blackbirdworks/gopherstack/pkgs/arn"
 	"github.com/blackbirdworks/gopherstack/pkgs/config"
 	cwlogsbackend "github.com/blackbirdworks/gopherstack/services/cloudwatchlogs"
@@ -43,7 +44,7 @@ type pipesWiringRig struct {
 	lambdaBk     *lambdabackend.InMemoryBackend
 	snsBk        *snsbackend.InMemoryBackend
 	kinesisBk    *kinesisbackend.InMemoryBackend
-	kinesisClock *kinesisFakeClock
+	kinesisClock *wiringtest.FakeClock
 	ebBk         *ebbackend.InMemoryBackend
 	cwlogsBk     *cwlogsbackend.InMemoryBackend
 	firehoseBk   *firehosebackend.InMemoryBackend
@@ -68,7 +69,7 @@ func newPipesWiringRig(t *testing.T) *pipesWiringRig {
 	snsBk := snsbackend.NewInMemoryBackend()
 	snsH := snsbackend.NewHandler(snsBk)
 
-	kinesisClock := newKinesisFakeClock(time.Now())
+	kinesisClock := wiringtest.NewFakeClock(time.Now())
 	kinesisBk := kinesisbackend.NewInMemoryBackend().WithClock(kinesisClock.Now)
 	kinesisH := kinesisbackend.NewHandler(kinesisBk)
 
@@ -267,7 +268,7 @@ func TestWirePipesRunner_SQSSourceTargets(t *testing.T) {
 				StreamName: "pipes-kinesis-target",
 				ShardCount: 1,
 			}))
-			rig.kinesisClock.Advance(kinesisStreamSettleWait)
+			rig.kinesisClock.Advance(wiringtest.StreamSettleWait)
 			targetARN := arn.Build(
 				"kinesis", config.DefaultRegion, config.DefaultAccountID, "stream/pipes-kinesis-target",
 			)
@@ -276,7 +277,9 @@ func TestWirePipesRunner_SQSSourceTargets(t *testing.T) {
 			rig.sendSourceMessage(t, qURL, "hello-kinesis-target")
 
 			awaitVirtual(t, func() bool {
-				return kinesisStreamContains(t, rig.kinesisBk, "pipes-kinesis-target", "hello-kinesis-target")
+				return wiringtest.KinesisStreamContains(
+					t, rig.kinesisBk, "pipes-kinesis-target", "hello-kinesis-target",
+				)
 			}, "SQS-sourced pipe must deliver to the real Kinesis target backend via wirePipesRunner's Kinesis adapter")
 		})
 	})
@@ -360,7 +363,7 @@ func TestWirePipesRunner_SQSSourceTargets(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			rig := newPipesWiringRig(t)
 
-			s3mock := &wiringMockS3Storer{}
+			s3mock := &wiringtest.S3Storer{}
 			rig.firehoseBk.SetS3Backend(s3mock)
 
 			streamIn := firehosebackend.CreateDeliveryStreamInput{
@@ -385,8 +388,8 @@ func TestWirePipesRunner_SQSSourceTargets(t *testing.T) {
 			awaitVirtual(t, func() bool {
 				rig.firehoseBk.FlushAll(context.Background())
 
-				for _, c := range s3mock.calls {
-					if containsSubstring(string(c.body), "hello-firehose-target") {
+				for _, c := range s3mock.Calls {
+					if containsSubstring(string(c.Body), "hello-firehose-target") {
 						return true
 					}
 				}
@@ -409,7 +412,7 @@ func TestWirePipesRunner_KinesisSource(t *testing.T) {
 			StreamName: "pipes-kinesis-source",
 			ShardCount: 1,
 		}))
-		rig.kinesisClock.Advance(kinesisStreamSettleWait)
+		rig.kinesisClock.Advance(wiringtest.StreamSettleWait)
 		sourceARN := arn.Build("kinesis", config.DefaultRegion, config.DefaultAccountID, "stream/pipes-kinesis-source")
 
 		targetOut, err := rig.sqsBk.CreateQueue(&sqsbackend.CreateQueueInput{QueueName: "pipes-kinesis-source-target"})
@@ -536,7 +539,7 @@ func TestWirePipesRunner_DLQDelivery(t *testing.T) {
 			StreamName: "pipes-dlq-source",
 			ShardCount: 1,
 		}))
-		rig.kinesisClock.Advance(kinesisStreamSettleWait)
+		rig.kinesisClock.Advance(wiringtest.StreamSettleWait)
 		sourceARN := arn.Build("kinesis", config.DefaultRegion, config.DefaultAccountID, "stream/pipes-dlq-source")
 
 		_, err = rig.pipesBk.CreatePipe(context.Background(), pipesbackend.CreatePipeInput{
@@ -574,46 +577,6 @@ func TestWirePipesRunner_DLQDelivery(t *testing.T) {
 		}, "a failed Lambda target delivery for a Kinesis-sourced pipe must be redirected to the real SQS "+
 			"DLQ configured under SourceParameters.KinesisStreamParameters.DeadLetterConfig")
 	})
-}
-
-// kinesisStreamContains reads every record currently on the stream's shards
-// from TRIM_HORIZON and reports whether any record's data contains want.
-func kinesisStreamContains(t *testing.T, bk *kinesisbackend.InMemoryBackend, streamName, want string) bool {
-	t.Helper()
-
-	ctx := context.Background()
-
-	describeOut, err := bk.DescribeStream(ctx, &kinesisbackend.DescribeStreamInput{StreamName: streamName})
-	if err != nil {
-		return false
-	}
-
-	for _, shard := range describeOut.Shards {
-		iterOut, iterErr := bk.GetShardIterator(ctx, &kinesisbackend.GetShardIteratorInput{
-			StreamName:        streamName,
-			ShardID:           shard.ShardID,
-			ShardIteratorType: "TRIM_HORIZON",
-		})
-		if iterErr != nil {
-			continue
-		}
-
-		recOut, recErr := bk.GetRecords(ctx, &kinesisbackend.GetRecordsInput{
-			ShardIterator: iterOut.ShardIterator,
-			Limit:         100,
-		})
-		if recErr != nil {
-			continue
-		}
-
-		for _, r := range recOut.Records {
-			if containsSubstring(string(r.Data), want) {
-				return true
-			}
-		}
-	}
-
-	return false
 }
 
 func containsSubstring(haystack, needle string) bool {

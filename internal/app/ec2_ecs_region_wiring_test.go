@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
+	"github.com/blackbirdworks/gopherstack/internal/wiring/messaging"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/portalloc/portalloctest"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
@@ -101,7 +102,7 @@ func TestInitializeServices_EC2ECSRegionWiring(t *testing.T) {
 		})
 		require.NoError(t, tdErr)
 
-		adapter := &ebECSTaskRunnerAdapter{handler: ecsH}
+		adapter := messaging.NewEventBridgeECSTarget(nil, ecsH)
 		require.NoError(t, adapter.RunTaskWithParams(t.Context(),
 			"arn:aws:ecs:"+euRegion+":000000000000:cluster/c",
 			&ebbackend.EcsParameters{TaskDefinitionArn: td.TaskDefinitionArn, TaskCount: 1}, nil))

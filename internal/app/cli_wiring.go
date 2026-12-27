@@ -8,6 +8,7 @@ import (
 	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	wiringec2net "github.com/blackbirdworks/gopherstack/internal/wiring/ec2net"
 	wiringgcp "github.com/blackbirdworks/gopherstack/internal/wiring/gcp"
+	wiringmessaging "github.com/blackbirdworks/gopherstack/internal/wiring/messaging"
 	wiringoci "github.com/blackbirdworks/gopherstack/internal/wiring/oci"
 	"github.com/blackbirdworks/gopherstack/internal/wiring/rgtapi"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
@@ -126,31 +127,12 @@ func wireCrossServiceDependencies(
 // wireMessagingAndEventingIntegrations wires SNS, SQS, EventBridge, and S3
 // notification delivery.
 func wireMessagingAndEventingIntegrations(byName map[string]service.Registerable) {
-	// Wire SNS→SQS delivery: when SNS publishes a message, deliver it to SQS queues.
-	wireSNSToSQS(byName["SNS"], byName["SQS"])
-
-	// Wire SNS→Lambda and SNS→Firehose subscription delivery, plus the SQS sender
-	// used for Lambda/Firehose subscription DLQ redelivery.
-	wireSNSToLambdaFirehose(byName["SNS"], byName["Lambda"], byName["Firehose"], byName["SQS"])
+	wiringmessaging.WireSNSDelivery(byName)
 
 	// Wire SQS → CloudWatch metric emission for NumberOfMessagesSent/Received/Deleted.
 	wireSQSMetrics(byName["SQS"], byName["CloudWatch"])
 
-	// Wire EventBridge target fan-out: deliver events to Lambda, SQS, SNS, Kinesis,
-	// Firehose, ECS, Step Functions, CloudWatch Logs, and API Destination targets.
-	wireEventBridgeDelivery(
-		byName["EventBridge"],
-		byName["Lambda"],
-		byName["SQS"],
-		byName["SNS"],
-		byName["Kinesis"],
-		byName["Firehose"],
-		byName["ECS"],
-		byName["StepFunctions"],
-		byName["CloudWatchLogs"],
-	)
-	wireEventBridgeJobTargets(byName)
-	wireHTTPTargets(byName)
+	wiringmessaging.WireEventBridgeTargets(byName)
 
 	// Wire S3 bucket notification delivery to SQS/SNS/Lambda targets.
 	wireS3Notifications(
@@ -631,36 +613,7 @@ func wireAppSyncAndStreamsIntegrations(byName map[string]service.Registerable, s
 // wireSchedulerAndPipesIntegrations wires the Scheduler and Pipes runners
 // to the backends they can target.
 func wireSchedulerAndPipesIntegrations(byName map[string]service.Registerable) {
-	// Wire Scheduler runner → Lambda, SQS, SNS, and StepFunctions backends.
-	wireSchedulerRunner(
-		byName["Scheduler"],
-		byName["Lambda"],
-		byName["SQS"],
-		byName["SNS"],
-		byName["StepFunctions"],
-		byName["EventBridge"],
-		byName["Kinesis"],
-		byName["SageMaker"],
-		byName["ECS"],
-	)
-
-	// Wire Pipes runner → SQS/Kinesis/DynamoDB Streams (sources), and
-	// Lambda/StepFunctions/SNS/SQS/Kinesis/EventBridge/CloudWatchLogs/Firehose
-	// (targets + DLQ).
-	wirePipesRunner(
-		byName["Pipes"],
-		byName["SQS"],
-		byName["Lambda"],
-		byName["StepFunctions"],
-		byName["SNS"],
-		byName["Kinesis"],
-		byName["EventBridge"],
-		byName["CloudWatchLogs"],
-		byName["Firehose"],
-		byName["DynamoDB"],
-	)
-	wirePipesJobTargets(byName)
-	wireSchedulerDeliveryTargets(byName)
+	wiringmessaging.WireSchedulerAndPipes(byName)
 }
 
 // wireGovernanceIntegrations wires Resource Groups Tagging API aggregation
