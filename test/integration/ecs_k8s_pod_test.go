@@ -30,9 +30,10 @@ import (
 
 const (
 	ecsK8sBudget = 12 * time.Minute
-	ecsK8sNginx  = "public.ecr.aws/docker/library/nginx:1.27-alpine"
-	ecsK8sBusy   = "public.ecr.aws/docker/library/busybox:1.36"
+	ecsK8sBusy   = k8sPodFetchImg
 )
+
+const ecsK8sWebScript = "mkdir -p /www && echo ok > /www/index.html && exec httpd -f -p 80 -h /www"
 
 const ecsK8sProbeScript = `for i in $(seq 1 60); do
   wget -q -O- http://127.0.0.1:80/ && echo "probe-ok $GREETING" && exit 0
@@ -72,8 +73,8 @@ func (l ecsK8sLogs) PutLogLines(group, stream string, messages []string) error {
 }
 
 // TestECS_KubernetesPodTasks runs gopherstack in-process against a k3s cluster and runs ECS tasks through the SDK:
-// a two-container task (nginx plus a busybox sidecar that fetches it over the shared Pod network) and a task whose
-// essential container exits. It checks the lifecycle, exit codes, stop codes, CloudWatch Logs and pods/exec.
+// a two-container task (a busybox httpd plus a busybox sidecar that fetches it over the shared Pod network) and a
+// task whose essential container exits. It checks the lifecycle, exit codes, stop codes, CloudWatch Logs and pods/exec.
 func TestECS_KubernetesPodTasks(t *testing.T) {
 	testcontainers.SkipIfProviderIsNotHealthy(t)
 
@@ -85,7 +86,7 @@ func TestECS_KubernetesPodTasks(t *testing.T) {
 	defer cancel()
 
 	cluster := startK3sPods(ctx, t, k3sPodsConfig{
-		prefix: "k8secstest", images: []string{ecsK8sNginx, ecsK8sBusy},
+		prefix: "k8secstest", images: []string{ecsK8sBusy},
 	})
 
 	t.Setenv("CONTAINER_RUNTIME", "kubernetes")
@@ -191,7 +192,8 @@ func TestECS_KubernetesPodTasks(t *testing.T) {
 	twoContainers := register("k8s-web",
 		ecstypes.ContainerDefinition{
 			Name:         aws.String("web"),
-			Image:        aws.String(ecsK8sNginx),
+			Image:        aws.String(ecsK8sBusy),
+			Command:      []string{"sh", "-c", ecsK8sWebScript},
 			Essential:    aws.Bool(true),
 			PortMappings: []ecstypes.PortMapping{{ContainerPort: aws.Int32(80)}},
 			MountPoints: []ecstypes.MountPoint{
@@ -256,7 +258,7 @@ func TestECS_KubernetesPodTasks(t *testing.T) {
 		}
 
 		return false
-	}, time.Minute, time.Second, "the sidecar reached nginx over the Pod network and its logs are in CloudWatch Logs")
+	}, time.Minute, time.Second, "sidecar reached the web container; its logs are in CloudWatch Logs")
 
 	pods, err := cluster.cs.CoreV1().Pods(k8sPodNS).List(ctx, metav1.ListOptions{})
 	require.NoError(t, err)
@@ -295,7 +297,8 @@ func TestECS_KubernetesPodTasks(t *testing.T) {
 			Command: []string{"sh", "-c", "echo bye; exit 7"},
 		},
 		ecstypes.ContainerDefinition{
-			Name: aws.String("web"), Image: aws.String(ecsK8sNginx), Essential: aws.Bool(false),
+			Name: aws.String("web"), Image: aws.String(ecsK8sBusy), Essential: aws.Bool(false),
+			Command: []string{"sh", "-c", ecsK8sWebScript},
 		},
 	)
 
