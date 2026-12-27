@@ -3,9 +3,12 @@
 package common
 
 import (
+	"context"
 	"errors"
 	"strings"
 
+	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
+	"github.com/blackbirdworks/gopherstack/pkgs/regionpeers"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 )
 
@@ -115,4 +118,31 @@ func ResourceTypeFromARN(arn, service string) string {
 	}
 
 	return service
+}
+
+// OriginRegion returns the region of the first ARN that names one, else the context region.
+func OriginRegion(ctx context.Context, arns ...string) string {
+	for _, a := range arns {
+		if r := ARNRegion(a); r != "" {
+			return r
+		}
+	}
+
+	return awsmeta.Region(ctx)
+}
+
+// InRegion returns ctx carrying region; an empty region leaves ctx unchanged.
+func InRegion(ctx context.Context, region string) context.Context {
+	return awsmeta.WithRegion(ctx, region)
+}
+
+// RegionalBackend maps a region to its backend of type B via backendFor, falling back to home.
+func RegionalBackend[B, I any](backendFor func(region string) I, home B) func(string) B {
+	return func(region string) B {
+		if bk, ok := regionpeers.Backend[B](backendFor, region); ok {
+			return bk
+		}
+
+		return home
+	}
 }
