@@ -513,6 +513,9 @@ linters:
       # internal/app tests white-box the composition root's unexported wiring (formerly package main).
       - path: 'internal/app/.*_test\.go'
         linters: [ testpackage ]
+      # internal/wiring tests white-box the unexported per-service wire functions.
+      - path: 'internal/wiring/.*_test\.go'
+        linters: [ testpackage ]
       # isolation_test.go uses unexported types and must be in the same package.
       - path: 'elasticache/isolation_test.go'
         linters: [ testpackage, paralleltest ]
