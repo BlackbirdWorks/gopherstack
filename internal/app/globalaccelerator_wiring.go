@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
+	"github.com/blackbirdworks/gopherstack/internal/wiring/ec2net"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	cfnbackend "github.com/blackbirdworks/gopherstack/services/cloudformation"
 	ec2backend "github.com/blackbirdworks/gopherstack/services/ec2"
@@ -15,7 +16,7 @@ import (
 // globalAcceleratorEndpoints verifies Global Accelerator endpoints against ELBv2 and EC2.
 type globalAcceleratorEndpoints struct {
 	elb *elbv2backend.Handler
-	ec2 ec2Regions
+	ec2 ec2net.Regions
 }
 
 // EndpointExists implements globalaccelerator.EndpointResolver.
@@ -24,11 +25,11 @@ func (r globalAcceleratorEndpoints) EndpointExists(_, endpointID string) bool {
 	case strings.HasPrefix(endpointID, "arn:"):
 		return r.loadBalancerExists(endpointID)
 	case strings.HasPrefix(endpointID, "i-"):
-		return r.ec2.any(func(b ec2backend.Backend) bool {
+		return r.ec2.Any(func(b ec2backend.Backend) bool {
 			return len(b.DescribeInstances([]string{endpointID}, "")) > 0
 		})
 	case strings.HasPrefix(endpointID, "eipalloc-"):
-		return r.ec2.any(func(b ec2backend.Backend) bool {
+		return r.ec2.Any(func(b ec2backend.Backend) bool {
 			return len(b.DescribeAddresses([]string{endpointID})) > 0
 		})
 	}
@@ -99,7 +100,7 @@ func wireGlobalAcceleratorIntegrations(byName map[string]service.Registerable) {
 
 	if ec2H, eok := byName["EC2"].(*ec2backend.Handler); eok {
 		elbH, _ := byName["ELBv2"].(*elbv2backend.Handler)
-		gaH.Backend.SetEndpointResolver(globalAcceleratorEndpoints{elb: elbH, ec2: ec2Regions{handler: ec2H}})
+		gaH.Backend.SetEndpointResolver(globalAcceleratorEndpoints{elb: elbH, ec2: ec2net.NewRegions(ec2H)})
 	}
 }
 
