@@ -10,6 +10,8 @@ import (
 	sdk_s3 "github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/gopherstack/services/s3"
 )
 
 // TestHandler_DeleteObjectTagging verifies that DeleteObjectTagging removes a
@@ -136,15 +138,59 @@ func TestObjectTagging_NoSuchKey(t *testing.T) {
 func TestHandler_DeleteObjectTagging_Errors(t *testing.T) {
 	t.Parallel()
 
+	const absentVersion = "3HL4kqtJlcpXroDTDmJ.rSpS_GYIzbCs"
+
 	tests := []struct {
 		name       string
 		path       string
+		setup      func(t *testing.T, h *s3.S3Handler, b *s3.InMemoryBackend)
+		wantCode   string
 		wantStatus int
 	}{
 		{
-			name:       "delete tags from non-existent object returns 204",
+			name:       "missing key",
 			path:       "/bkt/no-such-key?tagging",
+			wantStatus: http.StatusNotFound,
+			wantCode:   "NoSuchKey",
+		},
+		{
+			name:       "missing bucket",
+			path:       "/nobkt/k?tagging",
+			wantStatus: http.StatusNotFound,
+			wantCode:   "NoSuchBucket",
+		},
+		{
+			name: "existing key",
+			path: "/bkt/k?tagging",
+			setup: func(t *testing.T, _ *s3.S3Handler, b *s3.InMemoryBackend) {
+				t.Helper()
+				mustPutObject(t, b, "bkt", "k", []byte("x"))
+			},
 			wantStatus: http.StatusNoContent,
+		},
+		{
+			name: "unknown version id",
+			path: "/bkt/k?tagging&versionId=" + absentVersion,
+			setup: func(t *testing.T, h *s3.S3Handler, b *s3.InMemoryBackend) {
+				t.Helper()
+				enableVersioning(t, h, "bkt")
+				mustPutObject(t, b, "bkt", "k", []byte("x"))
+			},
+			wantStatus: http.StatusNotFound,
+			wantCode:   "NoSuchVersion",
+		},
+		{
+			name: "latest is delete marker",
+			path: "/bkt/k?tagging",
+			setup: func(t *testing.T, h *s3.S3Handler, b *s3.InMemoryBackend) {
+				t.Helper()
+				enableVersioning(t, h, "bkt")
+				mustPutObject(t, b, "bkt", "k", []byte("x"))
+				rec := doRequest(h, http.MethodDelete, "/bkt/k", nil, nil)
+				require.Equal(t, http.StatusNoContent, rec.Code)
+			},
+			wantStatus: http.StatusNotFound,
+			wantCode:   "NoSuchKey",
 		},
 	}
 
@@ -153,13 +199,38 @@ func TestHandler_DeleteObjectTagging_Errors(t *testing.T) {
 			t.Parallel()
 			handler, backend := newTestHandler(t)
 			mustCreateBucket(t, backend, "bkt")
+			if tt.setup != nil {
+				tt.setup(t, handler, backend)
+			}
 
 			req := httptest.NewRequest(http.MethodDelete, tt.path, nil)
 			rec := httptest.NewRecorder()
 			serveS3Handler(handler, rec, req)
 			assert.Equal(t, tt.wantStatus, rec.Code)
+			if tt.wantCode != "" {
+				assert.Contains(t, rec.Body.String(), "<Code>"+tt.wantCode+"</Code>")
+			}
 		})
 	}
+}
+
+func TestHandler_DeleteObjectTagging_RemovesTags(t *testing.T) {
+	t.Parallel()
+
+	handler, backend := newTestHandler(t)
+	mustCreateBucket(t, backend, "bkt")
+	mustPutObject(t, backend, "bkt", "k", []byte("x"))
+
+	put := doRequest(handler, http.MethodPut, "/bkt/k?tagging",
+		strings.NewReader(`<Tagging><TagSet><Tag><Key>a</Key><Value>b</Value></Tag></TagSet></Tagging>`), nil)
+	require.Equal(t, http.StatusOK, put.Code)
+
+	del := doRequest(handler, http.MethodDelete, "/bkt/k?tagging", nil, nil)
+	require.Equal(t, http.StatusNoContent, del.Code)
+
+	get := doRequest(handler, http.MethodGet, "/bkt/k?tagging", nil, nil)
+	require.Equal(t, http.StatusOK, get.Code)
+	assert.NotContains(t, get.Body.String(), "<Key>a</Key>")
 }
 
 func TestHandler_ObjectTagging(t *testing.T) {
