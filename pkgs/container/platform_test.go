@@ -197,3 +197,38 @@ func platformParts(p string) [3]string {
 
 	return out
 }
+
+func TestPlatformExitError(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		platform string
+		output   string
+		wantErr  bool
+	}{
+		{
+			name: "foreign exec format", platform: nonNativePlatform(),
+			output: "exec /bootstrap: exec format error\n", wantErr: true,
+		},
+		{name: "foreign other output", platform: nonNativePlatform(), output: "segfault\n"},
+		{name: "native exec format", platform: "linux/" + runtime.GOARCH, output: "exec format error\n"},
+		{name: "no platform", output: "exec format error\n"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := container.PlatformExitError(tt.platform, tt.output)
+			if !tt.wantErr {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorIs(t, err, container.ErrPlatformUnsupported)
+			assert.ErrorContains(t, err, tt.platform)
+		})
+	}
+}

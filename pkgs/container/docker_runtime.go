@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"time"
@@ -182,6 +183,25 @@ func classifyPlatformError(platform string, err error) error {
 	}
 
 	return err
+}
+
+// PlatformExitError returns ErrPlatformUnsupported when output shows a process of a platform other than this host's
+// failing to exec; nil otherwise.
+func PlatformExitError(platform, output string) error {
+	return platformExitError(platform, goruntime.GOARCH, output)
+}
+
+func platformExitError(platform, hostArch, output string) error {
+	want := parsePlatform(platform)
+	if want == nil || want.Architecture == hostArch {
+		return nil
+	}
+
+	if !strings.Contains(strings.ToLower(output), "exec format error") {
+		return nil
+	}
+
+	return fmt.Errorf("%w (%s): %s", ErrPlatformUnsupported, platform, strings.TrimSpace(output))
 }
 
 // platformOSArch is the number of mandatory "os/arch" platform segments.
