@@ -63,6 +63,7 @@ type runtimeServer struct {
 	closing        chan struct{}
 	exited         chan struct{}
 	exitCancel     atomic.Pointer[context.CancelFunc]
+	exitErr        error
 	pending        sync.Map
 	port           int
 	exitCode       atomic.Int64
@@ -212,7 +213,7 @@ func (s *runtimeServer) invoke(
 	select {
 	case s.queue <- inv:
 	case <-s.exited:
-		return s.exitPayload(reqID), true, reqID, nil
+		return s.exitResult(reqID)
 	case <-ctx.Done():
 		return nil, false, "", ctx.Err()
 	}
@@ -250,7 +251,7 @@ func (s *runtimeServer) awaitResult(
 
 		s.pending.Delete(inv.requestID)
 
-		return s.exitPayload(reqID), true, reqID, nil
+		return s.exitResult(reqID)
 	case <-ctx.Done():
 		if res, ok := s.lateResult(inv); ok {
 			return res.payload, res.isError, reqID, nil
@@ -278,11 +279,24 @@ func (s *runtimeServer) lateResult(inv *pendingInvocation) (invocationResult, bo
 }
 
 // markExited records that the function's container stopped, failing in-flight and later invocations at once.
-func (s *runtimeServer) markExited(code int) {
+func (s *runtimeServer) markExited(code int) { s.markExitedErr(code, nil) }
+
+// markExitedErr is markExited with a system error that replaces the Runtime.ExitError payload.
+func (s *runtimeServer) markExitedErr(code int, err error) {
 	s.exitOnce.Do(func() {
 		s.exitCode.Store(int64(code))
+		s.exitErr = err
 		close(s.exited)
 	})
+}
+
+// exitResult is the outcome of an invocation whose runtime exited.
+func (s *runtimeServer) exitResult(reqID string) ([]byte, bool, string, error) {
+	if s.exitErr != nil {
+		return nil, false, "", s.exitErr
+	}
+
+	return s.exitPayload(reqID), true, reqID, nil
 }
 
 func (s *runtimeServer) hasExited() bool {

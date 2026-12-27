@@ -1,6 +1,8 @@
 package lambda
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
 
@@ -41,4 +43,28 @@ func architectureStartError(fn *FunctionConfiguration, err error) error {
 		"architecture %s (%s) cannot run on this host; install qemu/binfmt emulation or use a native one: %w",
 		arch, platformForArchitectures(fn.Architectures), err,
 	)
+}
+
+// exitLogTail is how many trailing log lines are inspected when a container exits.
+const exitLogTail = "20"
+
+// exitArchitectureError names the architecture when a failed container's output shows its binary cannot exec here.
+func (b *InMemoryBackend) exitArchitectureError(ctx context.Context, fn *FunctionConfiguration, containerID string) error {
+	lr, ok := b.docker.(container.LogReader)
+	platform := platformForArchitectures(fn.Architectures)
+
+	if !ok || platform == "" {
+		return nil
+	}
+
+	var out bytes.Buffer
+
+	_ = lr.ReadLogs(ctx, containerID, exitLogTail, false, &out, &out)
+
+	perr := container.PlatformExitError(platform, out.String())
+	if perr == nil {
+		return nil
+	}
+
+	return architectureStartError(fn, perr)
 }
