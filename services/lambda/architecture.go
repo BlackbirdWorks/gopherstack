@@ -49,7 +49,11 @@ func architectureStartError(fn *FunctionConfiguration, err error) error {
 const exitLogTail = "20"
 
 // exitArchitectureError names the architecture when a failed container's output shows its binary cannot exec here.
-func (b *InMemoryBackend) exitArchitectureError(ctx context.Context, fn *FunctionConfiguration, containerID string) error {
+func (b *InMemoryBackend) exitArchitectureError(
+	ctx context.Context,
+	fn *FunctionConfiguration,
+	containerID string,
+) error {
 	lr, ok := b.docker.(container.LogReader)
 	platform := platformForArchitectures(fn.Architectures)
 

@@ -224,8 +224,8 @@ func TestInvokeSync_ExitedServerKeepsReplacement(t *testing.T) {
 }
 
 type logExitRuntime struct {
-	exitedRuntime
 	logs string
+	exitedRuntime
 }
 
 func (r *logExitRuntime) ReadLogs(_ context.Context, _, _ string, _ bool, stdout, _ io.Writer) error {
@@ -262,7 +262,10 @@ func TestInvoke_ExecFormatExitNamesArchitecture(t *testing.T) {
 		code    int
 		wantErr bool
 	}{
-		{name: "foreign arch exec format", arch: foreign, logs: "exec /bootstrap: exec format error\n", code: 255, wantErr: true},
+		{
+			name: "foreign arch exec format", arch: foreign,
+			logs: "exec /bootstrap: exec format error\n", code: 255, wantErr: true,
+		},
 		{name: "foreign arch other failure", arch: foreign, logs: "boom\n", code: 255},
 		{name: "host arch exec format", arch: hostArchitecture(), logs: "exec format error\n", code: 255},
 	}
@@ -271,7 +274,8 @@ func TestInvoke_ExecFormatExitNamesArchitecture(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			rt := &logExitRuntime{exitedRuntime: exitedRuntime{code: tt.code}, logs: tt.logs}
+			rt := &logExitRuntime{logs: tt.logs}
+			rt.code = tt.code
 			b := NewInMemoryBackend(rt, portalloctest.New(t, 10), DefaultSettings(), "000000000000", "us-east-1")
 			t.Cleanup(func() { b.Close(context.Background()) })
 

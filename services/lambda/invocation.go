@@ -15,13 +15,6 @@ import (
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 )
 
-// maxConcurrentInvocationLogs bounds the number of in-flight async log delivery
-// goroutines spawned by dispatchInvocationLog. When saturated, additional log
-// emissions are dropped (with a warn log) rather than queued, preventing
-// unbounded goroutine growth under high invocation throughput when the
-// CloudWatch Logs backend is slow or unavailable.
-const maxConcurrentInvocationLogs = 256
-
 // invocationChainKeyType is the context key type used to track the current Lambda invocation chain.
 // Its value is a []string of function names currently in the call stack.
 type invocationChainKeyType struct{}
@@ -264,24 +257,14 @@ func (b *InMemoryBackend) invokeSync(
 
 	functionError := classifyFunctionError(isError, result)
 
-	b.dispatchInvocationLog(context.WithoutCancel(ctx), fn.FunctionName, payload, result)
+	logTail := srv.logs.takeTail(reqID)
 
 	var logResult string
 	if logType == LogTypeTail {
-		logResult = base64.StdEncoding.EncodeToString([]byte(buildTailLog(reqID)))
+		logResult = base64.StdEncoding.EncodeToString([]byte(logTail))
 	}
 
 	return result, logResult, functionError, http.StatusOK, nil
-}
-
-// buildTailLog produces the base64-worthy CloudWatch-style log tail returned in
-// the X-Amz-Log-Result header when LogType=Tail is requested.
-func buildTailLog(reqID string) string {
-	return fmt.Sprintf(
-		"START RequestId: %s Version: $LATEST\nEND RequestId: %s\n"+
-			"REPORT RequestId: %s\tDuration: 1.00 ms\tBilled Duration: 1 ms\tMemory Size: 128 MB\tMax Memory Used: 64 MB\n",
-		reqID, reqID, reqID,
-	)
 }
 
 func (b *InMemoryBackend) invokeEvent(
@@ -445,6 +428,9 @@ func (b *InMemoryBackend) runAsyncInvocationRetryLoop(
 			// A container timeout means the process is hung; evict it so the next
 			// invocation gets a fresh container, matching the synchronous timeout path.
 			b.cleanupTimedOutRuntime(functionName, srv)
+			srv.logs.finish(b.ctx, currentInv.requestID, false, fmt.Sprintf(
+				"RequestId: %s Error: Task timed out after %.2f seconds", currentInv.requestID, timeout.Seconds()))
+
 			isError = true
 		}
 
@@ -464,14 +450,7 @@ func (b *InMemoryBackend) runAsyncInvocationRetryLoop(
 				success:         !isError,
 			}
 
-			if !isError {
-				b.dispatchInvocationLog(
-					b.ctx,
-					functionName,
-					inv.payload,
-					result.payload,
-				)
-			} else {
+			if isError {
 				log.Warn("lambda: async invocation failed after retries",
 					"function", functionName, "attempts", attempt+1)
 			}
@@ -694,92 +673,6 @@ func (b *InMemoryBackend) releaseConcurrencySlot(functionName string) {
 		if b.activeConcurrencies[functionName] == 0 {
 			delete(b.activeConcurrencies, functionName)
 		}
-	}
-}
-
-// dispatchInvocationLog asynchronously emits an invocation log entry. The
-// goroutine count is bounded by b.logSem; when saturated, the log is dropped
-// (best-effort observability) so a slow CloudWatch Logs backend cannot leak
-// goroutines under high invocation throughput.
-func (b *InMemoryBackend) dispatchInvocationLog(
-	ctx context.Context,
-	functionName string,
-	payload, result []byte,
-) {
-	// Capture the semaphore channel under the read lock so that a concurrent Reset()
-	// cannot replace b.logSem between the send and the goroutine's deferred release.
-	var sem chan struct{}
-
-	func() {
-		b.mu.RLock("dispatchInvocationLog.sem")
-		defer b.mu.RUnlock()
-
-		sem = b.logSem
-	}()
-
-	select {
-	case sem <- struct{}{}:
-	default:
-		logger.Load(ctx).WarnContext(ctx, "lambda: invocation log dropped: logSem saturated",
-			"function", functionName)
-
-		return
-	}
-
-	go func() {
-		defer func() { <-sem }()
-		b.pushInvocationLog(ctx, functionName, payload, result)
-	}()
-}
-
-// pushInvocationLog writes a minimal invocation log entry to CloudWatch Logs when a backend is set.
-func (b *InMemoryBackend) pushInvocationLog(
-	ctx context.Context,
-	functionName string,
-	_ []byte,
-	result []byte,
-) {
-	var cwl CWLogsBackend
-
-	func() {
-		b.mu.RLock("pushInvocationLog")
-		defer b.mu.RUnlock()
-
-		cwl = b.cwLogs
-	}()
-
-	if cwl == nil {
-		return
-	}
-
-	groupName := "/aws/lambda/" + functionName
-	streamName := time.Now().UTC().Format("2006/01/02") + "/[$LATEST]" + uuid.New().String()[:8]
-
-	if err := cwl.EnsureLogGroupAndStream(groupName, streamName); err != nil {
-		logger.Load(ctx).WarnContext(ctx, "pushInvocationLog: failed to ensure log group/stream",
-			"function", functionName, "error", err)
-
-		return
-	}
-
-	requestID := uuid.New().String()
-	report := "REPORT RequestId: " + requestID +
-		"\tDuration: 0.00 ms\tBilled Duration: 1 ms\tMemory Size: 128 MB\tMax Memory Used: 128 MB"
-	messages := []string{
-		"START RequestId: " + requestID + " Version: $LATEST",
-	}
-	if len(result) > 0 {
-		messages = append(messages, string(result))
-	}
-	messages = append(
-		messages,
-		"END RequestId: "+requestID,
-		report,
-	)
-
-	if err := cwl.PutLogLines(groupName, streamName, messages); err != nil {
-		logger.Load(ctx).WarnContext(ctx, "pushInvocationLog: failed to put log lines",
-			"function", functionName, "error", err)
 	}
 }
 

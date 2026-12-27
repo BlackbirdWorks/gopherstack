@@ -155,6 +155,7 @@ func (b *InMemoryBackend) attachContainer(srv *runtimeServer, containerID string
 	}
 
 	if ls, ok := b.docker.(container.LogStreamer); ok {
+		srv.logs.follow(ls, containerID)
 		srv.tel.setLogSource(func() { srv.startLogFollow(ls, containerID) })
 	}
 

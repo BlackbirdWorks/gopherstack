@@ -207,7 +207,10 @@ func TestPlatformExitError(t *testing.T) {
 		output   string
 		wantErr  bool
 	}{
-		{name: "foreign exec format", platform: nonNativePlatform(), output: "exec /bootstrap: exec format error\n", wantErr: true},
+		{
+			name: "foreign exec format", platform: nonNativePlatform(),
+			output: "exec /bootstrap: exec format error\n", wantErr: true,
+		},
 		{name: "foreign other output", platform: nonNativePlatform(), output: "segfault\n"},
 		{name: "native exec format", platform: "linux/" + runtime.GOARCH, output: "exec format error\n"},
 		{name: "no platform", output: "exec format error\n"},

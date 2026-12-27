@@ -58,6 +58,7 @@ type runtimeServer struct {
 	done           chan struct{}
 	exts           *extensionRegistry
 	tel            *telemetryHub
+	logs           *logRecorder
 	logCancel      atomic.Pointer[context.CancelFunc]
 	shutdownReason atomic.Pointer[string]
 	closing        chan struct{}
@@ -100,6 +101,7 @@ func newRuntimeServer(port int) *runtimeServer {
 
 		exts:    newExtensionRegistry(),
 		tel:     newTelemetryHub(),
+		logs:    newLogRecorder(),
 		closing: make(chan struct{}),
 		exited:  make(chan struct{}),
 	}
@@ -174,6 +176,8 @@ func (s *runtimeServer) stop(ctx context.Context) {
 		(*cancel)()
 	}
 
+	s.logs.stop()
+
 	if cancel := s.exitCancel.Load(); cancel != nil {
 		(*cancel)()
 	}
@@ -213,7 +217,7 @@ func (s *runtimeServer) invoke(
 	select {
 	case s.queue <- inv:
 	case <-s.exited:
-		return s.exitResult(reqID)
+		return s.exitResult(ctx, reqID)
 	case <-ctx.Done():
 		return nil, false, "", ctx.Err()
 	}
@@ -240,6 +244,8 @@ func (s *runtimeServer) awaitResult(
 		}
 
 		s.tel.timedOut(ctx, reqID, time.Now())
+		s.logs.finish(ctx, reqID, false,
+			fmt.Sprintf("RequestId: %s Error: Task timed out after %.2f seconds", reqID, timeout.Seconds()))
 
 		return nil, false, "", fmt.Errorf("%w after %s", ErrInvocationTimeout, timeout)
 	case <-s.exited:
@@ -251,7 +257,7 @@ func (s *runtimeServer) awaitResult(
 
 		s.pending.Delete(inv.requestID)
 
-		return s.exitResult(reqID)
+		return s.exitResult(ctx, reqID)
 	case <-ctx.Done():
 		if res, ok := s.lateResult(inv); ok {
 			return res.payload, res.isError, reqID, nil
@@ -291,7 +297,11 @@ func (s *runtimeServer) markExitedErr(code int, err error) {
 }
 
 // exitResult is the outcome of an invocation whose runtime exited.
-func (s *runtimeServer) exitResult(reqID string) ([]byte, bool, string, error) {
+func (s *runtimeServer) exitResult(ctx context.Context, reqID string) ([]byte, bool, string, error) {
+	s.logs.finish(ctx, reqID, true,
+		fmt.Sprintf("RequestId: %s Error: Runtime exited with error: exit status %d", reqID, s.exitCode.Load()),
+		"Runtime.ExitError")
+
 	if s.exitErr != nil {
 		return nil, false, "", s.exitErr
 	}
@@ -354,6 +364,7 @@ func (s *runtimeServer) handleNext(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Lambda-Runtime-Trace-Id", trace)
 		}
 
+		s.logs.begin(inv.requestID)
 		s.tel.invokeStarted(inv.requestID, trace, time.Now())
 		s.exts.fanoutInvoke(inv.requestID, inv.deadline, fnARN, trace)
 		w.Header().Set("Content-Type", "application/json")
@@ -426,6 +437,8 @@ func (s *runtimeServer) handleInvocationResult(w http.ResponseWriter, r *http.Re
 	s.tel.runtimeDone(requestID, action == statusError,
 		functionErrorType(r.Header.Get("Lambda-Runtime-Function-Error-Type"), body), len(body), readStart, readEnd)
 
+	s.logs.finish(r.Context(), requestID, false)
+
 	inv.result <- invocationResult{
 		payload:    body,
 		statusCode: http.StatusOK,
@@ -488,6 +501,8 @@ func (s *runtimeServer) failPending(body []byte) {
 		if !ok {
 			return true
 		}
+
+		s.logs.finish(context.Background(), inv.requestID, false)
 
 		select {
 		case inv.result <- invocationResult{payload: body, isError: true, statusCode: http.StatusOK}:

@@ -227,7 +227,7 @@ func createFunctionForTest(t *testing.T, h *lambda.Handler, fnName string) {
 //   - Parity: sweepESMs marks enabled ESMs whose function is missing as "PROBLEM"
 //   - Performance: withInvocationChain uses []string — verified via contain/len semantics
 //   - Leak: activeConcurrencies entries deleted when count reaches zero
-//   - Leak: cleanupSem and logSem replaced with fresh channels in Reset()
+//   - Leak: cleanupSem replaced with a fresh channel in Reset()
 
 // ---- helpers ----
 

@@ -260,6 +260,7 @@ func (b *InMemoryBackend) getOrCreateRuntime(
 	})
 
 	srv.configureTelemetry(fn)
+	srv.logs.configure(b.cwLogsBackend(), fn)
 
 	if startErr := srv.serve(ctx, ln); startErr != nil {
 		_ = ln.Close()
@@ -280,7 +281,7 @@ func (b *InMemoryBackend) getOrCreateRuntime(
 
 	srv.tel.initStart(time.Now())
 
-	env, credsExpire := b.buildContainerEnv(ctx, fn, port)
+	env, credsExpire := b.buildContainerEnv(ctx, fn, port, srv.logs.streamName())
 
 	zipDir, layerDirs, containerID, hotFP, containerErr := b.startRuntimeContainer(ctx, fn, env, srv)
 	if containerErr != nil {
