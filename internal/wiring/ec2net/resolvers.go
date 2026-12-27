@@ -1,4 +1,5 @@
-package app
+// Package ec2net wires services that resolve or validate EC2 network resources through the EC2 backend.
+package ec2net
 
 import (
 	"context"
@@ -19,19 +20,25 @@ import (
 	networkmanagerbackend "github.com/blackbirdworks/gopherstack/services/networkmanager"
 )
 
-// ec2Regions gives services that are not region-aware themselves a view over
+// Regions gives services that are not region-aware themselves a view over
 // every region's EC2 backend, home region first.
-type ec2Regions struct {
+type Regions struct {
 	handler *ec2backend.Handler
 }
 
-// any reports whether fn holds for some region's backend.
-func (r ec2Regions) any(fn func(ec2backend.Backend) bool) bool {
+// NewRegions returns a Regions over h.
+func NewRegions(h *ec2backend.Handler) Regions { return Regions{handler: h} }
+
+// Handler returns the underlying EC2 handler.
+func (r Regions) Handler() *ec2backend.Handler { return r.handler }
+
+// Any reports whether fn holds for some region's backend.
+func (r Regions) Any(fn func(ec2backend.Backend) bool) bool {
 	return slices.ContainsFunc(r.handler.RegionBackends(), fn)
 }
 
 // forARN returns the backend for the region named by arn, or the home backend.
-func (r ec2Regions) forARN(arn string) *ec2backend.InMemoryBackend {
+func (r Regions) forARN(arn string) *ec2backend.InMemoryBackend {
 	bk, _ := r.handler.BackendFor(common.ARNRegion(arn)).(*ec2backend.InMemoryBackend)
 
 	return bk
@@ -40,15 +47,15 @@ func (r ec2Regions) forARN(arn string) *ec2backend.InMemoryBackend {
 // directConnectEC2ResolverAdapter adapts the EC2 backend to the
 // directconnect.EC2GatewayResolver interface.
 type directConnectEC2ResolverAdapter struct {
-	regions ec2Regions
+	regions Regions
 }
 
 func (a *directConnectEC2ResolverAdapter) ResolveVpnGateway(id string) bool {
-	return a.regions.any(func(b ec2backend.Backend) bool { return len(b.DescribeVpnGateways([]string{id})) > 0 })
+	return a.regions.Any(func(b ec2backend.Backend) bool { return len(b.DescribeVpnGateways([]string{id})) > 0 })
 }
 
 func (a *directConnectEC2ResolverAdapter) ResolveTransitGateway(id string) bool {
-	return a.regions.any(func(b ec2backend.Backend) bool { return len(b.DescribeTransitGateways([]string{id})) > 0 })
+	return a.regions.Any(func(b ec2backend.Backend) bool { return len(b.DescribeTransitGateways([]string{id})) > 0 })
 }
 
 func (a *directConnectEC2ResolverAdapter) VirtualGateways() []string {
@@ -76,7 +83,7 @@ func wireDirectConnectEC2(directconnectReg, ec2Reg service.Registerable) {
 		return
 	}
 
-	directconnectH.Backend.SetEC2GatewayResolver(&directConnectEC2ResolverAdapter{regions: ec2Regions{handler: ec2H}})
+	directconnectH.Backend.SetEC2GatewayResolver(&directConnectEC2ResolverAdapter{regions: NewRegions(ec2H)})
 }
 
 // arnResourceID extracts the trailing resource-id segment of an ARN's
@@ -95,7 +102,7 @@ func arnResourceID(arnStr string) string {
 // networkManagerEC2ResolverAdapter adapts the EC2 backend to the
 // networkmanager.EC2Resolver interface.
 type networkManagerEC2ResolverAdapter struct {
-	regions ec2Regions
+	regions Regions
 }
 
 func (a *networkManagerEC2ResolverAdapter) ResolveVpc(vpcArn string) bool {
@@ -336,7 +343,7 @@ func wireNetworkManagerEC2(networkmanagerReg, ec2Reg service.Registerable) {
 		return
 	}
 
-	networkmanagerH.Backend.SetEC2Resolver(&networkManagerEC2ResolverAdapter{regions: ec2Regions{handler: ec2H}})
+	networkmanagerH.Backend.SetEC2Resolver(&networkManagerEC2ResolverAdapter{regions: NewRegions(ec2H)})
 }
 
 // networkManagerDirectConnectResolverAdapter adapts the DirectConnect
@@ -373,19 +380,19 @@ func wireNetworkManagerDirectConnect(networkmanagerReg, directconnectReg service
 
 // elbEC2ResolverAdapter adapts the EC2 backend to the elb.EC2Resolver interface.
 type elbEC2ResolverAdapter struct {
-	regions ec2Regions
+	regions Regions
 }
 
 func (a *elbEC2ResolverAdapter) SecurityGroupExists(id string) bool {
-	return a.regions.any(func(b ec2backend.Backend) bool { return len(b.DescribeSecurityGroups([]string{id})) > 0 })
+	return a.regions.Any(func(b ec2backend.Backend) bool { return len(b.DescribeSecurityGroups([]string{id})) > 0 })
 }
 
 func (a *elbEC2ResolverAdapter) SubnetExists(id string) bool {
-	return a.regions.any(func(b ec2backend.Backend) bool { return len(b.DescribeSubnets([]string{id})) > 0 })
+	return a.regions.Any(func(b ec2backend.Backend) bool { return len(b.DescribeSubnets([]string{id})) > 0 })
 }
 
 func (a *elbEC2ResolverAdapter) InstanceExists(id string) bool {
-	return a.regions.any(func(b ec2backend.Backend) bool { return len(b.DescribeInstances([]string{id}, "")) > 0 })
+	return a.regions.Any(func(b ec2backend.Backend) bool { return len(b.DescribeInstances([]string{id}, "")) > 0 })
 }
 
 func (a *elbEC2ResolverAdapter) InstanceStateName(id string) (string, bool) {
@@ -394,7 +401,7 @@ func (a *elbEC2ResolverAdapter) InstanceStateName(id string) (string, bool) {
 		found bool
 	)
 
-	a.regions.any(func(b ec2backend.Backend) bool {
+	a.regions.Any(func(b ec2backend.Backend) bool {
 		if insts := b.DescribeInstances([]string{id}, ""); len(insts) > 0 {
 			name, found = insts[0].State.Name, true
 		}
@@ -518,7 +525,7 @@ func wireELBCrossService(elbReg, ec2Reg, acmReg, iamReg service.Registerable) {
 	}
 
 	if ec2H, ec2Ok := ec2Reg.(*ec2backend.Handler); ec2Ok {
-		elbBk.SetEC2Resolver(&elbEC2ResolverAdapter{regions: ec2Regions{handler: ec2H}})
+		elbBk.SetEC2Resolver(&elbEC2ResolverAdapter{regions: NewRegions(ec2H)})
 	}
 
 	var acmBk *acmbackend.InMemoryBackend
@@ -588,7 +595,7 @@ func wireELBv2CrossService(elbv2Reg, ec2Reg, acmReg, iamReg service.Registerable
 	}
 
 	if ec2H, ec2Ok := ec2Reg.(*ec2backend.Handler); ec2Ok {
-		elbv2Bk.SetEC2Resolver(&elbEC2ResolverAdapter{regions: ec2Regions{handler: ec2H}})
+		elbv2Bk.SetEC2Resolver(&elbEC2ResolverAdapter{regions: NewRegions(ec2H)})
 	}
 
 	var acmBk *acmbackend.InMemoryBackend
@@ -608,7 +615,7 @@ func wireELBv2CrossService(elbv2Reg, ec2Reg, acmReg, iamReg service.Registerable
 
 // efsEC2ResolverAdapter adapts the EC2 backend to the efs.EC2Resolver interface.
 type efsEC2ResolverAdapter struct {
-	regions ec2Regions
+	regions Regions
 }
 
 func (a *efsEC2ResolverAdapter) subnet(id string) *ec2backend.Subnet {
@@ -667,7 +674,7 @@ func (a *efsEC2ResolverAdapter) SubnetFreeAddresses(id string) int {
 
 // inspector2AMIAdapter lets Inspector2 on-demand scans resolve AMIs from EC2.
 type inspector2AMIAdapter struct {
-	regions ec2Regions
+	regions Regions
 }
 
 func (a *inspector2AMIAdapter) LookupAMI(region, imageID string) (inspector2backend.AMIInfo, bool) {
@@ -697,7 +704,7 @@ func wireInspector2AMIResolver(inspectorReg, ec2Reg service.Registerable) {
 		return
 	}
 
-	adapter := &inspector2AMIAdapter{regions: ec2Regions{handler: ec2H}}
+	adapter := &inspector2AMIAdapter{regions: NewRegions(ec2H)}
 
 	for _, b := range inspectorH.RegionBackends() {
 		if bk, isMem := b.(*inspector2backend.InMemoryBackend); isMem {
@@ -721,5 +728,5 @@ func wireEFSCrossService(efsReg, ec2Reg service.Registerable) {
 		return
 	}
 
-	efsH.Backend.SetEC2Resolver(&efsEC2ResolverAdapter{regions: ec2Regions{handler: ec2H}})
+	efsH.Backend.SetEC2Resolver(&efsEC2ResolverAdapter{regions: NewRegions(ec2H)})
 }

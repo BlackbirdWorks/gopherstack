@@ -1,6 +1,7 @@
-package app
+package ec2net
 
 import (
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	ec2backend "github.com/blackbirdworks/gopherstack/services/ec2"
 	vpclatticebackend "github.com/blackbirdworks/gopherstack/services/vpclattice"
@@ -58,5 +59,6 @@ func wireVPCLatticeEndpoints(latticeReg, ec2Reg service.Registerable) {
 		return
 	}
 
-	latticeBk.SetEndpointDirectory(&latticeEndpointDirectory{ec2: regionalEC2Backend(ec2H, home)})
+	regional := common.RegionalBackend[*ec2backend.InMemoryBackend](ec2H.BackendFor, home)
+	latticeBk.SetEndpointDirectory(&latticeEndpointDirectory{ec2: regional})
 }

@@ -111,13 +111,7 @@ func (a *sfnGlueAdapter) SFNStartJobRun(
 func regionalEC2Backend(
 	h *ec2backend.Handler, home *ec2backend.InMemoryBackend,
 ) func(string) *ec2backend.InMemoryBackend {
-	return func(region string) *ec2backend.InMemoryBackend {
-		if bk, ok := regionpeers.Backend[*ec2backend.InMemoryBackend](h.BackendFor, region); ok {
-			return bk
-		}
-
-		return home
-	}
+	return common.RegionalBackend[*ec2backend.InMemoryBackend](h.BackendFor, home)
 }
 
 // regionalELBv2Backend maps a region to its ELBv2 backend, falling back to home.

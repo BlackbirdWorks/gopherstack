@@ -6,6 +6,7 @@ import (
 
 	"github.com/blackbirdworks/gopherstack/dashboard"
 	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
+	wiringec2net "github.com/blackbirdworks/gopherstack/internal/wiring/ec2net"
 	wiringgcp "github.com/blackbirdworks/gopherstack/internal/wiring/gcp"
 	wiringoci "github.com/blackbirdworks/gopherstack/internal/wiring/oci"
 	"github.com/blackbirdworks/gopherstack/internal/wiring/rgtapi"
@@ -112,7 +113,7 @@ func wireCrossServiceDependencies(
 	wireCWLogsMetricEmitters(byName)
 	wireServiceMetrics(appCtx.JanitorCtx, byName)
 	wireRDSAutoPauseMetrics(appCtx.JanitorCtx, byName)
-	wireInspector2AMIResolver(byName["Inspector2"], byName["EC2"])
+	wiringec2net.WireInspector2AMI(byName)
 	wireS3VectorsLogTargets(byName["S3Vectors"], byName["S3"])
 	wireStorageAndSecretsIntegrations(byName)
 	wireAppSyncAndStreamsIntegrations(byName, sigV4SecretOf(appCtx))
@@ -278,11 +279,6 @@ func wireDAXDynamoDB(ctx context.Context, daxReg, ddbReg service.Registerable) {
 	daxH.SetDynamoDBBackend(db)
 }
 
-func wireNetworkManager(byName map[string]service.Registerable) {
-	wireNetworkManagerEC2(byName["NetworkManager"], byName["EC2"])
-	wireNetworkManagerDirectConnect(byName["NetworkManager"], byName["DirectConnect"])
-}
-
 // wireComputeAndObservabilityIntegrations wires Lambda async destinations,
 // CloudWatch alarm/infra actions, Auto Scaling/ECS ELBv2 target
 // registration, and CloudWatch Logs delivery from Lambda.
@@ -406,29 +402,15 @@ func wireComputeAndObservabilityIntegrations(appCtx *service.AppContext, byName 
 	// GatewayId/VirtualGatewayId are validated against real (mock) EC2
 	// VpnGateway/TransitGateway records, and DescribeVirtualGateways proxies
 	// EC2's own VpnGateway list instead of maintaining a duplicate store.
-	wireDirectConnectEC2(byName["DirectConnect"], byName["EC2"])
+	wiringec2net.WireGatewayResolvers(byName)
 
-	// Wire Network Manager → EC2/DirectConnect so cross-service ARNs
-	// (CustomerGatewayArn/TransitGatewayArn/TransitGatewayConnectPeerArn/
-	// VpcArn/SubnetArns/VpnConnectionArn/TransitGatewayRouteTableArn/
-	// DirectConnectGatewayArn) are validated against real backend state
-	// instead of accepted as opaque strings, and StartRouteAnalysis can walk
-	// real EC2 Transit Gateway route-table state.
-	wireNetworkManager(byName)
 	wireSageMakerMonitoredTraffic(byName)
 
 	// Wire ELB (Classic) → EC2/ACM/IAM so ApplySecurityGroupsToLoadBalancer/
 	// AttachLoadBalancerToSubnets validate SecurityGroups/Subnets against
 	// real EC2 state, and HTTPS/SSL listeners validate SSLCertificateId
 	// against real ACM/IAM certificates, instead of accepting any string.
-	wireELBCrossService(byName["ELB"], byName["EC2"], byName["ACM"], byName["IAM"])
-	wireELBv2CrossService(byName["ELBv2"], byName["EC2"], byName["ACM"], byName["IAM"])
-
-	// Wire EFS → EC2 so CreateMountTarget validates its SubnetId against
-	// real EC2 state and enforces the documented "one VPC, one mount target
-	// per Availability Zone" placement rule, instead of accepting any subnet
-	// ID and deriving a synthetic AZ/VPC that never conflicts.
-	wireEFSCrossService(byName["EFS"], byName["EC2"])
+	wiringec2net.WireLoadBalancersAndEFS(byName)
 }
 
 // wireCWLogsMetricEmitters wires CloudWatch Logs metric filters to emit CloudWatch metrics.
@@ -751,7 +733,7 @@ func registerCloudFormationAndDashboard(
 	wireACMOrganizations(byName)
 	wireQuotaAndObservabilityOrganizations(byName)
 
-	wireVPCLatticeEndpoints(byName["VPCLattice"], byName["EC2"])
+	wiringec2net.WireVPCLatticeEndpoints(byName)
 
 	if cli, ok := appCtx.Config.(*CLI); ok {
 		cli.cloudFormationHandler = cfnSvc

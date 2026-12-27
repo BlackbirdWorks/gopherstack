@@ -1,4 +1,4 @@
-package app
+package ec2net
 
 import (
 	"context"
@@ -59,7 +59,7 @@ func (r firewallReferenceResolver) ResourceGroupCIDRCount(groupARN string) (int,
 }
 
 func (r firewallReferenceResolver) collectMemberIPs(region, resourceARN string, addrs map[string]struct{}) {
-	ec2b := r.regions.handler.BackendFor(region)
+	ec2b := r.regions.Handler().BackendFor(region)
 
 	if _, id, ok := strings.Cut(resourceARN, ":instance/"); ok {
 		for _, in := range ec2b.DescribeInstances([]string{id}, "") {
