@@ -1,6 +1,7 @@
 package app
 
 import (
+	"github.com/blackbirdworks/gopherstack/internal/wiring/ec2net"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	cloudhsmv2backend "github.com/blackbirdworks/gopherstack/services/cloudhsmv2"
 	ec2backend "github.com/blackbirdworks/gopherstack/services/ec2"
@@ -8,10 +9,10 @@ import (
 )
 
 // cloudHSMNetwork backs CloudHSM clusters with EC2 subnets, security groups and HSM network interfaces.
-type cloudHSMNetwork struct{ regions ec2Regions }
+type cloudHSMNetwork struct{ regions ec2net.Regions }
 
 func (n cloudHSMNetwork) backend(region string) ec2backend.Backend {
-	return n.regions.handler.BackendFor(region)
+	return n.regions.Handler().BackendFor(region)
 }
 
 func (n cloudHSMNetwork) SubnetInfo(region string, ids []string) map[string]cloudhsmv2backend.Subnet {
@@ -86,7 +87,7 @@ func wireCloudHSMNetwork(byName map[string]service.Registerable) {
 	}
 
 	if h, hok := byName["CloudHSMV2"].(*cloudhsmv2backend.Handler); hok {
-		h.Backend.SetNetwork(cloudHSMNetwork{regions: ec2Regions{handler: ec2H}})
+		h.Backend.SetNetwork(cloudHSMNetwork{regions: ec2net.NewRegions(ec2H)})
 	}
 }
 

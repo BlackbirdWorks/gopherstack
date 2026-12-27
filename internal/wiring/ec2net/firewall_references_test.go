@@ -1,4 +1,4 @@
-package app
+package ec2net
 
 import (
 	"log/slog"
@@ -7,8 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
-	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
+	"github.com/blackbirdworks/gopherstack/pkgs/config"
 	"github.com/blackbirdworks/gopherstack/pkgs/portalloc/portalloctest"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	ec2backend "github.com/blackbirdworks/gopherstack/services/ec2"
@@ -16,20 +15,33 @@ import (
 	resourcegroupsbackend "github.com/blackbirdworks/gopherstack/services/resourcegroups"
 )
 
+type testConfig struct{ cfg *config.GlobalConfig }
+
+func (c testConfig) GetGlobalConfig() *config.GlobalConfig { return c.cfg }
+
 func TestFirewallReferenceResolver(t *testing.T) {
 	t.Parallel()
 
-	cli := &CLI{AccountID: "000000000000", Region: "us-east-1"}
-	cli.faultStore = chaos.NewFaultStore()
+	appCtx := &service.AppContext{
+		Logger:     slog.Default(),
+		Config:     testConfig{cfg: config.NewGlobalConfig("000000000000", "us-east-1", 0, 0, false, 0)},
+		JanitorCtx: t.Context(),
+		PortAlloc:  portalloctest.New(t, 100),
+	}
 
-	services, err := initializeServicesT(t, &service.AppContext{
-		Logger: slog.Default(), Config: cli, JanitorCtx: t.Context(), PortAlloc: portalloctest.New(t, 100),
-	})
-	require.NoError(t, err)
+	byName := map[string]service.Registerable{}
 
-	byName := common.ServiceByName(services)
+	for name, p := range map[string]service.Provider{
+		"EC2": &ec2backend.Provider{}, "ECS": &ecsbackend.Provider{}, "ResourceGroups": &resourcegroupsbackend.Provider{},
+	} {
+		svc, err := p.Init(appCtx)
+		require.NoError(t, err)
+
+		byName[name] = svc
+	}
+
 	res := firewallReferences(
-		ec2SubnetAdapter{regions: ec2Regions{handler: byName["EC2"].(*ec2backend.Handler)}},
+		ec2SubnetAdapter{regions: Regions{handler: byName["EC2"].(*ec2backend.Handler)}},
 		byName,
 	)
 
