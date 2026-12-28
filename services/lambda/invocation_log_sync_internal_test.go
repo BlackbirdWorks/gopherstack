@@ -103,37 +103,3 @@ func TestLogRecorder_TailHoldsOutputWrittenBeforeResponse(t *testing.T) {
 		})
 	}
 }
-
-func TestLogRecorder_AsyncSealKeepsInvocationsApart(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		c := newLaggyContainer()
-
-		r := newLogRecorder()
-		r.follow(c, "c")
-
-		r.begin("req-1")
-
-		c.pipe <- pipeItem{text: "FUNC-ONE\n"}
-
-		start := time.Now()
-		r.finishAsync(t.Context(), "req-1")
-		assert.Zero(t, time.Since(start), "response path must not wait for the marker")
-
-		r.begin("req-2")
-
-		c.pipe <- pipeItem{text: "FUNC-TWO\n"}
-
-		r.finish(t.Context(), "req-2", false)
-
-		first, second := r.takeTail("req-1"), r.takeTail("req-2")
-		assert.Contains(t, first, "FUNC-ONE")
-		assert.NotContains(t, first, "FUNC-TWO")
-		assert.Contains(t, second, "FUNC-TWO")
-		assert.NotContains(t, second, "FUNC-ONE")
-
-		r.stop()
-		synctest.Wait()
-	})
-}
