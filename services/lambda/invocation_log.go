@@ -38,6 +38,10 @@ const (
 	defaultLogMemoryMB = 128
 	// logStreamIDLen is the length of the execution environment id in a log stream name.
 	logStreamIDLen = 32
+	// logSyncMarker prefixes the lines finish writes into the container's own output pipes to learn the
+	// follow has read everything the function wrote before it responded.
+	logSyncMarker = "\x1egopherstack-sync\x1e"
+	logSyncScript = `printf '%s\n' "$1" >/proc/1/fd/1 && printf '%s\n' "$2" >/proc/1/fd/2`
 )
 
 // invocationLog is the log of one in-flight invocation.
@@ -51,26 +55,29 @@ type invocationLog struct {
 // logRecorder writes a function's container output and invocation START/END/REPORT lines to one CloudWatch log
 // stream and keeps each invocation's tail for LogResult.
 type logRecorder struct {
-	mu         *lockmetrics.RWMutex
-	cwl        CWLogsBackend
-	cur        *invocationLog
-	wake       chan struct{}
-	followDone chan struct{}
-	asm        []*lineAssembler
-	tails      map[string]string
-	cancel     context.CancelFunc
-	group      string
-	stream     string
-	version    string
-	loose      []string
-	tailOrder  []string
-	pending    []string
-	memoryMB   int
-	looseSize  int
-	draining   bool
-	streamOK   bool
-	stopped    bool
-	followEnd  bool
+	mu          *lockmetrics.RWMutex
+	cwl         CWLogsBackend
+	cur         *invocationLog
+	wake        chan struct{}
+	followDone  chan struct{}
+	asm         []*lineAssembler
+	execer      container.Execer
+	syncSeen    map[string]bool
+	containerID string
+	tails       map[string]string
+	cancel      context.CancelFunc
+	group       string
+	stream      string
+	version     string
+	loose       []string
+	tailOrder   []string
+	pending     []string
+	memoryMB    int
+	looseSize   int
+	draining    bool
+	streamOK    bool
+	stopped     bool
+	followEnd   bool
 }
 
 func newLogRecorder() *logRecorder {
@@ -116,6 +123,8 @@ func (r *logRecorder) follow(ls container.LogStreamer, containerID string) {
 
 	r.mu.Lock("follow")
 	r.cancel, r.followDone, r.followEnd = cancel, done, false
+	r.containerID, r.syncSeen = containerID, map[string]bool{}
+	r.execer, _ = ls.(container.Execer)
 	r.asm = []*lineAssembler{out, errw}
 	r.mu.Unlock()
 
@@ -181,12 +190,22 @@ func (r *logRecorder) linesLocked(lines []string) {
 			l = rest
 		}
 
+		if i := strings.Index(l, logSyncMarker); i >= 0 {
+			if _, waiting := r.syncSeen[l[i:]]; waiting {
+				r.syncSeen[l[i:]] = true
+			}
+
+			l = l[:i]
+		}
+
 		if l != "" {
 			kept = append(kept, l)
 		}
 	}
 
 	if len(kept) == 0 {
+		r.wakeLocked()
+
 		return
 	}
 
@@ -197,6 +216,10 @@ func (r *logRecorder) linesLocked(lines []string) {
 	}
 
 	r.queueLocked(kept...)
+	r.wakeLocked()
+}
+
+func (r *logRecorder) wakeLocked() {
 	close(r.wake)
 	r.wake = make(chan struct{})
 }
@@ -313,6 +336,10 @@ func (r *logRecorder) settle(ctx context.Context, untilEOF bool) {
 	r.mu.RUnlock()
 
 	if done == nil {
+		return
+	}
+
+	if !untilEOF && r.awaitSyncMarkers(ctx, done) {
 		return
 	}
 
@@ -511,4 +538,58 @@ func chunkLine(line []byte) []string {
 	}
 
 	return append(out, string(line))
+}
+
+// awaitSyncMarkers writes a marker into each of the container's output pipes and waits for the follow to read
+// both back; pipes are ordered, so everything written before them has then arrived. False means no marker was sent.
+func (r *logRecorder) awaitSyncMarkers(ctx context.Context, done <-chan struct{}) bool {
+	r.mu.RLock("awaitSyncMarkers")
+	x, id := r.execer, r.containerID
+	r.mu.RUnlock()
+
+	if x == nil {
+		return false
+	}
+
+	tok := logSyncMarker + uuid.NewString()
+	outMark, errMark := tok+"1", tok+"2"
+
+	r.mu.Lock("awaitSyncMarkers.register")
+	r.syncSeen[outMark], r.syncSeen[errMark] = false, false
+	r.mu.Unlock()
+
+	defer func() {
+		r.mu.Lock("awaitSyncMarkers.release")
+		delete(r.syncSeen, outMark)
+		delete(r.syncSeen, errMark)
+		r.mu.Unlock()
+	}()
+
+	res, err := x.Exec(ctx, id, []string{shellPath, "-c", logSyncScript, shellPath, outMark, errMark})
+	if err != nil || res.ExitCode != 0 {
+		return false
+	}
+
+	limit := time.NewTimer(logSettleMax)
+	defer limit.Stop()
+
+	for {
+		r.mu.RLock("awaitSyncMarkers.check")
+		seen, wake2 := r.syncSeen[outMark] && r.syncSeen[errMark], r.wake
+		r.mu.RUnlock()
+
+		if seen {
+			return true
+		}
+
+		select {
+		case <-wake2:
+		case <-done:
+			return true
+		case <-limit.C:
+			return true
+		case <-ctx.Done():
+			return true
+		}
+	}
 }

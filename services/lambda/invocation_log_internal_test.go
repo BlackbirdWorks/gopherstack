@@ -433,3 +433,7 @@ func requestIDOf(line string) string {
 
 	return id
 }
+
+func (r *scriptRuntime) Exec(context.Context, string, []string) (container.ExecResult, error) {
+	return container.ExecResult{}, container.ErrExecUnsupported
+}
