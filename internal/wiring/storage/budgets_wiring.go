@@ -1,4 +1,4 @@
-package app
+package storage
 
 import (
 	"context"
@@ -8,14 +8,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/labstack/echo/v5"
-
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	budgetsbackend "github.com/blackbirdworks/gopherstack/services/budgets"
 	cebackend "github.com/blackbirdworks/gopherstack/services/ce"
 	iambackend "github.com/blackbirdworks/gopherstack/services/iam"
 	organizationsbackend "github.com/blackbirdworks/gopherstack/services/organizations"
-	pricingbackend "github.com/blackbirdworks/gopherstack/services/pricing"
 	sesbackend "github.com/blackbirdworks/gopherstack/services/ses"
 	snsbackend "github.com/blackbirdworks/gopherstack/services/sns"
 	ssmbackend "github.com/blackbirdworks/gopherstack/services/ssm"
@@ -323,15 +320,6 @@ func wireBudgets(byName map[string]service.Registerable) {
 	x.org, _ = byName["Organizations"].(*organizationsbackend.Handler)
 	x.ssm, _ = byName["SSM"].(*ssmbackend.Handler)
 	h.Backend.SetActionExecutor(x)
-}
-
-// registerPricingEndpoints serves the price list files that GetPriceListFileUrl points at.
-func registerPricingEndpoints(e *echo.Echo, services []service.Registerable) {
-	for _, svc := range services {
-		if h, ok := svc.(*pricingbackend.Handler); ok {
-			e.GET(pricingbackend.FilePathPattern, h.ServePriceListFile)
-		}
-	}
 }
 
 func ssmDocument(subType string, reverse bool) string {

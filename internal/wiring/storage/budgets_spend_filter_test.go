@@ -1,47 +1,57 @@
-package app
+package storage
 
 import (
 	"testing"
 	"time"
 
+	cebackend "github.com/blackbirdworks/gopherstack/services/ce"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	cebackend "github.com/blackbirdworks/gopherstack/services/ce"
+	budgetsbackend "github.com/blackbirdworks/gopherstack/services/budgets"
 )
 
-func TestCECostSourceCarriesLedgerDimensions(t *testing.T) {
+func TestBudgetsSpendFilterCarriesCategoryAndProductAttributes(t *testing.T) {
 	t.Parallel()
 
-	b := cebackend.NewInMemoryBackend("123456789012", "us-east-1")
-	day := time.Now().UTC().AddDate(0, 0, -2).Truncate(24 * time.Hour)
-	b.RecordCharge(cebackend.CostEntry{
-		Date: day.Format("2006-01-02"), Service: "Amazon Elastic Compute Cloud - Compute", Region: "us-east-1",
-		Account: "123456789012", ChargeType: "Tax", AvailabilityZone: "us-east-1b", Operation: "RunInstances",
-		Tags: map[string]string{"team": "blue"}, UnblendedCost: 3,
-	})
-
-	lines := ceCostSource{ce: b}.CostLines(day, day.AddDate(0, 0, 1))
-
-	var tax, usage int
-
-	for _, l := range lines {
-		switch l.ChargeType {
-		case "Tax":
-			tax++
-
-			assert.Equal(t, "us-east-1b", l.AvailabilityZone)
-			assert.Equal(t, "blue", l.Tags["team"])
-			assert.InDelta(t, 3, l.Unblended, 1e-9)
-		case "":
-			usage++
-		}
+	tests := []struct {
+		expr *budgetsbackend.Expression
+		name string
+	}{
+		{
+			name: "cost_categories",
+			expr: &budgetsbackend.Expression{CostCategories: &budgetsbackend.ValuesFilter{
+				Key: "Team", Values: []string{"blue"}, MatchOptions: []string{"EQUALS"},
+			}},
+		},
+		{
+			name: "product_attributes",
+			expr: &budgetsbackend.Expression{ProductAttributes: &budgetsbackend.ValuesFilter{
+				Key: "model", Values: []string{"Claude"},
+			}},
+		},
 	}
 
-	require.Equal(t, 1, tax)
-	assert.Positive(t, usage)
-}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
+			got := budgetsSpendFilter(&budgetsbackend.Expression{And: []budgetsbackend.Expression{*tc.expr}})
+			require.Len(t, got.And, 1)
+
+			switch {
+			case tc.expr.CostCategories != nil:
+				require.NotNil(t, got.And[0].CostCategories)
+				assert.Equal(t, "Team", got.And[0].CostCategories.Key)
+				assert.Equal(t, []string{"blue"}, got.And[0].CostCategories.Values)
+			default:
+				require.NotNil(t, got.And[0].ProductAttributes)
+				assert.Equal(t, "model", got.And[0].ProductAttributes.Key)
+			}
+		})
+	}
+}
 func TestBudgetsCESpendLedgerDimensionsAndChargeTypes(t *testing.T) {
 	t.Parallel()
 
