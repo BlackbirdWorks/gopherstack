@@ -6,7 +6,7 @@ import (
 
 // CreateBucketMetadataConfiguration stores the metadata configuration for a bucket.
 func (b *InMemoryBackend) CreateBucketMetadataConfiguration(
-	_ context.Context,
+	ctx context.Context,
 	bucketName, configXML string,
 ) error {
 	b.mu.RLock("CreateBucketMetadataConfiguration")
@@ -18,19 +18,19 @@ func (b *InMemoryBackend) CreateBucketMetadataConfiguration(
 	}
 
 	bucket.mu.Lock("CreateBucketMetadataConfiguration")
-	defer bucket.mu.Unlock()
 
 	bucket.MetadataConfig = configXML
 	bucket.MetadataInventoryTableConfig = ""
 	bucket.MetadataJournalTableConfig = ""
 	bucket.MetadataAnnotationTableConfig = ""
+	bucket.mu.Unlock()
 
-	return nil
+	return b.provisionMetadataTables(ctx, bucketName)
 }
 
 // GetBucketMetadataConfiguration returns the metadata configuration for a bucket.
 func (b *InMemoryBackend) GetBucketMetadataConfiguration(
-	_ context.Context,
+	ctx context.Context,
 	bucketName string,
 ) (string, error) {
 	b.mu.RLock("GetBucketMetadataConfiguration")
@@ -41,27 +41,20 @@ func (b *InMemoryBackend) GetBucketMetadataConfiguration(
 		return "", err
 	}
 
-	bucket.mu.RLock("GetBucketMetadataConfiguration")
-	defer bucket.mu.RUnlock()
-
-	if bucket.MetadataConfig == "" {
-		return "", ErrNoMetadataConfig
-	}
-
-	account := bucket.OwnerAccountID
-	if account == "" {
-		account = mockAccountID
+	cfg, err := b.metadataConfigSnapshot(bucket, "GetBucketMetadataConfiguration")
+	if err != nil {
+		return "", err
 	}
 
 	return buildMetadataConfigurationResult(
-		bucket.Region, account, bucketName, bucket.MetadataConfig,
-		bucket.MetadataInventoryTableConfig, bucket.MetadataJournalTableConfig, bucket.MetadataAnnotationTableConfig,
+		cfg.region, cfg.account, bucketName, cfg.create,
+		cfg.inventory, cfg.journal, cfg.annotation, b.ensureMetadataTables(ctx, bucketName, cfg),
 	)
 }
 
 // DeleteBucketMetadataConfiguration clears the metadata configuration for a bucket.
 func (b *InMemoryBackend) DeleteBucketMetadataConfiguration(
-	_ context.Context,
+	ctx context.Context,
 	bucketName string,
 ) error {
 	b.mu.RLock("DeleteBucketMetadataConfiguration")
@@ -73,14 +66,14 @@ func (b *InMemoryBackend) DeleteBucketMetadataConfiguration(
 	}
 
 	bucket.mu.Lock("DeleteBucketMetadataConfiguration")
-	defer bucket.mu.Unlock()
-
+	region := bucket.Region
 	bucket.MetadataConfig = ""
 	bucket.MetadataInventoryTableConfig = ""
 	bucket.MetadataJournalTableConfig = ""
 	bucket.MetadataAnnotationTableConfig = ""
+	bucket.mu.Unlock()
 
-	return nil
+	return b.releaseMetadataTables(ctx, region, bucketName)
 }
 
 // CreateBucketMetadataTableConfiguration stores the metadata table configuration for a bucket.
@@ -151,7 +144,7 @@ func (b *InMemoryBackend) DeleteBucketMetadataTableConfiguration(
 // UpdateBucketMetadataInventoryTableConfig stores the metadata inventory table
 // configuration XML for an S3 Tables bucket.
 func (b *InMemoryBackend) UpdateBucketMetadataInventoryTableConfig(
-	_ context.Context,
+	ctx context.Context,
 	bucketName, configXML string,
 ) error {
 	b.mu.RLock("UpdateBucketMetadataInventoryTableConfig")
@@ -163,17 +156,16 @@ func (b *InMemoryBackend) UpdateBucketMetadataInventoryTableConfig(
 	}
 
 	bucket.mu.Lock("UpdateBucketMetadataInventoryTableConfig")
-	defer bucket.mu.Unlock()
-
 	bucket.MetadataInventoryTableConfig = configXML
+	bucket.mu.Unlock()
 
-	return nil
+	return b.provisionMetadataTables(ctx, bucketName)
 }
 
 // UpdateBucketMetadataJournalTableConfig stores the metadata journal table
 // configuration XML for an S3 Tables bucket.
 func (b *InMemoryBackend) UpdateBucketMetadataJournalTableConfig(
-	_ context.Context,
+	ctx context.Context,
 	bucketName, configXML string,
 ) error {
 	b.mu.RLock("UpdateBucketMetadataJournalTableConfig")
@@ -185,11 +177,10 @@ func (b *InMemoryBackend) UpdateBucketMetadataJournalTableConfig(
 	}
 
 	bucket.mu.Lock("UpdateBucketMetadataJournalTableConfig")
-	defer bucket.mu.Unlock()
-
 	bucket.MetadataJournalTableConfig = configXML
+	bucket.mu.Unlock()
 
-	return nil
+	return b.provisionMetadataTables(ctx, bucketName)
 }
 
 // UpdateBucketMetadataAnnotationTableConfig stores the annotation table
@@ -201,7 +192,7 @@ func (b *InMemoryBackend) UpdateBucketMetadataJournalTableConfig(
 // if at all, nested inside GetBucketMetadataConfiguration's body, matching
 // how the sibling inventory/journal table configs already behave here.
 func (b *InMemoryBackend) UpdateBucketMetadataAnnotationTableConfig(
-	_ context.Context,
+	ctx context.Context,
 	bucketName, configXML string,
 ) error {
 	b.mu.RLock("UpdateBucketMetadataAnnotationTableConfig")
@@ -213,9 +204,8 @@ func (b *InMemoryBackend) UpdateBucketMetadataAnnotationTableConfig(
 	}
 
 	bucket.mu.Lock("UpdateBucketMetadataAnnotationTableConfig")
-	defer bucket.mu.Unlock()
-
 	bucket.MetadataAnnotationTableConfig = configXML
+	bucket.mu.Unlock()
 
-	return nil
+	return b.provisionMetadataTables(ctx, bucketName)
 }

@@ -152,6 +152,11 @@ func filterPrincipalDocs(docs []string, condCtx ConditionContext) []string {
 }
 
 func filterPrincipalDoc(doc string, condCtx ConditionContext) string {
+	return filterDocStatements(doc, func(m map[string]any) bool { return principalMatches(m["Principal"], condCtx) })
+}
+
+// filterDocStatements keeps the statements of doc for which keep returns true.
+func filterDocStatements(doc string, keep func(map[string]any) bool) string {
 	var raw map[string]any
 	if json.Unmarshal([]byte(doc), &raw, jsonx.V1()) != nil {
 		return doc
@@ -160,7 +165,7 @@ func filterPrincipalDoc(doc string, condCtx ConditionContext) string {
 	var kept []any
 
 	for _, st := range statementList(raw["Statement"]) {
-		if m, ok := st.(map[string]any); ok && principalMatches(m["Principal"], condCtx) {
+		if m, ok := st.(map[string]any); ok && keep(m) {
 			kept = append(kept, st)
 		}
 	}

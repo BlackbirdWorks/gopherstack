@@ -88,10 +88,7 @@ families:
   key_state_machine: {status: ok, note: "Enabled/Disabled/PendingDeletion/PendingImport transitions all gated; keyStateError() maps Disabled->DisabledException, everything else->KMSInvalidStateException"}
   multi_region: {status: ok, note: "ReplicateKey/UpdatePrimaryRegion primary<->replica promotion verified by existing TestUpdatePrimaryRegion_RoleSwap; DescribeKey MultiRegionConfiguration built correctly for both primary and replica sides"}
 gaps: []
-items_still_open:
-  - "ML_KEM_512 keys cannot be created (Encapsulate/Decapsulate work for ML_KEM_768 and ML_KEM_1024 only): Go's crypto/mlkem implements only the 768 and 1024 parameter sets and a hand-rolled FIPS 203 implementation would be unreviewed cryptography."
-  - "GenerateDataKeyPair does not yet accept the ML_KEM_* KeyPairSpec values."
-  - "Grants as an authorization source in IAM policy evaluation: the iam EnforcementMiddleware (services/iam/middleware.go:87 enforceIAMPolicy) evaluates identity and key policies only and does not consult KMS grants, so a grantee with no policy allow is denied there; IAM/resource-policy evaluation is out of scope (gopherstack-tnqy.6). Tokens presented to Encrypt/Decrypt/GenerateDataKey* are validated for existence, TTL, operations and constraints (grants.go:235)."
+items_still_open: []
 structural_gaps:
   - "External key store proxies are never contacted: XksProxyUriUnreachable/IncorrectAuthenticationCredential/InvalidResponse, XksKeyNotFound/XksKeyInvalidConfiguration for the external key itself, and VPC endpoint service existence checks need a real proxy or VPC."
 deferred:
@@ -1022,3 +1019,9 @@ Encrypt rejects empty Plaintext. Decrypt of a blob KMS did not produce returns I
 ## Emulator choices where the vendor is silent
 
 - RotateKeyOnDemand on an EXTERNAL key with nothing pending, and a second NEW_KEY_MATERIAL import while one is pending, return KMSInvalidStateException: API_RotateKeyOnDemand.html requires the material to be PENDING_ROTATION and lists KMSInvalidStateException among its errors, but names no error for these two cases (re-checked 2026-10-07).
+
+## 2026-12-28 core services pass
+
+- ML_KEM_512 uses github.com/cloudflare/circl/kem/mlkem/mlkem512 (Go's crypto/mlkem has only 768 and 1024); keys persist as their 64-byte seed.
+- GenerateDataKeyPair(WithoutPlaintext) accepts ML_KEM_512/768/1024: public key is an SPKI, private key a PKCS#8 PrivateKeyInfo in the seed form (draft-ietf-lamps-kyber-certificates).
+- Grants authorize requests under --enforce-iam: KeyPolicyWithGrants adds one Allow statement per live grant on IAM-principal grantees (pinned by aws:PrincipalArn, role grantees also match assumed-role sessions); EncryptionContextSubset/Equals become kms:EncryptionContext:<key> conditions fed by Handler.IAMConditionKeys. Service-principal grantees are not evaluated (service-to-service calls bypass the middleware). Proof: TestGrantAsAuthorizationSource.

@@ -138,6 +138,14 @@ func (b *InMemoryBackend) CreateTableBucket(
 		return nil, err
 	}
 
+	return b.createTableBucket(name, opts, false)
+}
+
+func (b *InMemoryBackend) createTableBucket(
+	name string,
+	opts CreateTableBucketOptions,
+	managed bool,
+) (*TableBucket, error) {
 	b.muBuckets.Lock("CreateTableBucket")
 	defer b.muBuckets.Unlock()
 
@@ -162,6 +170,7 @@ func (b *InMemoryBackend) CreateTableBucket(
 		CreatedAt:      time.Now().UTC(),
 		StorageClass:   storageClass,
 		BucketID:       uuid.NewString(),
+		Managed:        managed,
 		Encryption:     cloneAnyMap(opts.Encryption),
 		MaintenanceConfiguration: map[string]any{
 			maintenanceTypeIcebergUnreferencedFileRemoval: map[string]any{
@@ -248,15 +257,9 @@ func (b *InMemoryBackend) ListTableBuckets(
 	b.muBuckets.RLock("ListTableBuckets")
 	defer b.muBuckets.RUnlock()
 
-	if p.Type != "" && p.Type != bucketTypeCustomer {
-		// Every bucket this backend creates is of type "customer" -- an
-		// "aws"-type filter matches nothing, matching real AWS.
-		return page.New(
-			[]*TableBucket{},
-			p.ContinuationToken,
-			p.MaxBuckets,
-			s3tablesDefaultMaxBuckets,
-		), nil
+	wantType := p.Type
+	if wantType == "" {
+		wantType = bucketTypeCustomer
 	}
 
 	items := b.tableBuckets.All()
@@ -264,6 +267,10 @@ func (b *InMemoryBackend) ListTableBuckets(
 
 	for _, tb := range items {
 		if p.Prefix != "" && !strings.HasPrefix(tb.Name, p.Prefix) {
+			continue
+		}
+
+		if tableBucketType(tb) != wantType {
 			continue
 		}
 

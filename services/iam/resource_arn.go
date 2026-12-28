@@ -68,10 +68,23 @@ func extractProviderConditionKeys(r *http.Request, extractors []ActionExtractor)
 	return keys
 }
 
+// conditionKeyGate is an optional cheap pre-check a ConditionKeyExtractor offers.
+type conditionKeyGate interface {
+	MayHaveConditionKeys(r *http.Request) bool
+}
+
 // IAMConditionKeys delegates to the wrapped service when it implements ConditionKeyExtractor and owns the request.
 func (a *RegisterableActionExtractor) IAMConditionKeys(r *http.Request) map[string]string {
 	ce, ok := a.Service.(ConditionKeyExtractor)
-	if !ok || a.IAMAction(r) == "" {
+	if !ok {
+		return nil
+	}
+
+	if g, gated := a.Service.(conditionKeyGate); gated && !g.MayHaveConditionKeys(r) {
+		return nil
+	}
+
+	if a.IAMAction(r) == "" {
 		return nil
 	}
 

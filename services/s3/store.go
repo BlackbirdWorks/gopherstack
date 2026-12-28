@@ -132,7 +132,8 @@ type InMemoryBackend struct {
 	// serviceCtx is the long-lived context for background work (replication).
 	// Initialised in NewInMemoryBackend so it is always non-nil; overridden by
 	// SetServiceContext when the handler wires in the real service context.
-	serviceCtx context.Context
+	serviceCtx     context.Context
+	metadataTables MetadataTableProvisioner
 	// uploadsByBucket is a secondary index replacing the old
 	// bucket->uploadID->*StoredMultipartUpload nesting for the "all uploads in
 	// bucket X" access pattern (ListMultipartUploads, janitor cleanup,

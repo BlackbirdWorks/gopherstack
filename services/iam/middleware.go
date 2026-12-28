@@ -488,6 +488,8 @@ func enforceIAMPolicy(c *echo.Context, next echo.HandlerFunc, backend Enforcemen
 
 	dec := decideScoped(policyDocs, boundaryDocs, resourceDocs, action, matchResource, condCtx, scope)
 
+	dec = applyCallerSessionPolicies(ctx, backend, dec, resourceDocs, action, matchResource, condCtx)
+
 	dec, scpMsg := cfg.applyRCPs(ctx, dec, action, resourceARN, matchResource, condCtx)
 	if scpMsg == "" {
 		dec, scpMsg = cfg.applySCPs(dec, action, matchResource, condCtx)

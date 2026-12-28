@@ -149,7 +149,7 @@ func (b *InMemoryBackend) ApplyDomainValidationOverrides(
 	b.mu.Lock("ApplyDomainValidationOverrides")
 	defer b.mu.Unlock()
 
-	cert, ok := b.certs.Get(regionKey(region, certARN))
+	cert, ok := b.certFor(ctx, region, certARN)
 	if !ok {
 		return fmt.Errorf("%w: Could not find certificate %s", ErrCertNotFound, certARN)
 	}
@@ -194,7 +194,7 @@ func (b *InMemoryBackend) SetExportPreference(ctx context.Context, certARN, expo
 	b.mu.Lock("SetExportPreference")
 	defer b.mu.Unlock()
 
-	cert, ok := b.certs.Get(regionKey(region, certARN))
+	cert, ok := b.certFor(ctx, region, certARN)
 	if !ok {
 		return fmt.Errorf("%w: Could not find certificate %s", ErrCertNotFound, certARN)
 	}
@@ -222,7 +222,7 @@ func (b *InMemoryBackend) SetManagedBy(ctx context.Context, certARN, managedBy s
 	b.mu.Lock("SetManagedBy")
 	defer b.mu.Unlock()
 
-	cert, ok := b.certs.Get(regionKey(region, certARN))
+	cert, ok := b.certFor(ctx, region, certARN)
 	if !ok {
 		return fmt.Errorf("%w: Could not find certificate %s", ErrCertNotFound, certARN)
 	}
@@ -434,7 +434,7 @@ func (b *InMemoryBackend) ImportCertificate(
 
 	// Re-import: update existing certificate in-place.
 	if certARNToUpdate != "" {
-		existing, ok := b.certs.Get(regionKey(region, certARNToUpdate))
+		existing, ok := b.certFor(ctx, region, certARNToUpdate)
 		if !ok {
 			return nil, fmt.Errorf("%w: Could not find certificate %s", ErrCertNotFound, certARNToUpdate)
 		}
@@ -508,7 +508,7 @@ func (b *InMemoryBackend) RenewCertificate(ctx context.Context, certARN string) 
 	b.mu.Lock("RenewCertificate")
 	defer b.mu.Unlock()
 
-	c, exists := b.certs.Get(regionKey(region, certARN))
+	c, exists := b.certFor(ctx, region, certARN)
 	if !exists {
 		return fmt.Errorf("%w: Could not find certificate %s", ErrCertNotFound, certARN)
 	}
@@ -663,7 +663,7 @@ func (b *InMemoryBackend) ExportCertificate(
 	b.mu.Lock("ExportCertificate")
 	defer b.mu.Unlock()
 
-	cert, ok := b.certs.Get(regionKey(region, certARN))
+	cert, ok := b.certFor(ctx, region, certARN)
 	if !ok {
 		return nil, fmt.Errorf("%w: Could not find certificate %s", ErrCertNotFound, certARN)
 	}
@@ -700,7 +700,7 @@ func (b *InMemoryBackend) GetCertificate(ctx context.Context, certARN string) (s
 	b.mu.RLock("GetCertificate")
 	defer b.mu.RUnlock()
 
-	cert, ok := b.certs.Get(regionKey(region, certARN))
+	cert, ok := b.certFor(ctx, region, certARN)
 	if !ok {
 		return "", "", fmt.Errorf("%w: Could not find certificate %s", ErrCertNotFound, certARN)
 	}
@@ -720,7 +720,7 @@ func (b *InMemoryBackend) DescribeCertificate(ctx context.Context, arn string) (
 	b.mu.RLock("DescribeCertificate")
 	defer b.mu.RUnlock()
 
-	cert, exists := b.certs.Get(regionKey(region, arn))
+	cert, exists := b.certFor(ctx, region, arn)
 	if !exists {
 		return nil, fmt.Errorf("%w: Could not find certificate %s", ErrCertNotFound, arn)
 	}
@@ -749,7 +749,7 @@ func (b *InMemoryBackend) ListCertificateDomainValidations(
 	b.mu.RLock("ListCertificateDomainValidations")
 	defer b.mu.RUnlock()
 
-	cert, exists := b.certs.Get(regionKey(region, arn))
+	cert, exists := b.certFor(ctx, region, arn)
 	if !exists {
 		return page.Page[DomainValidationOption]{}, fmt.Errorf(
 			"%w: Could not find certificate %s",
@@ -954,7 +954,7 @@ func (b *InMemoryBackend) AddInUseBy(ctx context.Context, certARN, resourceARN s
 	b.mu.Lock("AddInUseBy")
 	defer b.mu.Unlock()
 
-	cert, ok := b.certs.Get(regionKey(region, certARN))
+	cert, ok := b.certFor(ctx, region, certARN)
 	if !ok {
 		return
 	}
@@ -980,7 +980,7 @@ func (b *InMemoryBackend) RemoveInUseBy(ctx context.Context, certARN, resourceAR
 	b.mu.Lock("RemoveInUseBy")
 	defer b.mu.Unlock()
 
-	cert, ok := b.certs.Get(regionKey(region, certARN))
+	cert, ok := b.certFor(ctx, region, certARN)
 	if !ok {
 		return
 	}
@@ -1006,7 +1006,7 @@ func (b *InMemoryBackend) DeleteCertificate(ctx context.Context, certARN string)
 
 	key := regionKey(region, certARN)
 
-	cert, exists := b.certs.Get(key)
+	cert, exists := b.certFor(ctx, region, certARN)
 	if !exists {
 		return fmt.Errorf("%w: Could not find certificate %s", ErrCertNotFound, certARN)
 	}

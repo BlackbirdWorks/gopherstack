@@ -32,6 +32,31 @@ func wireS3TablesS3(s3tablesReg, s3Reg service.Registerable) {
 	}
 
 	tablesH.SetMetadataWriter(&s3TablesWarehouseWriter{s3: s3Bk})
+	s3Bk.SetMetadataTableProvisioner(&s3MetadataTableProvisioner{tables: tablesH})
+}
+
+var _ s3backend.MetadataTableProvisioner = (*s3MetadataTableProvisioner)(nil)
+
+// s3MetadataTableProvisioner keeps S3 Metadata tables in the AWS managed aws-s3 table bucket.
+type s3MetadataTableProvisioner struct {
+	tables *s3tablesbackend.Handler
+}
+
+const s3MetadataTableBucket = "aws-s3"
+
+func (p *s3MetadataTableProvisioner) EnsureMetadataTable(
+	_ context.Context, region, bucket, table string,
+) (s3backend.MetadataTable, error) {
+	t, err := p.tables.BackendFor(region).EnsureManagedTable(s3MetadataTableBucket, "b_"+bucket, table)
+	if err != nil {
+		return s3backend.MetadataTable{}, err
+	}
+
+	return s3backend.MetadataTable{BucketARN: t.TableBucketARN, ARN: t.ARN}, nil
+}
+
+func (p *s3MetadataTableProvisioner) ReleaseMetadataTables(_ context.Context, region, bucket string) error {
+	return p.tables.BackendFor(region).ReleaseManagedNamespace(s3MetadataTableBucket, "b_"+bucket)
 }
 
 type s3TablesWarehouseWriter struct {

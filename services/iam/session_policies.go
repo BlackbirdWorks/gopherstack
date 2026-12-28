@@ -1,0 +1,103 @@
+package iam
+
+import (
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
+)
+
+// managedPolicyLookup is an optional EnforcementBackend capability resolving session PolicyArns.
+type managedPolicyLookup interface {
+	ManagedPolicyDocument(policyArn string) (string, bool)
+}
+
+// applyCallerSessionPolicies is a no-op for principals without session policies.
+func applyCallerSessionPolicies(
+	ctx context.Context, backend EnforcementBackend, dec requestDecision,
+	resourceDocs []string, action, resource string, condCtx ConditionContext,
+) requestDecision {
+	p := awsmeta.GetPrincipal(ctx)
+	if p == nil || (len(p.SessionPolicies) == 0 && len(p.SessionPolicyArns) == 0) || !dec.allow {
+		return dec
+	}
+
+	if resourceNamesSession(resourceDocs, action, resource, condCtx) {
+		return dec
+	}
+
+	docs := p.SessionPolicies
+
+	for _, arn := range p.SessionPolicyArns {
+		doc := ""
+		if l, ok := backend.(managedPolicyLookup); ok {
+			doc, _ = l.ManagedPolicyDocument(arn)
+		}
+
+		docs = append(slices.Clip(docs), doc)
+	}
+
+	return applySessionPolicies(docs, dec, action, resource, condCtx)
+}
+
+// resourceNamesSession reports whether a resource policy allows the session by naming its ARN directly,
+// which session policies do not limit.
+func resourceNamesSession(resourceDocs []string, action, resource string, condCtx ConditionContext) bool {
+	if condCtx.PrincipalARN == "" {
+		return false
+	}
+
+	named := make([]string, 0, len(resourceDocs))
+
+	for _, d := range resourceDocs {
+		named = append(named, filterExactPrincipalDoc(d, condCtx.PrincipalARN))
+	}
+
+	return EvaluatePolicies(named, action, resource, condCtx) == EvalAllow
+}
+
+func filterExactPrincipalDoc(doc, principalArn string) string {
+	return filterDocStatements(doc, func(m map[string]any) bool {
+		p, ok := m["Principal"].(map[string]any)
+		if !ok {
+			return false
+		}
+
+		var list []any
+
+		switch a := p["AWS"].(type) {
+		case string:
+			list = []any{a}
+		case []any:
+			list = a
+		}
+
+		for _, e := range list {
+			if s, isStr := e.(string); isStr && strings.EqualFold(s, principalArn) {
+				return true
+			}
+		}
+
+		return false
+	})
+}
+
+// applySessionPolicies denies an otherwise allowed request unless every session policy allows it;
+// an explicit deny in any of them is final.
+func applySessionPolicies(
+	docs []string, dec requestDecision, action, resource string, condCtx ConditionContext,
+) requestDecision {
+	if !dec.allow {
+		return dec
+	}
+
+	for _, doc := range docs {
+		res, match := ExplainPolicies([]string{doc}, action, resource, condCtx)
+		if res != EvalAllow {
+			return requestDecision{reason: reasonImplicitDeny, match: match, explicit: res == EvalExplicitDeny}
+		}
+	}
+
+	return dec
+}

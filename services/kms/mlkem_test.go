@@ -44,6 +44,7 @@ func TestEncapsulateDecapsulate(t *testing.T) {
 		spec   types.KeySpec
 		ctSize int
 	}{
+		{spec: types.KeySpecMlKem512, ctSize: 768},
 		{spec: types.KeySpecMlKem768, ctSize: 1088},
 		{spec: types.KeySpecMlKem1024, ctSize: 1568},
 	}
@@ -141,14 +142,6 @@ func TestEncapsulateErrors(t *testing.T) {
 			})
 			assert.Equal(t, "DryRunOperationException", mlkemErrCode(t, err))
 		}},
-		{name: "unsupported spec 512", run: func(t *testing.T, c *kmssdk.Client, _ string) {
-			t.Helper()
-
-			_, err := c.CreateKey(t.Context(), &kmssdk.CreateKeyInput{
-				KeySpec: types.KeySpecMlKem512, KeyUsage: types.KeyUsageTypeEncapsulateDecapsulate,
-			})
-			assert.Equal(t, "UnsupportedOperationException", mlkemErrCode(t, err))
-		}},
 		{name: "spec usage mismatch", run: func(t *testing.T, c *kmssdk.Client, _ string) {
 			t.Helper()
 
@@ -211,4 +204,106 @@ func TestMLKEMPublicKeyAndPersistence(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, secret, dec.SharedSecret)
+}
+
+func TestMLKEMPersistenceAcrossSpecs(t *testing.T) {
+	t.Parallel()
+
+	for _, spec := range []types.KeySpec{types.KeySpecMlKem512, types.KeySpecMlKem768, types.KeySpecMlKem1024} {
+		t.Run(string(spec), func(t *testing.T) {
+			t.Parallel()
+
+			b := kms.NewInMemoryBackend()
+			c := newTestKMSClient(t, kms.NewHandler(b))
+			keyID := createMLKEMKey(t, c, spec)
+
+			enc, err := c.Encapsulate(t.Context(), &kmssdk.EncapsulateInput{
+				KeyId: aws.String(keyID), EncapsulationAlgorithm: types.EncapsulationAlgorithmSpecMlKem,
+			})
+			require.NoError(t, err)
+
+			snap := b.Snapshot(t.Context())
+			b2 := kms.NewInMemoryBackend()
+			require.NoError(t, b2.Restore(t.Context(), snap))
+
+			dec, err := newTestKMSClient(t, kms.NewHandler(b2)).Decapsulate(t.Context(), &kmssdk.DecapsulateInput{
+				KeyId: aws.String(keyID), EncapsulationAlgorithm: types.EncapsulationAlgorithmSpecMlKem,
+				SharedSecretCiphertextBlob: enc.SharedSecretCiphertextBlob,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, enc.SharedSecret, dec.SharedSecret)
+		})
+	}
+}
+
+func TestGenerateDataKeyPairMLKEM(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		spec types.DataKeyPairSpec
+		oid  string
+	}{
+		{spec: types.DataKeyPairSpecMlKem512, oid: "2.16.840.1.101.3.4.4.1"},
+		{spec: types.DataKeyPairSpecMlKem768, oid: "2.16.840.1.101.3.4.4.2"},
+		{spec: types.DataKeyPairSpecMlKem1024, oid: "2.16.840.1.101.3.4.4.3"},
+	}
+
+	for _, tt := range tests {
+		spec, oid := tt.spec, tt.oid
+
+		t.Run(string(spec), func(t *testing.T) {
+			t.Parallel()
+
+			c := newTestKMSClient(t, newTestKMSHandler())
+
+			wrap, err := c.CreateKey(t.Context(), &kmssdk.CreateKeyInput{})
+			require.NoError(t, err)
+
+			out, err := c.GenerateDataKeyPair(t.Context(), &kmssdk.GenerateDataKeyPairInput{
+				KeyId: wrap.KeyMetadata.KeyId, KeyPairSpec: spec,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, spec, out.KeyPairSpec)
+			assert.NotEmpty(t, out.PrivateKeyCiphertextBlob)
+
+			var outer asn1.RawValue
+
+			_, err = asn1.Unmarshal(out.PrivateKeyPlaintext, &outer)
+			require.NoError(t, err)
+
+			var (
+				version int
+				alg     pkix.AlgorithmIdentifier
+				octets  []byte
+			)
+
+			rest, err := asn1.Unmarshal(outer.Bytes, &version)
+			require.NoError(t, err)
+
+			rest, err = asn1.Unmarshal(rest, &alg)
+			require.NoError(t, err)
+
+			_, err = asn1.Unmarshal(rest, &octets)
+			require.NoError(t, err)
+			assert.Equal(t, oid, alg.Algorithm.String())
+			require.Len(t, octets, 66)
+			assert.Equal(t, []byte{0x80, 0x40}, octets[:2])
+
+			var spki struct {
+				Algorithm pkix.AlgorithmIdentifier
+				PublicKey asn1.BitString
+			}
+
+			_, err = asn1.Unmarshal(out.PublicKey, &spki)
+			require.NoError(t, err)
+			assert.Equal(t, oid, spki.Algorithm.Algorithm.String())
+
+			wo, err := c.GenerateDataKeyPairWithoutPlaintext(
+				t.Context(),
+				&kmssdk.GenerateDataKeyPairWithoutPlaintextInput{KeyId: wrap.KeyMetadata.KeyId, KeyPairSpec: spec},
+			)
+			require.NoError(t, err)
+			assert.NotEmpty(t, wo.PublicKey)
+		})
+	}
 }

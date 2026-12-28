@@ -83,7 +83,6 @@ families:
 gaps: []
 items_still_open:
   - "AssociateCrossAccountReplica and DisassociateCrossAccountReplica not implemented: the backend is single-account (one accountID, every ARN minted with it), so a replica secret in another account (created with CreateSecret CrossAccountPrimaryARN, reported by DescribeSecret CrossAccountPrimary/CrossAccountReplicas) cannot exist to associate with."
-  - "ListResourcePolicies returns only the default policy: the emulator stores one resource policy per secret and has no op to attach named non-default policies."
 structural_gaps:
   - "PutSecretValueInput.RotationToken is a cross-account/assumed-role rotation identity token with no session or trust engine to validate it against."
 deferred:
@@ -390,3 +389,7 @@ PutSecretValue, UpdateSecret and UpdateSecretVersionStage reject an explicit emp
 ## 2026-10-11 reserved ID-pinning tag (gopherstack-cefu7.23)
 
 `CreateSecret` honours the emulator-only `gopherstack:id` tag to pin the 6-character ARN suffix (alphanumerics). The tag is consumed, never stored or listed; a malformed suffix returns `InvalidParameterException` and `TagResource` rejects the key. A reused suffix under a different name is not a conflict (the ARNs differ); a reused name is the usual `ResourceExistsException`. See docs/pinned-ids.md.
+
+## 2026-12-28 core services pass
+
+- ListResourcePolicies lists only the default policy by design: ResourcePolicySummary carries just PolicyName ("The name of the resource policy.") and PutResourcePolicyInput has only SecretId, ResourcePolicy and BlockPublicPolicy, so the SDK offers no way to attach a named policy. Emulator choice, not an open item.

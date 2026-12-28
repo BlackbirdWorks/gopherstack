@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	acmpcabackend "github.com/blackbirdworks/gopherstack/services/acmpca"
 	iambackend "github.com/blackbirdworks/gopherstack/services/iam"
+	organizationsbackend "github.com/blackbirdworks/gopherstack/services/organizations"
 	stsbackend "github.com/blackbirdworks/gopherstack/services/sts"
 )
 
@@ -196,4 +197,34 @@ func TestWorkloadIdentityCertificateFromPrivateCA(t *testing.T) {
 		CallerSession: session, CSR: workloadCSR(t), Region: "eu-west-1",
 	})
 	require.ErrorIs(t, err, stsbackend.ErrRegionalSignerUnavailable)
+}
+
+func TestStsWorkloadLookupSameOrganization(t *testing.T) {
+	t.Parallel()
+
+	org := organizationsbackend.NewInMemoryBackend("000000000000", "us-east-1")
+	_, _, err := org.CreateOrganization("ALL")
+	require.NoError(t, err)
+
+	st, err := org.CreateAccount("member", "member@example.com", "", "", nil)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name string
+		l    stsWorkloadLookup
+		a, b string
+		want bool
+	}{
+		{name: "both members", l: stsWorkloadLookup{org: org}, a: "000000000000", b: st.AccountID, want: true},
+		{name: "outside account", l: stsWorkloadLookup{org: org}, a: "000000000000", b: "999999999999"},
+		{name: "no organizations service", l: stsWorkloadLookup{}, a: "000000000000", b: st.AccountID},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, tt.l.SameOrganization(tt.a, tt.b))
+		})
+	}
 }
