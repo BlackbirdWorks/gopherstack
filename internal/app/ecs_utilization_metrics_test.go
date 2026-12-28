@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
+	wiringobservability "github.com/blackbirdworks/gopherstack/internal/wiring/observability"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	ecsbackend "github.com/blackbirdworks/gopherstack/services/ecs"
 )
@@ -30,7 +31,7 @@ func TestServiceMetrics_ECSUtilization(t *testing.T) {
 	bk := ecsbackend.NewInMemoryBackend("000000000000", "us-east-1", fixedUsageRunner{ecsbackend.NewNoopRunner()})
 	byName["ECS"] = ecsbackend.NewHandler(bk)
 
-	wireServiceMetrics(t.Context(), map[string]service.Registerable{
+	wiringobservability.WireServiceMetrics(t.Context(), map[string]service.Registerable{
 		"CloudWatch": byName["CloudWatch"], "ECS": byName["ECS"],
 	})
 

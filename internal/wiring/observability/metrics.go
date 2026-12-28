@@ -1,4 +1,4 @@
-package app
+package observability
 
 import (
 	"context"
@@ -149,5 +149,29 @@ func wireStorageAndComputeMetrics(e cwmetric.Emitter, byName map[string]service.
 				mem.SetMetricEmitter(e)
 			}
 		}
+	}
+}
+
+// regionalMetricEmitter publishes a metric to the CloudWatch backend of the emitting resource's region.
+func regionalMetricEmitter(cwH *cwbackend.Handler) cwmetric.EmitterFunc {
+	return func(p cwmetric.Point) error {
+		dims := make([]cwbackend.Dimension, len(p.Dimensions))
+		for i, d := range p.Dimensions {
+			dims[i] = cwbackend.Dimension{Name: d.Name, Value: d.Value}
+		}
+
+		return cwH.BackendFor(p.Region).PutMetricData(p.Namespace, []cwbackend.MetricDatum{{
+			MetricName: p.Name,
+			Namespace:  p.Namespace,
+			Value:      p.Value,
+			HasValue:   true,
+			Count:      1,
+			Sum:        p.Value,
+			Min:        p.Value,
+			Max:        p.Value,
+			Unit:       p.Unit,
+			Dimensions: dims,
+			Timestamp:  time.Now(),
+		}})
 	}
 }

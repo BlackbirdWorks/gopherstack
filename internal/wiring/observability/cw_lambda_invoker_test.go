@@ -1,4 +1,4 @@
-package app
+package observability
 
 import (
 	"context"
@@ -32,7 +32,7 @@ func TestCWLambdaInvokerAdapter_ThreadsInvocationType(t *testing.T) {
 		ImageURI:     "x",
 	}))
 
-	adapter := &cwLambdaInvokerAdapter{backend: bk}
+	adapter := NewCWLambdaInvoker(bk)
 
 	payload, status, err := adapter.InvokeFunction(
 		context.Background(), "cw-invoker-fn", lambdabackend.InvocationTypeDryRun, []byte("{}"),
