@@ -66,12 +66,22 @@ const MaxRequestBodyBytes int64 = 16 * 1024 * 1024
 // originating ResponseWriter, it cannot auto-write the 413 itself — callers
 // must handle the size-cap error and respond appropriately.
 func ReadBody(r *http.Request) ([]byte, error) {
+	return ReadBodyMax(r, MaxRequestBodyBytes)
+}
+
+// ReadBodyMax is ReadBody with a per-call cap, for the few ops whose AWS request quota
+// exceeds MaxRequestBodyBytes. A cached body longer than limit fails with *http.MaxBytesError.
+func ReadBodyMax(r *http.Request, limit int64) ([]byte, error) {
 	if r.Body == nil {
 		return nil, nil
 	}
 
 	// Check if we've already cached the body in a custom readCloser
 	if brc, ok := r.Body.(*bodyReadCloser); ok {
+		if int64(len(brc.body)) > limit {
+			return nil, &http.MaxBytesError{Limit: limit}
+		}
+
 		// Rewind so that subsequent io.ReadAll(r.Body) calls also work.
 		_, _ = brc.Reader.Seek(0, io.SeekStart)
 
@@ -84,7 +94,7 @@ func ReadBody(r *http.Request) ([]byte, error) {
 		return nil, erc.err
 	}
 
-	body, err := readAllSized(r.Body, r.ContentLength)
+	body, err := readAllSized(r.Body, r.ContentLength, limit)
 	_ = r.Body.Close() // Ensure original body is closed
 	if err != nil {
 		r.Body = &bodyReadErrCloser{err: err}
@@ -115,16 +125,16 @@ func HeaderValue(h http.Header, canonicalKey string) string {
 const maxPresizeBytes = 8 * 1024 * 1024
 
 // readAllSized reads r to EOF, sizing the first buffer from the declared length (capped at
-// maxPresizeBytes) and failing with *http.MaxBytesError past MaxRequestBodyBytes.
-func readAllSized(r io.Reader, declared int64) ([]byte, error) {
+// maxPresizeBytes) and failing with *http.MaxBytesError past limit.
+func readAllSized(r io.Reader, declared, limit int64) ([]byte, error) {
 	buf := make([]byte, 0, min(max(declared, 0), maxPresizeBytes)+bytes.MinRead)
 
 	for {
 		n, err := r.Read(buf[len(buf):cap(buf)])
 		buf = buf[:len(buf)+n]
 
-		if int64(len(buf)) > MaxRequestBodyBytes {
-			return nil, &http.MaxBytesError{Limit: MaxRequestBodyBytes}
+		if int64(len(buf)) > limit {
+			return nil, &http.MaxBytesError{Limit: limit}
 		}
 
 		if err != nil {

@@ -211,7 +211,7 @@ func TestCancelOrder(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, client := newTestHandlerAndClient(t)
+			_, client := newPinnedHandlerAndClient(t)
 			siteID := createTestSite(t, client)
 			created := createTestOutpost(t, client, siteID)
 

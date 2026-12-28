@@ -72,17 +72,17 @@ func TestLogicHTTPPollingTrigger(t *testing.T) {
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = w.Write([]byte(`{"n":1}`))
 			},
-			steps: []time.Duration{time.Minute}, wantPaths: []string{"/poll"}, wantRuns: 1,
+			steps: []time.Duration{time.Minute}, wantPaths: []string{"/poll", "/poll"}, wantRuns: 2,
 		},
 		{
 			name:  "202 does not start a run",
 			reply: func(_ int, w http.ResponseWriter) { w.WriteHeader(http.StatusAccepted) },
-			steps: []time.Duration{time.Minute}, wantPaths: []string{"/poll"}, wantSkip: 1,
+			steps: []time.Duration{time.Minute}, wantPaths: []string{"/poll", "/poll"}, wantSkip: 2,
 		},
 		{
 			name:  "404 does not start a run",
 			reply: func(_ int, w http.ResponseWriter) { w.WriteHeader(http.StatusNotFound) },
-			steps: []time.Duration{time.Minute}, wantPaths: []string{"/poll"}, wantSkip: 1,
+			steps: []time.Duration{time.Minute}, wantPaths: []string{"/poll", "/poll"}, wantSkip: 2,
 		},
 		{
 			name: "location header is the next poll url",
@@ -90,7 +90,8 @@ func TestLogicHTTPPollingTrigger(t *testing.T) {
 				w.Header().Set("Location", "/next")
 				_, _ = w.Write([]byte("x"))
 			},
-			steps: []time.Duration{time.Minute, time.Minute}, wantPaths: []string{"/poll", "/next"}, wantRuns: 2,
+			steps:     []time.Duration{time.Minute, time.Minute},
+			wantPaths: []string{"/poll", "/next", "/next"}, wantRuns: 3,
 		},
 		{
 			name: "retry-after longer than the recurrence delays the next poll",
@@ -107,7 +108,8 @@ func TestLogicHTTPPollingTrigger(t *testing.T) {
 				w.Header().Set("Retry-After", "5")
 				w.WriteHeader(http.StatusAccepted)
 			},
-			steps: []time.Duration{time.Minute, time.Minute}, wantPaths: []string{"/poll", "/poll"}, wantSkip: 2,
+			steps:     []time.Duration{time.Minute, time.Minute},
+			wantPaths: []string{"/poll", "/poll", "/poll"}, wantSkip: 3,
 		},
 	}
 
@@ -122,6 +124,7 @@ func TestLogicHTTPPollingTrigger(t *testing.T) {
 
 			s.create(t, "poller", httpTriggerDef(srv.URL+"/poll"))
 			s.clock.Advance(0)
+			s.waitRuns(t)
 
 			for _, d := range tc.steps {
 				s.clock.Advance(d)
@@ -166,7 +169,6 @@ func TestLogicHTTPPollingTriggerOutputs(t *testing.T) {
 
 	s.create(t, "poller", httpTriggerDef(srv.URL))
 	s.clock.Advance(0)
-	s.clock.Advance(time.Minute)
 	s.waitRuns(t)
 
 	run := s.latestRun(t, "poller")
@@ -221,7 +223,6 @@ func TestLogicHTTPPollingTriggerRefusesExternalHost(t *testing.T) {
 	s := newLogicStack(t)
 	s.create(t, "poller", httpTriggerDef("http://203.0.113.9/poll"))
 	s.clock.Advance(0)
-	s.clock.Advance(time.Minute)
 	s.waitRuns(t)
 
 	assert.Equal(t, 0, s.runCount(t, "poller"))

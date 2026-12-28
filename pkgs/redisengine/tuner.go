@@ -38,6 +38,7 @@ type tuner struct {
 	cmds     map[string]cmdInfo
 	peers    map[*server.Peer]*peerState
 	inflight map[*server.Peer]struct{}
+	known    sync.Map
 	srv      *server.Server
 	clock    func() time.Time
 	mr       *miniredis.Miniredis
@@ -119,13 +120,26 @@ func (t *tuner) state(p *server.Peer) (*peerState, bool) {
 	}
 
 	t.peers[p] = ps
+	t.known.Store(p, struct{}{})
 	p.OnDisconnect(func() {
+		t.known.Delete(p)
 		t.mu.Lock()
 		delete(t.peers, p)
 		t.mu.Unlock()
 	})
 
 	return ps, false
+}
+
+// nested reports a Lua call peer; it must never take t.mu: its script holds the miniredis lock t.mu holders wait on.
+func (t *tuner) nested(p *server.Peer) bool {
+	if p.Ctx == nil {
+		return false
+	}
+
+	_, ok := t.known.Load(p)
+
+	return !ok
 }
 
 func (t *tuner) enter(p *server.Peer) bool {
@@ -149,7 +163,7 @@ func (t *tuner) leave(p *server.Peer) {
 
 // hook is the server's pre-command hook; it returns true once it has run the command itself.
 func (t *tuner) hook(p *server.Peer, cmd string, args ...string) bool {
-	if p.ClientName == internalPeerName || !t.owns(cmd) || !t.enter(p) {
+	if p.ClientName == internalPeerName || t.nested(p) || !t.owns(cmd) || !t.enter(p) {
 		return false
 	}
 

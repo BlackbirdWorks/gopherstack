@@ -1,6 +1,6 @@
 ---
 service: azuretable
-sdk_module: azure-sdk-for-go/sdk/data/aztables@v1.4.1
+sdk_module: azure-sdk-for-go/sdk/data/aztables@v1.4.2
 last_audit_commit: 707a48c80
 last_audit_date: 2026-12-18
 overall: A
