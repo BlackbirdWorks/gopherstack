@@ -812,6 +812,21 @@ func TestLineSplitter(t *testing.T) {
 			[]string{extensionLogMarker + "from ext\nfrom fn\n"},
 			[]string{"extension:from ext", "function:from fn"},
 		},
+		{
+			"sync token after unterminated output",
+			[]string{"partial" + logSyncMarker + strings.Repeat("a", 32) + "\n"},
+			[]string{"function:partial"},
+		},
+		{
+			"sync token alone",
+			[]string{logSyncMarker + strings.Repeat("b", 32) + "\nnext\n"},
+			[]string{"function:next"},
+		},
+		{
+			"marker-like user text",
+			[]string{"a" + logSyncMarker + "payload\n"},
+			[]string{"function:a" + logSyncMarker + "payload"},
+		},
 	}
 
 	for _, tt := range tests {
