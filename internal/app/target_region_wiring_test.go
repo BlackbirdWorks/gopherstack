@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/internal/wiring/messaging"
+	wiringobservability "github.com/blackbirdworks/gopherstack/internal/wiring/observability"
 	"github.com/blackbirdworks/gopherstack/pkgs/arn"
 	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
@@ -266,7 +267,9 @@ func TestInitializeServices_KinesisTargetsUseStreamARNRegion(t *testing.T) {
 		{
 			name: "logs-subscription",
 			send: func(ctx context.Context, a string) error {
-				return (&cwlogsSubscriptionDeliverer{kinesis: bk}).DeliverLogEvents(ctx, a, []byte("data"))
+				d := wiringobservability.NewCWLogsSubscriptionDeliverer(nil, bk, nil)
+
+				return d.DeliverLogEvents(ctx, a, []byte("data"))
 			},
 		},
 		{

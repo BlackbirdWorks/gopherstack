@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/gopherstack/internal/wiring/messaging"
+	wiringobservability "github.com/blackbirdworks/gopherstack/internal/wiring/observability"
 	"github.com/blackbirdworks/gopherstack/pkgs/arn"
 	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/container"
@@ -253,7 +254,7 @@ func TestInitializeServices_InProcessInvokersResolveFunctionByARNRegion(t *testi
 			return err
 		}},
 		{name: "cloudwatch", invoke: func(ctx context.Context, e invokerEnv, fnARN string) error {
-			_, _, err := (&cwLambdaInvokerAdapter{backend: e.home}).InvokeFunction(ctx, fnARN, "Event", nil)
+			_, _, err := (wiringobservability.NewCWLambdaInvoker(e.home)).InvokeFunction(ctx, fnARN, "Event", nil)
 
 			return err
 		}},
@@ -261,7 +262,9 @@ func TestInitializeServices_InProcessInvokersResolveFunctionByARNRegion(t *testi
 			return (&lambdaAsyncDeliveryAdapter{lambda: e.home}).DeliverToTarget(ctx, fnARN, []byte("{}"), nil)
 		}},
 		{name: "logs-subscription", invoke: func(ctx context.Context, e invokerEnv, fnARN string) error {
-			return (&cwlogsSubscriptionDeliverer{lambda: e.home}).DeliverLogEvents(ctx, fnARN, []byte("{}"))
+			d := wiringobservability.NewCWLogsSubscriptionDeliverer(e.home, nil, nil)
+
+			return d.DeliverLogEvents(ctx, fnARN, []byte("{}"))
 		}},
 		{name: "iot-rule", invoke: func(ctx context.Context, e invokerEnv, fnARN string) error {
 			return (&iotRuleDispatcher{lambda: e.home}).InvokeLambda(ctx, fnARN, nil)

@@ -3,13 +3,10 @@ package app
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
-	"github.com/blackbirdworks/gopherstack/pkgs/cwmetric"
 	"github.com/blackbirdworks/gopherstack/pkgs/regionpeers"
-	cwbackend "github.com/blackbirdworks/gopherstack/services/cloudwatch"
 	ec2backend "github.com/blackbirdworks/gopherstack/services/ec2"
 	ecsbackend "github.com/blackbirdworks/gopherstack/services/ecs"
 	elbv2backend "github.com/blackbirdworks/gopherstack/services/elbv2"
@@ -30,30 +27,6 @@ func originRegion(ctx context.Context, arns ...string) string {
 // inRegion returns ctx carrying region; an empty region leaves ctx unchanged.
 func inRegion(ctx context.Context, region string) context.Context {
 	return common.InRegion(ctx, region)
-}
-
-// regionalMetricEmitter publishes a metric to the CloudWatch backend of the emitting resource's region.
-func regionalMetricEmitter(cwH *cwbackend.Handler) cwmetric.EmitterFunc {
-	return func(p cwmetric.Point) error {
-		dims := make([]cwbackend.Dimension, len(p.Dimensions))
-		for i, d := range p.Dimensions {
-			dims[i] = cwbackend.Dimension{Name: d.Name, Value: d.Value}
-		}
-
-		return cwH.BackendFor(p.Region).PutMetricData(p.Namespace, []cwbackend.MetricDatum{{
-			MetricName: p.Name,
-			Namespace:  p.Namespace,
-			Value:      p.Value,
-			HasValue:   true,
-			Count:      1,
-			Sum:        p.Value,
-			Min:        p.Value,
-			Max:        p.Value,
-			Unit:       p.Unit,
-			Dimensions: dims,
-			Timestamp:  time.Now(),
-		}})
-	}
 }
 
 // regionalECSBackend maps a region to its ECS backend, falling back to home.
