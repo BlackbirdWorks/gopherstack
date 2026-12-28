@@ -2,6 +2,7 @@ package app
 
 import (
 	"github.com/blackbirdworks/gopherstack/internal/cliconfig"
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 
 	"encoding/json/v2"
@@ -49,7 +50,7 @@ func TestInitializeServices_IoTAnalyticsLambdaIoTWiring(t *testing.T) {
 	services, err := initializeServicesT(t, appCtx)
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 
 	iotaH, ok := byName["IoTAnalytics"].(*iotanalyticsbackend.Handler)
 	require.True(t, ok, "IoTAnalytics handler must be registered")

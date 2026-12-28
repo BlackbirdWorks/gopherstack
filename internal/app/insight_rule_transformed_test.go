@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	cwbackend "github.com/blackbirdworks/gopherstack/services/cloudwatch"
 	cwlogsbackend "github.com/blackbirdworks/gopherstack/services/cloudwatchlogs"
@@ -51,7 +52,7 @@ func TestInitializeServices_InsightRuleTransformedLogs(t *testing.T) {
 			services, err := initializeServicesT(t, newTestAppContext(t))
 			require.NoError(t, err)
 
-			byName := serviceByName(services)
+			byName := common.ServiceByName(services)
 
 			logsH, ok := byName["CloudWatchLogs"].(*cwlogsbackend.Handler)
 			require.True(t, ok)

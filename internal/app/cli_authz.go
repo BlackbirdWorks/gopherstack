@@ -6,6 +6,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	bedrockbackend "github.com/blackbirdworks/gopherstack/services/bedrock"
@@ -395,7 +396,7 @@ func (a *lambdaPolicyAdapter) GetResourcePolicy(
 		return "", nil
 	}
 
-	bk, _ := a.handler.BackendFor(arnRegion(resourceARN)).(lambdaPolicyBackend)
+	bk, _ := a.handler.BackendFor(common.ARNRegion(resourceARN)).(lambdaPolicyBackend)
 	if bk == nil {
 		return "", nil
 	}

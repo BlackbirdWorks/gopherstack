@@ -38,7 +38,57 @@ func (h *S3Handler) checkCredentials(
 		return ctx, true
 	}
 
+	if h.defersCredentialCheck(r) {
+		return ctx, true
+	}
+
 	id, token, ok := requestAccessKey(r)
+
+	return h.checkAccessKey(ctx, w, r, id, token, ok)
+}
+
+// defersCredentialCheck reports whether r is exactly a request handlePostObject
+// serves: a form POST with no query or Authorization header addressed to a bucket
+// (path or virtual-hosted style) and no key. Its credentials are in the form body
+// and checked there; every other request is checked up front.
+func (h *S3Handler) defersCredentialCheck(r *http.Request) bool {
+	if !isPostFormRequest(r) || r.URL.RawQuery != "" || r.Header.Get("Authorization") != "" {
+		return false
+	}
+
+	bucket, key, err := h.parseBucketAndKey(r)
+
+	return err == nil && bucket != "" && key == ""
+}
+
+// postFormAccessKey extracts the access key from a POST form's x-amz-credential
+// (SigV4) or AWSAccessKeyId (SigV2) field, names matched case-insensitively.
+func postFormAccessKey(fields map[string]string) (string, string, bool) {
+	var cred, v2, token string
+
+	for k, v := range fields {
+		switch strings.ToLower(k) {
+		case "x-amz-credential":
+			cred = v
+		case fieldAWSAccessKeyID:
+			v2 = v
+		case "x-amz-security-token":
+			token = v
+		}
+	}
+
+	if cred != "" {
+		id, _, _ := strings.Cut(cred, "/")
+
+		return id, token, id != ""
+	}
+
+	return v2, token, v2 != ""
+}
+
+func (h *S3Handler) checkAccessKey(
+	ctx context.Context, w http.ResponseWriter, r *http.Request, id, token string, ok bool,
+) (context.Context, bool) {
 	if !ok {
 		WriteError(ctx, w, r, ErrAccessDenied)
 

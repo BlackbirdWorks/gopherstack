@@ -7,6 +7,7 @@ import (
 
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/ec2net"
 	"github.com/blackbirdworks/gopherstack/pkgs/awserr"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	ec2backend "github.com/blackbirdworks/gopherstack/services/ec2"
@@ -24,10 +25,10 @@ func (r s3FilesBuckets) BucketExists(ctx context.Context, bucket string) bool {
 	return err == nil
 }
 
-type s3FilesSubnets struct{ regions ec2Regions }
+type s3FilesSubnets struct{ regions ec2net.Regions }
 
 func (r s3FilesSubnets) Subnet(id string) (s3filesbackend.SubnetInfo, bool) {
-	for _, b := range r.regions.handler.RegionBackends() {
+	for _, b := range r.regions.Handler().RegionBackends() {
 		if subnets := b.DescribeSubnets([]string{id}); len(subnets) > 0 {
 			sn := subnets[0]
 
@@ -42,10 +43,10 @@ func (r s3FilesSubnets) Subnet(id string) (s3filesbackend.SubnetInfo, bool) {
 	return s3filesbackend.SubnetInfo{}, false
 }
 
-type s3FilesNetwork struct{ regions ec2Regions }
+type s3FilesNetwork struct{ regions ec2net.Regions }
 
 func (n s3FilesNetwork) CreateENI(req s3filesbackend.ENIRequest) (s3filesbackend.ENI, error) {
-	for _, b := range n.regions.handler.RegionBackends() {
+	for _, b := range n.regions.Handler().RegionBackends() {
 		if len(b.DescribeSubnets([]string{req.SubnetID})) == 0 {
 			continue
 		}
@@ -66,7 +67,7 @@ func (n s3FilesNetwork) CreateENI(req s3filesbackend.ENIRequest) (s3filesbackend
 }
 
 func (n s3FilesNetwork) SetENISecurityGroups(eniID string, sgs []string) error {
-	for _, b := range n.regions.handler.RegionBackends() {
+	for _, b := range n.regions.Handler().RegionBackends() {
 		enis := b.DescribeNetworkInterfaces([]string{eniID})
 		if len(enis) == 0 {
 			continue
@@ -98,7 +99,7 @@ func s3FilesCheckGroupsVPC(b ec2backend.Backend, vpcID string, sgs []string) err
 }
 
 func (n s3FilesNetwork) DeleteENI(eniID string) {
-	for _, b := range n.regions.handler.RegionBackends() {
+	for _, b := range n.regions.Handler().RegionBackends() {
 		if len(b.DescribeNetworkInterfaces([]string{eniID})) > 0 {
 			_ = b.DeleteNetworkInterface(eniID)
 
@@ -161,7 +162,7 @@ func wireS3Files(byName map[string]service.Registerable) {
 	}
 
 	if ec2h, isEC2 := byName["EC2"].(*ec2backend.Handler); isEC2 {
-		regions := ec2Regions{handler: ec2h}
+		regions := ec2net.NewRegions(ec2h)
 		h.Backend.SetSubnetResolver(s3FilesSubnets{regions: regions})
 		h.Backend.SetNetworkResolver(s3FilesNetwork{regions: regions})
 	}

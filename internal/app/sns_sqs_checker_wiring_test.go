@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	snsbackend "github.com/blackbirdworks/gopherstack/services/sns"
@@ -36,7 +37,7 @@ func TestInitializeServices_SNSSQSCheckerWiring(t *testing.T) {
 	services, err := initializeServicesT(t, appCtx)
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 
 	snsH, ok := byName["SNS"].(*snsbackend.Handler)
 	require.True(t, ok, "SNS handler must be registered")

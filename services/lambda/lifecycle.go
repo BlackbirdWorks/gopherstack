@@ -65,11 +65,10 @@ func (b *InMemoryBackend) Reset() {
 		b.cscIDCounter = 0
 		b.durableExecs.reset()
 
-		// Replace semaphore channels so that goroutines launched after Reset() use fresh
-		// channels. Goroutines launched before Reset() captured the old channel references
-		// (via the RLock capture pattern) and release correctly to those old channels.
+		// Replace the semaphore channel so that goroutines launched after Reset() use a fresh
+		// one. Goroutines launched before Reset() captured the old channel reference
+		// (via the RLock capture pattern) and release correctly to the old channel.
 		b.cleanupSem = make(chan struct{}, maxCleanupConcurrency)
-		b.logSem = make(chan struct{}, maxConcurrentInvocationLogs)
 	}()
 
 	// Shut down URL servers and release ports outside the lock.

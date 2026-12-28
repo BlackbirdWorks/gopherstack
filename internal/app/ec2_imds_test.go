@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/testclient"
 	ec2backend "github.com/blackbirdworks/gopherstack/services/ec2"
 )
@@ -56,7 +57,7 @@ func newIMDSStack(t *testing.T) *imdsStack {
 	t.Helper()
 
 	fx := newSFNFixture(t)
-	byName := serviceByName(fx.services)
+	byName := common.ServiceByName(fx.services)
 	h := ec2HandlerOf(byName)
 	require.NotNil(t, h)
 

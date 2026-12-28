@@ -12,6 +12,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	ddbsdktypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
+	"github.com/blackbirdworks/gopherstack/internal/wiring/messaging"
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	appsyncbackend "github.com/blackbirdworks/gopherstack/services/appsync"
@@ -21,14 +23,11 @@ import (
 	ddbbackend "github.com/blackbirdworks/gopherstack/services/dynamodb"
 	ddbmodels "github.com/blackbirdworks/gopherstack/services/dynamodb/models"
 	firehosebackend "github.com/blackbirdworks/gopherstack/services/firehose"
-	iambackend "github.com/blackbirdworks/gopherstack/services/iam"
 	iotbackend "github.com/blackbirdworks/gopherstack/services/iot"
 	iotdataplanebackend "github.com/blackbirdworks/gopherstack/services/iotdataplane"
 	kinesisbackend "github.com/blackbirdworks/gopherstack/services/kinesis"
 	lambdabackend "github.com/blackbirdworks/gopherstack/services/lambda"
-	secretsmanagerbackend "github.com/blackbirdworks/gopherstack/services/secretsmanager"
 	sqsbackend "github.com/blackbirdworks/gopherstack/services/sqs"
-	stsbackend "github.com/blackbirdworks/gopherstack/services/sts"
 )
 
 // cwLogsAdapter adapts the CloudWatch Logs InMemoryBackend to the lambda.CWLogsBackend interface.
@@ -168,7 +167,7 @@ func (d *cwlogsSubscriptionDeliverer) DeliverLogEvents(
 		if d.kinesis == nil {
 			return nil
 		}
-		kctx, streamName := kinesisRefContext(ctx, destinationArn)
+		kctx, streamName := messaging.KinesisRefContext(ctx, destinationArn)
 		_, err := d.kinesis.PutRecord(kctx, &kinesisbackend.PutRecordInput{
 			StreamName:   streamName,
 			PartitionKey: "cwlogs",
@@ -183,7 +182,7 @@ func (d *cwlogsSubscriptionDeliverer) DeliverLogEvents(
 		// resource is "deliverystream/<name>"
 		streamName := strings.TrimPrefix(resource, "deliverystream/")
 
-		return d.firehose.PutRecord(inRegion(ctx, arnRegion(destinationArn)), streamName, payload)
+		return d.firehose.PutRecord(inRegion(ctx, common.ARNRegion(destinationArn)), streamName, payload)
 	}
 
 	return nil
@@ -208,70 +207,6 @@ func wireCWLogsMetricEmitter(cwlogsReg, cwReg service.Registerable) {
 	}
 
 	cwlogsBk.SetMetricEmitter(regionalMetricEmitter(cwH))
-}
-
-// wireIAMToSTS connects the IAM backend to STS so that AssumeRole can validate
-// ExternalId conditions and enforce per-role MaxSessionDuration limits.
-func wireIAMToSTS(iamReg, stsReg service.Registerable) {
-	iamH, iamOk := iamReg.(*iambackend.Handler)
-	stsH, stsOk := stsReg.(*stsbackend.Handler)
-
-	if !iamOk || !stsOk {
-		return
-	}
-
-	iamBk, iamBkOk := iamH.Backend.(*iambackend.InMemoryBackend)
-	stsBk, stsBkOk := stsH.Backend.(*stsbackend.InMemoryBackend)
-
-	if !iamBkOk || !stsBkOk {
-		return
-	}
-
-	stsBk.SetRoleLookup(&iamRoleLookupAdapter{backend: iamBk})
-	stsBk.SetOIDCLookup(iamBk)
-}
-
-// iamRoleLookupAdapter adapts the IAM backend to the STS RoleLookup interface.
-type iamRoleLookupAdapter struct {
-	backend *iambackend.InMemoryBackend
-}
-
-// GetRoleByArn looks up the IAM role by ARN and returns STS-relevant metadata.
-func (a *iamRoleLookupAdapter) GetRoleByArn(roleArn string) (*stsbackend.RoleMeta, error) {
-	role, err := a.backend.GetRoleByArn(roleArn)
-	if err != nil {
-		return nil, err
-	}
-
-	return &stsbackend.RoleMeta{
-		TrustPolicy:        role.AssumeRolePolicyDocument,
-		MaxSessionDuration: role.MaxSessionDuration,
-	}, nil
-}
-
-// GetUserArnByAccessKeyID looks up the IAM user ARN by access key ID.
-func (a *iamRoleLookupAdapter) GetUserArnByAccessKeyID(accessKeyID string) (string, error) {
-	return a.backend.GetUserArnByAccessKeyID(accessKeyID)
-}
-
-// GetUserIDByAccessKeyID looks up the IAM user's unique ID (AIDA...) by access key ID.
-func (a *iamRoleLookupAdapter) GetUserIDByAccessKeyID(accessKeyID string) (string, error) {
-	return a.backend.GetUserIDByAccessKeyID(accessKeyID)
-}
-
-// wireSecretsManagerLambda wires the Lambda invoker into the SecretsManager handler
-// so that RotateSecret with a RotationLambdaARN invokes the Lambda function.
-func wireSecretsManagerLambda(smReg, lambdaReg service.Registerable) {
-	smH, ok := smReg.(*secretsmanagerbackend.Handler)
-	if !ok {
-		return
-	}
-
-	if lambdaH, lambdaOk := lambdaReg.(*lambdabackend.Handler); lambdaOk {
-		if lambdaBk, bkOk := lambdaH.Backend.(*lambdabackend.InMemoryBackend); bkOk {
-			smH.SetLambdaInvoker(lambdaBk)
-		}
-	}
 }
 
 // wireIoTRules connects the IoT rule dispatcher to SQS and Lambda backends, and

@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	wiringcompute "github.com/blackbirdworks/gopherstack/internal/wiring/compute"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 )
 
@@ -192,7 +193,7 @@ func TestECSWiringSetsEndpointAndIssuer(t *testing.T) {
 	cli.Lambda.DockerHost = "172.17.0.1"
 	byName := newWiredServices(t, cli)
 
-	bk := ecsBackendOf(byName)
+	bk := wiringcompute.ECSBackendOf(byName)
 	require.NotNil(t, bk)
 	assert.Equal(t, "http://172.17.0.1:8125", bk.EndpointURL())
 }

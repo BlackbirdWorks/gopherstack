@@ -9,6 +9,7 @@ import (
 
 	sqssdk "github.com/blackbirdworks/gopherstack/internal/awswire/sqs"
 	ssmsdk "github.com/blackbirdworks/gopherstack/internal/awswire/ssm"
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/portalloc"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
@@ -974,7 +975,7 @@ func (c *CLI) GetPortAllocator() *portalloc.Allocator { return c.portAlloc }
 
 // storeCLIHandlers assigns initialized service handlers to the CLI fields using name-based lookup.
 func storeCLIHandlers(cli *CLI, services []service.Registerable) {
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 
 	cli.ddbHandler = byName["DynamoDB"]
 	cli.s3Handler = byName["S3"]

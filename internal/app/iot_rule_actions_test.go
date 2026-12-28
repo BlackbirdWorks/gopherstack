@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	firehosebackend "github.com/blackbirdworks/gopherstack/services/firehose"
 	iotbackend "github.com/blackbirdworks/gopherstack/services/iot"
@@ -84,7 +85,7 @@ func newIoTRuleFixture(t *testing.T, enforce bool, rolePerm string) *iotRuleFixt
 
 	fx := newSFNFixtureIAM(t, enforce)
 
-	iotH, ok := serviceByName(fx.services)["IoT"].(*iotbackend.Handler)
+	iotH, ok := common.ServiceByName(fx.services)["IoT"].(*iotbackend.Handler)
 	require.True(t, ok)
 
 	iotBk, ok := iotH.Backend.(*iotbackend.InMemoryBackend)
@@ -339,7 +340,7 @@ func iotCaseFirehose(t *testing.T, f *iotRuleFixture) {
 	}})
 	f.publish(t, "fh/topic", `[{"a":1},{"a":2}]`)
 
-	fhH, ok := serviceByName(f.fx.services)["Firehose"].(*firehosebackend.Handler)
+	fhH, ok := common.ServiceByName(f.fx.services)["Firehose"].(*firehosebackend.Handler)
 	require.True(t, ok)
 
 	fhBk, ok := fhH.Backend.(*firehosebackend.InMemoryBackend)
@@ -611,7 +612,7 @@ func iotCaseStepFunctions(t *testing.T, f *iotRuleFixture) {
 func iotCaseAnalytics(t *testing.T, f *iotRuleFixture) {
 	t.Helper()
 
-	iaH, ok := serviceByName(f.fx.services)["IoTAnalytics"].(*iotanalyticsbackend.Handler)
+	iaH, ok := common.ServiceByName(f.fx.services)["IoTAnalytics"].(*iotanalyticsbackend.Handler)
 	require.True(t, ok)
 
 	iaBk, ok := iaH.Backend.(*iotanalyticsbackend.InMemoryBackend)

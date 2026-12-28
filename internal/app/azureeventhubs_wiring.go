@@ -4,6 +4,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	"github.com/blackbirdworks/gopherstack/services/azurearm"
 	"github.com/blackbirdworks/gopherstack/services/azureeventhubs"
@@ -33,7 +34,7 @@ func (a *azureEventHubsAdapter) EnsureNamespace(name string) error {
 }
 
 func (a *azureEventHubsAdapter) DeleteNamespace(name string) error {
-	return ignoreMissing(a.backend.DeleteNamespace(name), azureeventhubs.ErrNamespaceNotFound)
+	return common.IgnoreMissing(a.backend.DeleteNamespace(name), azureeventhubs.ErrNamespaceNotFound)
 }
 
 func (a *azureEventHubsAdapter) CreateHub(
@@ -66,7 +67,7 @@ func (a *azureEventHubsAdapter) HubInfo(ns, name string) (azurearm.EventHubInfo,
 }
 
 func (a *azureEventHubsAdapter) DeleteHub(ns, name string) error {
-	return ignoreMissing(
+	return common.IgnoreMissing(
 		a.backend.DeleteHub(azureeventhubs.HubRef{Namespace: ns, Hub: name}),
 		azureeventhubs.ErrHubNotFound, azureeventhubs.ErrNamespaceNotFound,
 	)
@@ -79,7 +80,7 @@ func (a *azureEventHubsAdapter) CreateConsumerGroup(ns, hub, name string) error 
 }
 
 func (a *azureEventHubsAdapter) DeleteConsumerGroup(ns, hub, name string) error {
-	return ignoreMissing(
+	return common.IgnoreMissing(
 		a.backend.DeleteConsumerGroup(azureeventhubs.HubRef{Namespace: ns, Hub: hub}, name),
 		azureeventhubs.ErrConsumerGroupNotFound, azureeventhubs.ErrHubNotFound, azureeventhubs.ErrNamespaceNotFound,
 	)
@@ -121,7 +122,7 @@ func (a *azureEventHubsAdapter) ListRules(ns string) ([]azurearm.EventHubRuleEnt
 }
 
 func (a *azureEventHubsAdapter) DeleteRule(ns, hub, name string) error {
-	return ignoreMissing(
+	return common.IgnoreMissing(
 		a.backend.DeleteRule(ns, hub, name), azureeventhubs.ErrRuleNotFound,
 		azureeventhubs.ErrNamespaceNotFound, azureeventhubs.ErrHubNotFound,
 	)
@@ -140,14 +141,4 @@ func (a *azureEventHubsAdapter) RegenerateRuleKey(
 	}
 
 	return azurearm.EventHubRule{PrimaryKey: r.PrimaryKey, SecondaryKey: r.SecondaryKey, Rights: r.Rights}, nil
-}
-
-func ignoreMissing(err error, missing ...error) error {
-	for _, m := range missing {
-		if errors.Is(err, m) {
-			return nil
-		}
-	}
-
-	return err
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/blackbirdworks/gopherstack/internal/linklocal"
+	wiringcompute "github.com/blackbirdworks/gopherstack/internal/wiring/compute"
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	ec2backend "github.com/blackbirdworks/gopherstack/services/ec2"
@@ -43,7 +44,7 @@ func wireLinkLocal(ctx context.Context, cli *CLI, byName map[string]service.Regi
 	image := os.Getenv(envLinkLocalImage)
 	log := logger.Load(ctx)
 
-	if bk := ecsBackendOf(byName); bk != nil {
+	if bk := wiringcompute.ECSBackendOf(byName); bk != nil {
 		if m, mErr := linklocal.NewFromEnv(linklocal.ECSSpec(image, host, port)); mErr != nil {
 			log.WarnContext(ctx, "ecs link-local relay disabled", "error", mErr)
 		} else {

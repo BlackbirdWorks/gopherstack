@@ -120,7 +120,7 @@ func TestLambdaCWLogs_WiringProducesLogEntries(t *testing.T) {
 	assert.Equal(t, http.StatusOK, status)
 	t.Logf("Invocation succeeded, response: %s", result)
 
-	// Verify that pushInvocationLog created the log group in CloudWatch Logs.
+	// Verify that the invocation log recorder created the log group in CloudWatch Logs.
 	groupName := "/aws/lambda/" + "log-test-fn"
 
 	groups, _, err := cwlogsBackend.DescribeLogGroups(context.Background(), groupName, "", "", 10)

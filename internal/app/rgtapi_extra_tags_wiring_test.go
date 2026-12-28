@@ -17,6 +17,7 @@ import (
 	rgtapibackend "github.com/blackbirdworks/gopherstack/services/resourcegroupstaggingapi"
 	textractbackend "github.com/blackbirdworks/gopherstack/services/textract"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 )
@@ -133,7 +134,7 @@ func TestInitializeServices_RGTAPIExtraServicesWiring(t *testing.T) {
 			services, err := initializeServicesT(t, appCtx)
 			require.NoError(t, err)
 
-			byName := serviceByName(services)
+			byName := common.ServiceByName(services)
 			rgtH, ok := byName["ResourceGroupsTaggingAPI"].(*rgtapibackend.Handler)
 			require.True(t, ok)
 

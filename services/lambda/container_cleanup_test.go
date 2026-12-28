@@ -827,7 +827,7 @@ func TestClose_CancelsPoller(t *testing.T) {
 	}
 }
 
-// ---- cleanupSem/logSem replaced in Reset() (leak fix) ----
+// ---- cleanupSem replaced in Reset() (leak fix) ----
 
 func TestReset_ReplacesSemaphoreChannels(t *testing.T) {
 	t.Parallel()
@@ -869,19 +869,6 @@ func TestReset_ReplacesSemaphoreChannels(t *testing.T) {
 				"cleanupSem must be empty after Reset()")
 		})
 	}
-}
-
-func TestReset_LogSemReplacedAndEmpty(t *testing.T) {
-	t.Parallel()
-
-	bk := newParityBackend(t)
-	capBefore := lambda.LogSemCap(bk)
-	require.Positive(t, capBefore)
-
-	bk.Reset()
-
-	assert.Equal(t, capBefore, lambda.LogSemCap(bk),
-		"logSem capacity preserved after Reset()")
 }
 
 func ephemeralRuntimePort(t *testing.T) int {

@@ -26,7 +26,6 @@ const (
 	configDirPerm            = 0o700
 	configFilePerm           = 0o600
 
-	keyMessageField      = "message"
 	logLevelDebug        = "debug"
 	demoAppName          = "demo-app"
 	contentTypeJSON      = "application/json"

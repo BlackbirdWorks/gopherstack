@@ -8,6 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
+	"github.com/blackbirdworks/gopherstack/internal/wiring/messaging"
 	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/portalloc/portalloctest"
@@ -39,7 +41,7 @@ func crossRegionServices(t *testing.T) map[string]service.Registerable {
 	})
 	require.NoError(t, err)
 
-	return serviceByName(services)
+	return common.ServiceByName(services)
 }
 
 func metricNamespaceNames(t *testing.T, bk cwbackend.StorageBackend, namespace, name string) int {
@@ -197,7 +199,7 @@ func TestInitializeServices_CrossServiceECSTargetsUseOriginRegion(t *testing.T) 
 		{
 			name: "scheduler-task-definition-arn",
 			run: func() error {
-				return (&schedECSAdapter{handler: ecsH, home: homeECS}).
+				return messaging.NewSchedulerECSTarget(ecsH, homeECS).
 					RunSchedulerTask(t.Context(), td.TaskDefinitionArn, "FARGATE", 1)
 			},
 		},

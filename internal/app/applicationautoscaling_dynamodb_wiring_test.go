@@ -9,6 +9,7 @@ import (
 	sdkddbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	aasbackend "github.com/blackbirdworks/gopherstack/services/applicationautoscaling"
@@ -31,7 +32,7 @@ func TestInitializeServices_ApplicationAutoscalingDynamoDBWiring(t *testing.T) {
 	services, err := initializeServicesT(t, appCtx)
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 
 	ddbH, ok := byName["DynamoDB"].(*ddbbackend.DynamoDBHandler)
 	require.True(t, ok, "DynamoDB handler must be registered")

@@ -260,6 +260,7 @@ func (b *InMemoryBackend) getOrCreateRuntime(
 	})
 
 	srv.configureTelemetry(fn)
+	srv.logs.configure(b.cwLogsBackend(), fn)
 
 	if startErr := srv.serve(ctx, ln); startErr != nil {
 		_ = ln.Close()
@@ -280,7 +281,7 @@ func (b *InMemoryBackend) getOrCreateRuntime(
 
 	srv.tel.initStart(time.Now())
 
-	env, credsExpire := b.buildContainerEnv(ctx, fn, port)
+	env, credsExpire := b.buildContainerEnv(ctx, fn, port, srv.logs.streamName())
 
 	zipDir, layerDirs, containerID, hotFP, containerErr := b.startRuntimeContainer(ctx, fn, env, srv)
 	if containerErr != nil {
@@ -307,7 +308,7 @@ func (b *InMemoryBackend) getOrCreateRuntime(
 	rt.containerID = containerID
 
 	b.attachContainer(srv, containerID)
-	b.watchContainerExit(srv, containerID)
+	b.watchContainerExit(srv, fn, containerID)
 
 	rt.hotFP = hotFP
 	rt.credsExpire = credsExpire
@@ -317,7 +318,7 @@ func (b *InMemoryBackend) getOrCreateRuntime(
 }
 
 // watchContainerExit fails invocations at once when the function's container exits, instead of timing out.
-func (b *InMemoryBackend) watchContainerExit(srv *runtimeServer, containerID string) {
+func (b *InMemoryBackend) watchContainerExit(srv *runtimeServer, fn *FunctionConfiguration, containerID string) {
 	waiter, ok := b.docker.(container.ExitWaiter)
 	if !ok || srv == nil || containerID == "" {
 		return
@@ -330,7 +331,12 @@ func (b *InMemoryBackend) watchContainerExit(srv *runtimeServer, containerID str
 		defer cancel()
 
 		if code, err := waiter.WaitExit(ctx, containerID); err == nil {
-			srv.markExited(code)
+			var exitErr error
+			if code != 0 {
+				exitErr = b.exitArchitectureError(ctx, fn, containerID)
+			}
+
+			srv.markExitedErr(code, exitErr)
 		}
 	}()
 }

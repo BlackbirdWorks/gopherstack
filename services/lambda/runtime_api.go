@@ -58,11 +58,13 @@ type runtimeServer struct {
 	done           chan struct{}
 	exts           *extensionRegistry
 	tel            *telemetryHub
+	logs           *logRecorder
 	logCancel      atomic.Pointer[context.CancelFunc]
 	shutdownReason atomic.Pointer[string]
 	closing        chan struct{}
 	exited         chan struct{}
 	exitCancel     atomic.Pointer[context.CancelFunc]
+	exitErr        error
 	pending        sync.Map
 	port           int
 	exitCode       atomic.Int64
@@ -99,6 +101,7 @@ func newRuntimeServer(port int) *runtimeServer {
 
 		exts:    newExtensionRegistry(),
 		tel:     newTelemetryHub(),
+		logs:    newLogRecorder(),
 		closing: make(chan struct{}),
 		exited:  make(chan struct{}),
 	}
@@ -173,6 +176,8 @@ func (s *runtimeServer) stop(ctx context.Context) {
 		(*cancel)()
 	}
 
+	s.logs.stop()
+
 	if cancel := s.exitCancel.Load(); cancel != nil {
 		(*cancel)()
 	}
@@ -212,7 +217,7 @@ func (s *runtimeServer) invoke(
 	select {
 	case s.queue <- inv:
 	case <-s.exited:
-		return s.exitPayload(reqID), true, reqID, nil
+		return s.exitResult(ctx, reqID)
 	case <-ctx.Done():
 		return nil, false, "", ctx.Err()
 	}
@@ -234,11 +239,13 @@ func (s *runtimeServer) awaitResult(
 	case res := <-inv.result:
 		return res.payload, res.isError, reqID, nil
 	case <-timeoutTimer.C:
-		if res, ok := s.lateResult(inv); ok {
+		if res, ok, _ := s.lateResult(inv); ok {
 			return res.payload, res.isError, reqID, nil
 		}
 
 		s.tel.timedOut(ctx, reqID, time.Now())
+		s.logs.finish(ctx, reqID, false,
+			fmt.Sprintf("RequestId: %s Error: Task timed out after %.2f seconds", reqID, timeout.Seconds()))
 
 		return nil, false, "", fmt.Errorf("%w after %s", ErrInvocationTimeout, timeout)
 	case <-s.exited:
@@ -250,39 +257,78 @@ func (s *runtimeServer) awaitResult(
 
 		s.pending.Delete(inv.requestID)
 
-		return s.exitPayload(reqID), true, reqID, nil
+		return s.exitResult(ctx, reqID)
 	case <-ctx.Done():
-		if res, ok := s.lateResult(inv); ok {
+		res, ok, removed := s.lateResult(inv)
+		if ok {
 			return res.payload, res.isError, reqID, nil
+		}
+
+		if removed {
+			s.logs.finish(context.WithoutCancel(ctx), reqID, false)
 		}
 
 		return nil, false, "", ctx.Err()
 	}
 }
 
-// lateResult removes inv from pending; if the handler already claimed it, it waits briefly for the result.
-func (s *runtimeServer) lateResult(inv *pendingInvocation) (invocationResult, bool) {
-	if _, claimed := s.pending.LoadAndDelete(inv.requestID); claimed {
-		return invocationResult{}, false
+// lateResult removes inv from pending, reporting removed. If the handler already claimed it, it waits for the
+// result, allowing for the log settling the handler does before delivering it.
+func (s *runtimeServer) lateResult(inv *pendingInvocation) (invocationResult, bool, bool) {
+	if _, removed := s.pending.LoadAndDelete(inv.requestID); removed {
+		return invocationResult{}, false, true
 	}
 
-	graceTimer := time.NewTimer(containerResponseGracePeriod)
+	graceTimer := time.NewTimer(containerResponseGracePeriod + logSettleMax)
 	defer graceTimer.Stop()
 
 	select {
 	case res := <-inv.result:
-		return res, true
+		return res, true, false
 	case <-graceTimer.C:
-		return invocationResult{}, false
+		return invocationResult{}, false, false
 	}
 }
 
 // markExited records that the function's container stopped, failing in-flight and later invocations at once.
-func (s *runtimeServer) markExited(code int) {
+func (s *runtimeServer) markExited(code int) { s.markExitedErr(code, nil) }
+
+// markExitedErr is markExited with a system error that replaces the Runtime.ExitError payload.
+func (s *runtimeServer) markExitedErr(code int, err error) {
 	s.exitOnce.Do(func() {
 		s.exitCode.Store(int64(code))
+		s.exitErr = err
 		close(s.exited)
 	})
+}
+
+// exitResult is the outcome of an invocation whose runtime exited.
+func (s *runtimeServer) exitResult(ctx context.Context, reqID string) ([]byte, bool, string, error) {
+	s.finishExited(ctx, reqID)
+
+	if s.exitErr != nil {
+		return nil, false, "", s.exitErr
+	}
+
+	return s.exitPayload(reqID), true, reqID, nil
+}
+
+func (s *runtimeServer) finishExited(ctx context.Context, reqID string) {
+	s.logs.finish(ctx, reqID, true,
+		fmt.Sprintf("RequestId: %s Error: Runtime exited with error: exit status %d", reqID, s.exitCode.Load()),
+		"Runtime.ExitError")
+}
+
+// finishUnanswered ends the log of an invocation the runtime never answered: it exited, or timed out.
+func (s *runtimeServer) finishUnanswered(ctx context.Context, reqID string, timeout time.Duration) {
+	if s.hasExited() {
+		s.finishExited(ctx, reqID)
+
+		return
+	}
+
+	s.logs.finish(ctx, reqID, false,
+		fmt.Sprintf("RequestId: %s Error: Task timed out after %.2f seconds", reqID, timeout.Seconds()))
 }
 
 func (s *runtimeServer) hasExited() bool {
@@ -340,6 +386,7 @@ func (s *runtimeServer) handleNext(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Lambda-Runtime-Trace-Id", trace)
 		}
 
+		s.logs.begin(inv.requestID)
 		s.tel.invokeStarted(inv.requestID, trace, time.Now())
 		s.exts.fanoutInvoke(inv.requestID, inv.deadline, fnARN, trace)
 		w.Header().Set("Content-Type", "application/json")
@@ -412,6 +459,8 @@ func (s *runtimeServer) handleInvocationResult(w http.ResponseWriter, r *http.Re
 	s.tel.runtimeDone(requestID, action == statusError,
 		functionErrorType(r.Header.Get("Lambda-Runtime-Function-Error-Type"), body), len(body), readStart, readEnd)
 
+	s.logs.finish(r.Context(), requestID, false)
+
 	inv.result <- invocationResult{
 		payload:    body,
 		statusCode: http.StatusOK,
@@ -474,6 +523,8 @@ func (s *runtimeServer) failPending(body []byte) {
 		if !ok {
 			return true
 		}
+
+		s.logs.finish(context.Background(), inv.requestID, false)
 
 		select {
 		case inv.result <- invocationResult{payload: body, isError: true, statusCode: http.StatusOK}:

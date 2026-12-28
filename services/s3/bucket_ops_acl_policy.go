@@ -3,7 +3,6 @@ package s3
 import (
 	"context"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"encoding/xml"
 	"errors"
 	"net/http"
@@ -468,20 +467,8 @@ func (h *S3Handler) routeBucketGetStubsExtra(
 	return false
 }
 
-// policyStatement is a single statement in a bucket policy JSON document.
-type policyStatement struct {
-	Principal any    `json:"Principal"`
-	Action    any    `json:"Action"`
-	Effect    string `json:"Effect"`
-}
-
-// policyDoc is the minimal structure needed to evaluate public access.
-type policyDoc struct {
-	Statement []policyStatement `json:"Statement"`
-}
-
 // handleGetBucketPolicyStatus implements GetBucketPolicyStatus.
-// It returns IsPublic=true when the bucket policy grants s3:GetObject to "*".
+// It returns IsPublic=true when the bucket policy is public per policyIsPublic.
 func (h *S3Handler) handleGetBucketPolicyStatus(
 	ctx context.Context,
 	w http.ResponseWriter,
@@ -503,37 +490,12 @@ func (h *S3Handler) handleGetBucketPolicyStatus(
 	// isn't restricting public bucket policies. RestrictPublicBuckets causes S3
 	// to report IsPublic=false regardless of the policy content.
 	pab, _ := loadPublicAccessBlock(ctx, h.Backend, bucket)
-	if policy != "" && policyGrantsPublicGetObject(policy) && !pab.RestrictPublicBuckets {
+	if policy != "" && policyIsPublic(policy) && !pab.RestrictPublicBuckets {
 		isPublic = sqlValTrue
 	}
 
 	httputils.WriteXML(ctx, w, http.StatusOK,
 		s3PolicyStatus{Xmlns: xmlNamespaceS3, IsPublic: isPublic})
-}
-
-// policyGrantsPublicGetObject returns true if the JSON policy document
-// contains an Allow statement that grants s3:GetObject to the wildcard principal "*".
-func policyGrantsPublicGetObject(policyJSON string) bool {
-	var doc policyDoc
-	if err := json.Unmarshal([]byte(policyJSON), &doc, jsonx.V1()); err != nil {
-		return false
-	}
-
-	for _, stmt := range doc.Statement {
-		if stmt.Effect != "Allow" {
-			continue
-		}
-
-		if !principalIsWildcard(stmt.Principal) {
-			continue
-		}
-
-		if actionIncludesGetObject(stmt.Action) {
-			return true
-		}
-	}
-
-	return false
 }
 
 // principalIsWildcard returns true when the policy principal is "*" (any principal).
@@ -547,28 +509,6 @@ func principalIsWildcard(principal any) bool {
 		}
 	case []any:
 		return slices.ContainsFunc(v, principalIsWildcard)
-	}
-
-	return false
-}
-
-// actionIncludesGetObject returns true when the action list includes s3:GetObject or s3:*.
-func actionIncludesGetObject(action any) bool {
-	check := func(s string) bool {
-		s = strings.ToLower(s)
-
-		return s == actionGetObjectLower || s == "s3:*" || s == "*"
-	}
-
-	switch v := action.(type) {
-	case string:
-		return check(v)
-	case []any:
-		return slices.ContainsFunc(v, func(item any) bool {
-			s, ok := item.(string)
-
-			return ok && check(s)
-		})
 	}
 
 	return false

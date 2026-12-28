@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	omicsbackend "github.com/blackbirdworks/gopherstack/services/omics"
 	s3backend "github.com/blackbirdworks/gopherstack/services/s3"
@@ -159,7 +160,7 @@ func TestInitializeServices_OmicsS3Wiring(t *testing.T) {
 			services, err := initializeServicesT(t, newTestAppContext(t))
 			require.NoError(t, err)
 
-			byName := serviceByName(services)
+			byName := common.ServiceByName(services)
 
 			omicsH, ok := byName["Omics"].(*omicsbackend.Handler)
 			require.True(t, ok)

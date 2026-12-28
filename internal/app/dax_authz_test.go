@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	daxbackend "github.com/blackbirdworks/gopherstack/services/dax"
@@ -53,7 +54,7 @@ func newDAXAuthzApp(t *testing.T, enforce bool) (string, *iambackend.InMemoryBac
 	e := buildEchoServer(t.Context(), log, nil, services, cli)
 	require.NoError(t, setupChaosAndRegistry(e, log, &cli, services))
 
-	daxH, ok := serviceByName(services)["DAX"].(*daxbackend.Handler)
+	daxH, ok := common.ServiceByName(services)["DAX"].(*daxbackend.Handler)
 	require.True(t, ok)
 	require.NoError(t, daxH.StartWorker(t.Context()))
 	t.Cleanup(func() { daxH.Shutdown(context.Background()) })

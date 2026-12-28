@@ -9,6 +9,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 )
 
@@ -35,7 +36,7 @@ func buildLocalstackHealthPost(
 	return func(c *echo.Context) error {
 		var req localstackHealthAction
 		if err := c.Bind(&req); err != nil {
-			return c.JSON(http.StatusBadRequest, map[string]string{keyMessageField: "invalid JSON body"})
+			return c.JSON(http.StatusBadRequest, map[string]string{common.KeyMessageField: "invalid JSON body"})
 		}
 
 		switch strings.ToLower(req.Action) {
@@ -50,13 +51,13 @@ func buildLocalstackHealthPost(
 		case healthActionKill:
 			if !allowKill {
 				return c.JSON(http.StatusForbidden, map[string]string{
-					keyMessageField: "kill is disabled; start with --localstack-health-kill",
+					common.KeyMessageField: "kill is disabled; start with --localstack-health-kill",
 				})
 			}
 
 			if !isLoopbackPeer(c.Request().RemoteAddr) {
 				return c.JSON(http.StatusForbidden, map[string]string{
-					keyMessageField: "kill is only accepted from a loopback address",
+					common.KeyMessageField: "kill is only accepted from a loopback address",
 				})
 			}
 
@@ -66,7 +67,7 @@ func buildLocalstackHealthPost(
 			return err
 		default:
 			return c.JSON(http.StatusBadRequest, map[string]string{
-				keyMessageField: "unknown action; expected restart or kill",
+				common.KeyMessageField: "unknown action; expected restart or kill",
 			})
 		}
 	}

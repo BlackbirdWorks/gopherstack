@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
@@ -83,7 +84,7 @@ func newSFNFixtureIAM(t *testing.T, enforceIAM bool) *sfnFixture {
 	)
 	require.NoError(t, err)
 
-	sfnH, ok := serviceByName(services)["StepFunctions"].(*sfnbackend.Handler)
+	sfnH, ok := common.ServiceByName(services)["StepFunctions"].(*sfnbackend.Handler)
 	require.True(t, ok)
 
 	bk, ok := sfnH.Backend.(*sfnbackend.InMemoryBackend)

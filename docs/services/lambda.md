@@ -31,6 +31,8 @@ Zip functions take `--zip-file` or `--code S3Bucket=...,S3Key=...`. With the mag
 
 `Architectures` sets the container platform (`arm64` runs as `linux/arm64`, `x86_64` as `linux/amd64`). A platform other than the host's needs qemu/binfmt emulation; without it the invocation fails with an error naming the architecture. On Docker and Kubernetes, a function process that exits during init or an invocation returns `Runtime.ExitError` with `FunctionError: Unhandled` at once instead of timing out.
 
+Everything the runtime writes to stdout and stderr, during init and during invocations, goes to the function's CloudWatch log stream (`/aws/lambda/<name>` or the configured `LoggingConfig.LogGroup`) between the invocation's `START`, `END` and `REPORT` lines, which share the invocation's request ID. `--log-type Tail` returns the last 4 KB of that invocation's log. The response payload is not logged. Output is collected from the container's log stream shortly after it is written, so a line written just before the response can occasionally land in the next invocation's log.
+
 ## Supported operations
 
 | Area | Operations |

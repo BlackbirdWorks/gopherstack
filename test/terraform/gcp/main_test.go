@@ -124,6 +124,12 @@ func run(m *testing.M, logger *slog.Logger) int {
 	if err != nil {
 		logger.Error("failed to start gopherstack container", "error", err)
 
+		if container != nil {
+			if termErr := container.Terminate(ctx); termErr != nil {
+				logger.Warn("failed to remove gopherstack container", "error", termErr)
+			}
+		}
+
 		return 1
 	}
 
@@ -187,6 +193,7 @@ func startContainer(ctx context.Context, logger *slog.Logger) (testcontainers.Co
 	}
 
 	req := testcontainers.ContainerRequest{
+		// No AutoRemove: a crashed container must stay inspectable; Terminate removes it.
 		Context:       "../../../",
 		Dockerfile:    dockerfile,
 		PrintBuildLog: true,
@@ -194,7 +201,6 @@ func startContainer(ctx context.Context, logger *slog.Logger) (testcontainers.Co
 			options.NoCache = false
 			options.PullParent = false
 		},
-		AutoRemove: true,
 		ExposedPorts: []string{
 			containerStoragePort, containerBigQueryPort, containerPubSubPort, containerSecretsPort,
 			containerKMSPort, containerTasksPort, containerSchedulePort, containerSQLPort,

@@ -110,7 +110,6 @@ type InMemoryBackend struct {
 	ociRuntime         string
 	dnsRegistrar       DNSRegistrar
 	ctx                context.Context
-	logSem             chan struct{}
 	fisFaults          map[string]*FISInvocationFault
 	versionCounters    map[string]int
 	functions          *store.Table[FunctionConfiguration]
@@ -252,7 +251,6 @@ func NewInMemoryBackendWithContext(
 		esmByFunctionARN:         make(map[string]map[string]struct{}),
 		versionIndex:             make(map[string]map[string]*FunctionVersion),
 		cleanupSem:               make(chan struct{}, maxCleanupConcurrency),
-		logSem:                   make(chan struct{}, maxConcurrentInvocationLogs),
 		functionURLServers:       make(map[string]*functionURLServer),
 		versions:                 make(map[string][]*FunctionVersion),
 		versionCounters:          make(map[string]int),
@@ -380,6 +378,13 @@ func (b *InMemoryBackend) SetS3CodeFetcher(f S3CodeFetcher) {
 	b.mu.Lock("SetS3CodeFetcher")
 	defer b.mu.Unlock()
 	b.s3Fetcher = f
+}
+
+func (b *InMemoryBackend) cwLogsBackend() CWLogsBackend {
+	b.mu.RLock("cwLogsBackend")
+	defer b.mu.RUnlock()
+
+	return b.cwLogs
 }
 
 // SetCWLogsBackend sets the CloudWatch Logs backend for Lambda log delivery.

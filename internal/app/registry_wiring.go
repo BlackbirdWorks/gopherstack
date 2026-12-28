@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/aadauth"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
@@ -83,7 +84,7 @@ func (a *azureContainerRegistryAdapter) RegistryInfo(name string) (azurearm.Cont
 }
 
 func (a *azureContainerRegistryAdapter) DeleteRegistry(name string) error {
-	return ignoreMissing(a.backend.DeleteRegistry(name), acr.ErrRegistryNotFound)
+	return common.IgnoreMissing(a.backend.DeleteRegistry(name), acr.ErrRegistryNotFound)
 }
 
 func (a *azureContainerRegistryAdapter) SetAnonymousPull(name string, enabled bool) error {
@@ -267,7 +268,7 @@ func (a *azureContainerRegistryAdapter) SetCacheRule(
 }
 
 func (a *azureContainerRegistryAdapter) DeleteCacheRule(registry, name string) error {
-	return ignoreMissing(a.backend.DeleteCacheRule(registry, name), acr.ErrCacheRuleNotFound)
+	return common.IgnoreMissing(a.backend.DeleteCacheRule(registry, name), acr.ErrCacheRuleNotFound)
 }
 
 func (a *azureContainerRegistryAdapter) CredentialHealth(usernameID, passwordID string) (bool, string, string) {

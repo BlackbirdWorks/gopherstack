@@ -445,16 +445,6 @@ func FillCleanupSem(b *InMemoryBackend) func() {
 // PollerNotifyC returns the notify channel of an EventSourcePoller for testing.
 func PollerNotifyC(p *EventSourcePoller) chan struct{} { return p.notifyC }
 
-// PushInvocationLog exports pushInvocationLog for testing.
-func PushInvocationLog(
-	ctx context.Context,
-	b *InMemoryBackend,
-	functionName string,
-	payload, result []byte,
-) {
-	b.pushInvocationLog(ctx, functionName, payload, result)
-}
-
 // EventFilterMatches exports eventFilterMatches for testing FilterCriteria evaluation.
 func EventFilterMatches(fc *FilterCriteria, record map[string]any) bool {
 	return eventFilterMatches(fc, record)
@@ -584,9 +574,6 @@ func ActiveConcurrenciesSnapshot(b *InMemoryBackend) map[string]int {
 // CleanupSemCap returns the capacity of the cleanupSem channel.
 // Used to verify Reset() replaces it with a fresh channel of the correct capacity.
 func CleanupSemCap(b *InMemoryBackend) int { return cap(b.cleanupSem) }
-
-// LogSemCap returns the capacity of the logSem channel.
-func LogSemCap(b *InMemoryBackend) int { return cap(b.logSem) }
 
 // SweepESMsForTest calls sweepESMs on the janitor for white-box testing.
 func SweepESMsForTest(ctx context.Context, j *Janitor) { j.sweepESMs(ctx) }

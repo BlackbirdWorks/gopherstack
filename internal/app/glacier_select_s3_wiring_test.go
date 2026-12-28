@@ -17,6 +17,7 @@ import (
 	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	glacierbackend "github.com/blackbirdworks/gopherstack/services/glacier"
@@ -47,7 +48,7 @@ func TestInitializeServices_GlacierSelectS3Wiring(t *testing.T) {
 	services, err := initializeServicesT(t, appCtx)
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 
 	glH, ok := byName["Glacier"].(*glacierbackend.Handler)
 	require.True(t, ok, "Glacier handler must be registered")
