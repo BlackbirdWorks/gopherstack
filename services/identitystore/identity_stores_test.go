@@ -60,7 +60,7 @@ func TestIdentityStores(t *testing.T) {
 			IdentityStoreId: aws.String("d-1234567890"),
 			NetworkConfiguration: &identitystoretypes.NetworkConfiguration{
 				VpceAccessRequired: aws.Bool(true),
-				ApiAllowSourceIps:  []string{"10.0.0.0/8"},
+				ApiAllowSourceIps:  []string{"10.0.0.0/8", "127.0.0.0/8"},
 				ScimAllowSourceIps: []string{"192.168.0.0/16"},
 			},
 		})
@@ -73,7 +73,7 @@ func TestIdentityStores(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, out.NetworkConfiguration)
 		assert.True(t, aws.ToBool(out.NetworkConfiguration.VpceAccessRequired))
-		assert.Equal(t, []string{"10.0.0.0/8"}, out.NetworkConfiguration.ApiAllowSourceIps)
+		assert.Equal(t, []string{"10.0.0.0/8", "127.0.0.0/8"}, out.NetworkConfiguration.ApiAllowSourceIps)
 		assert.Equal(t, []string{"192.168.0.0/16"}, out.NetworkConfiguration.ScimAllowSourceIps)
 	})
 

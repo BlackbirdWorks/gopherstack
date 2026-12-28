@@ -115,3 +115,50 @@ func TestIntegration_IdentityStore_UserAndGroupLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, userID, aws.ToString(getIDOut.UserId))
 }
+
+func TestIntegration_IdentityStore_SourceAccess(t *testing.T) {
+	t.Parallel()
+	dumpContainerLogsOnFailure(t)
+
+	client := createIdentityStoreClient(t)
+	ctx := t.Context()
+
+	tests := []struct {
+		name    string
+		storeID string
+		allowed []string
+		denied  bool
+	}{
+		{"allow listed", "d-3000000001", []string{"0.0.0.0/0", "::/0"}, false},
+		{"not allow listed", "d-3000000002", []string{"192.0.2.0/24"}, true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := client.CreateGroup(ctx, &identitystoresdk.CreateGroupInput{
+				IdentityStoreId: aws.String(tt.storeID), DisplayName: aws.String("src-access"),
+			})
+			require.NoError(t, err)
+
+			_, err = client.UpdateIdentityStore(ctx, &identitystoresdk.UpdateIdentityStoreInput{
+				IdentityStoreId: aws.String(tt.storeID),
+				NetworkConfiguration: &identitystoretypes.NetworkConfiguration{
+					VpceAccessRequired: aws.Bool(true), ApiAllowSourceIps: tt.allowed,
+				},
+			})
+			require.NoError(t, err)
+
+			_, err = client.ListGroups(ctx, &identitystoresdk.ListGroupsInput{IdentityStoreId: aws.String(tt.storeID)})
+			if !tt.denied {
+				require.NoError(t, err)
+
+				return
+			}
+
+			var denied *identitystoretypes.AccessDeniedException
+			require.ErrorAs(t, err, &denied)
+		})
+	}
+}

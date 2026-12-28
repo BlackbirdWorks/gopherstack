@@ -223,7 +223,7 @@ Each service links to a page with its audited operations and known gaps, generat
 | [Clean Rooms](services/cleanrooms/README.md) | A | — | 18 families; 5 structural gaps |
 | [EMR](services/emr/README.md) | A | 67 | 7 structural gaps |
 | [EMR Serverless](services/emrserverless/README.md) | A | 22 | 1 structural gap |
-| [Elasticsearch](services/elasticsearch/README.md) | A | 52 | 1 gap; 1 structural gap |
+| [Elasticsearch](services/elasticsearch/README.md) | A | 52 | 1 structural gap |
 | [Glue](services/glue/README.md) | A | 70 | 4 gaps; 5 structural gaps; 2 deferred |
 | [Glue DataBrew](services/databrew/README.md) | A | 44 | 1 structural gap |
 | [Kinesis](services/kinesis/README.md) | A | 52 | 5 structural gaps |
@@ -273,7 +273,7 @@ Each service links to a page with its audited operations and known gaps, generat
 | [IAM Identity Center OIDC](services/ssooidc/README.md) | A | 4 | 1 structural gap |
 | [IAM Identity Center Portal](services/sso/README.md) | A | 4 | 1 structural gap |
 | [IAM Roles Anywhere](services/rolesanywhere/README.md) | A | 30 | 2 structural gaps |
-| [Identity Store](services/identitystore/README.md) | A | 22 | 1 gap; 1 deferred |
+| [Identity Store](services/identitystore/README.md) | A | 22 | 1 deferred |
 | [STS](services/sts/README.md) | A | 15 | 2 gaps; 1 structural gap; 1 deferred |
 | [Sign-In](services/signin/README.md) | B | 11 | 2 gaps; 1 structural gap |
 
@@ -297,7 +297,7 @@ Each service links to a page with its audited operations and known gaps, generat
 | [Cost Explorer](services/ce/README.md) | A | 37 | 5 structural gaps; 2 deferred |
 | [Fault Injection Simulator](services/fis/README.md) | A | 26 | 2 structural gaps; 1 deferred |
 | [OpsWorks](services/opsworks/README.md) | A | 32 | 2 structural gaps; 1 deferred |
-| [Organizations](services/organizations/README.md) | A | 64 | 1 gap; 2 structural gaps |
+| [Organizations](services/organizations/README.md) | A | 64 | 2 structural gaps |
 | [Resource Access Manager](services/ram/README.md) | A | 37 | 1 structural gap; 2 deferred |
 | [Resource Groups](services/resourcegroups/README.md) | A | 23 | 2 structural gaps |
 | [Resource Groups Tagging API](services/resourcegroupstaggingapi/README.md) | A | 9 | 2 structural gaps; 1 deferred |
@@ -350,7 +350,7 @@ Each service links to a page with its audited operations and known gaps, generat
 | Service | Parity | PARITY Entries | Notes |
 |---|---|---|---|
 | [MediaConvert](services/mediaconvert/README.md) | A | 34 | 2 structural gaps; 1 deferred |
-| [MediaLive](services/medialive/README.md) | A | — | 26 families; 1 gap; 1 structural gap |
+| [MediaLive](services/medialive/README.md) | A | — | 26 families; 1 structural gap |
 | [MediaPackage](services/mediapackage/README.md) | A | 19 | 1 deferred |
 | [MediaStore](services/mediastore/README.md) | A | 21 | clean |
 | [MediaStore Data](services/mediastoredata/README.md) | A | 5 | 1 structural gap; 1 deferred |
@@ -498,7 +498,7 @@ Each service links to a page with its audited operations and known gaps, generat
 | [Grafana](services/grafana/README.md) | A | 25 | 1 structural gap |
 | [HealthOmics](services/omics/README.md) | A | — | 25 families; 5 structural gaps; 1 deferred |
 | [Kafkaconnect](services/kafkaconnect/README.md) | A | 21 | 1 gap; 3 structural gaps |
-| [Kinesisvideo](services/kinesisvideo/README.md) | A | 32 | 1 gap; 3 structural gaps |
+| [Kinesisvideo](services/kinesisvideo/README.md) | A | 32 | 3 structural gaps |
 | [Lambdaweb](services/lambdaweb/README.md) | B | 20 | 3 gaps; 1 structural gap |
 | [Lightsail](services/lightsail/README.md) | A | — | 29 families; 6 structural gaps; 2 deferred |
 | [Managed Blockchain](services/managedblockchain/README.md) | A | 27 | 3 structural gaps |
@@ -518,7 +518,7 @@ Each service links to a page with its audited operations and known gaps, generat
 | [Servicequotas](services/servicequotas/README.md) | B | 26 | 2 gaps; 1 structural gap |
 | [Support](services/support/README.md) | A | 20 | 1 structural gap; 1 deferred |
 | [Timestreaminfluxdb](services/timestreaminfluxdb/README.md) | B | 24 | 2 gaps; 3 structural gaps |
-| [WorkSpaces](services/workspaces/README.md) | A | 34 | 1 gap; 2 structural gaps |
+| [WorkSpaces](services/workspaces/README.md) | A | 34 | 2 structural gaps |
 
 </details>
 <!-- END GENERATED SERVICES -->

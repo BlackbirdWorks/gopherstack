@@ -222,8 +222,7 @@ gaps: []
   # than a full unconditional check, since this backend genuinely has no visibility
   # into another region's image table.
 
-items_still_open:
-  - "RegisterWorkspaceDirectory EnableSelfService is accepted but not applied: API_RegisterWorkspaceDirectory says only 'whether self-service capabilities are enabled'; the admin guide lists the self-service toggles (restart, volume size, compute type, running mode, rebuild, remember-me, diagnostic uploads) without stating which EnableSelfService=true turns on."
+items_still_open: []
 structural_gaps:
   - "DescribeApplications ComputeTypeNames/LicenseType/OperatingSystemNames/Owner filters match nothing: the application catalog is a read-only AWS/partner list with no create path, so b.applications is permanently empty (filter values are enum-validated)."
   - "WorkspacesPool.ApplicationSettings.S3BucketName is not returned: AWS provisions the account/region settings bucket, which this backend does not model."
@@ -753,3 +752,4 @@ API_RegisterWorkspaceDirectory re-read: EnableSelfService is "whether self-servi
 
 - All 37 agentic, model, connector, context, persona and enforced-policy operations are implemented over real tables (`agentic_*.go`); state is persisted through additive tables.
 - Emulator choices where the SDK is silent: the supported model, runtime, connector and Amazon-owned policy catalogs are fixed lists chosen by the emulator; connector activation is immediate; account setup follows the lifecycle delay (zero delay is READY at once); association operations need the WorkSpace in AVAILABLE, STOPPED, UNHEALTHY or IMPAIRED (else ConflictException); unknown references are ResourceNotFoundException, a connector that is not activated or a model not on the account list is ValidationException; quotas (100 personas, 500 contexts, 100 policies per kind) are guesses and PolicyApplyFailedException is never raised; no SDK call creates a WorkSpace from a persona, so a WorkSpace's agentic configuration is created lazily with defaults; context and persona names are unique, policy names are not.
+- RegisterWorkspaceDirectory EnableSelfService is accepted but changes no behaviour: the API reference says only "whether self-service capabilities are enabled" and does not list which self-service permissions it turns on.
