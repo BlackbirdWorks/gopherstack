@@ -182,13 +182,12 @@ func (h *Handler) ChaosRegions() []string {
 
 // RouteMatcher returns a function that identifies Lambda requests by path prefix.
 func (h *Handler) RouteMatcher() service.Matcher {
-	return func(c *echo.Context) bool {
-		path := c.Request().URL.Path
-		target := c.Request().Header.Get("X-Amz-Target")
+	return func(c *echo.Context) bool { return ownsRequest(c.Request()) }
+}
 
-		return isLambdaPath(path) || strings.HasPrefix(target, "AWSLambda") ||
-			IsFunctionURLHost(c.Request().Host)
-	}
+func ownsRequest(r *http.Request) bool {
+	return isLambdaPath(r.URL.Path) || strings.HasPrefix(r.Header.Get("X-Amz-Target"), "AWSLambda") ||
+		IsFunctionURLHost(r.Host)
 }
 
 // MatchPriority returns the routing priority for the Lambda handler.

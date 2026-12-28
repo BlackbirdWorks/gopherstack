@@ -108,7 +108,7 @@ func (s Settings) withLimitEnv() Settings {
 // RequestBodyLimit implements httputils.BodyLimiter: the direct-upload request quota for the
 // ops that carry an inline zip, 0 for everything else.
 func (h *Handler) RequestBodyLimit(r *http.Request) int64 {
-	if !isCodeUploadOp(extractOperation(r)) {
+	if !ownsRequest(r) || !isCodeUploadOp(extractOperation(r)) {
 		return 0
 	}
 

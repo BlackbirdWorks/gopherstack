@@ -97,3 +97,35 @@ func TestCodeCarryingOps_RequestSize(t *testing.T) {
 		})
 	}
 }
+
+func TestHandler_RequestBodyLimit(t *testing.T) {
+	t.Parallel()
+
+	const limit = 70_167_211
+
+	tests := []struct {
+		name   string
+		method string
+		path   string
+		want   int64
+	}{
+		{name: "create function", method: http.MethodPost, path: "/2015-03-31/functions", want: limit},
+		{name: "update code", method: http.MethodPut, path: "/2015-03-31/functions/f/code", want: limit},
+		{name: "publish layer", method: http.MethodPost, path: "/2018-10-31/layers/l/versions", want: limit},
+		{name: "list functions", method: http.MethodGet, path: "/2015-03-31/functions", want: 0},
+		{name: "s3 put code", method: http.MethodPut, path: "/bucket/code", want: 0},
+		{name: "s3 nested code", method: http.MethodPut, path: "/bucket/a/functions/f/code", want: 0},
+		{name: "other functions post", method: http.MethodPost, path: "/functions", want: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := NewHandler(NewInMemoryBackend(nil, nil, Settings{}, "000000000000", "us-east-1"))
+			req := httptest.NewRequest(tt.method, tt.path, nil)
+
+			assert.Equal(t, tt.want, h.RequestBodyLimit(req))
+		})
+	}
+}
