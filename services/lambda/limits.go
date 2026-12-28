@@ -3,6 +3,7 @@ package lambda
 import (
 	"archive/zip"
 	"bytes"
+	"net/http"
 	"os"
 	"strconv"
 )
@@ -102,4 +103,23 @@ func (s Settings) withLimitEnv() Settings {
 	}
 
 	return s
+}
+
+// RequestBodyLimit implements httputils.BodyLimiter: the direct-upload request quota for the
+// ops that carry an inline zip, 0 for everything else.
+func (h *Handler) RequestBodyLimit(r *http.Request) int64 {
+	if !ownsRequest(r) || !isCodeUploadOp(extractOperation(r)) {
+		return 0
+	}
+
+	return h.limits().createFunctionRequestSize
+}
+
+func isCodeUploadOp(op string) bool {
+	switch op {
+	case opCreateFunction, opUpdateFunctionCode, opPublishLayerVersion:
+		return true
+	default:
+		return false
+	}
 }

@@ -70,7 +70,7 @@ Everything the runtime writes to stdout and stderr, during init and during invoc
 | `--lambda-max-environment-bytes` | `LAMBDA_MAX_ENVIRONMENT_BYTES` | `0` (AWS: 4096) | Environment variable size limit |
 | `--lambda-code-size-zipped` | `LAMBDA_CODE_SIZE_ZIPPED` | `0` (AWS: 50 MB) | Zipped package limit |
 | `--lambda-code-size-unzipped` | `LAMBDA_CODE_SIZE_UNZIPPED` | `0` (AWS: 250 MB) | Unzipped package limit |
-| `--lambda-create-function-request-size` | `LAMBDA_CREATE_FUNCTION_REQUEST_SIZE` | `0` (AWS: 70167211) | `CreateFunction` request limit |
+| `--lambda-create-function-request-size` | `LAMBDA_CREATE_FUNCTION_REQUEST_SIZE` | `0` (AWS: 70167211) | `CreateFunction`, `UpdateFunctionCode` and `PublishLayerVersion` request limit (base64 zip body; larger gets 413 `RequestEntityTooLargeException`) |
 | `--lambda-account-total-code-size` | `LAMBDA_ACCOUNT_TOTAL_CODE_SIZE` | `0` (AWS: 75 GB) | Account code storage limit |
 | `--lambda-account-concurrent-executions` | `LAMBDA_ACCOUNT_CONCURRENT_EXECUTIONS` | `0` (AWS: 1000) | Account concurrency limit |
 | `--lambda-account-min-unreserved-concurrency` | `LAMBDA_ACCOUNT_MIN_UNRESERVED_CONCURRENCY` | `0` (AWS: 100) | Minimum unreserved concurrency |
