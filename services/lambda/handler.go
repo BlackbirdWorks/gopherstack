@@ -64,7 +64,7 @@ func (h *Handler) GetSupportedOperations() []string {
 		opCheckpointDurableExecution,
 		"CreateCapacityProvider",
 		"CreateCodeSigningConfig",
-		"CreateFunction",
+		opCreateFunction,
 		"CreateFunctionUrlConfig",
 		"CreateEventSourceMapping",
 		"CreateAlias",
@@ -121,7 +121,7 @@ func (h *Handler) GetSupportedOperations() []string {
 		"ListTags",
 		"ListVersionsByFunction",
 		"AddLayerVersionPermission",
-		"PublishLayerVersion",
+		opPublishLayerVersion,
 		"PublishVersion",
 		opPutFunctionCodeSigningConfig,
 		"PutFunctionConcurrency",
@@ -139,7 +139,7 @@ func (h *Handler) GetSupportedOperations() []string {
 		"UpdateCapacityProvider",
 		"UpdateCodeSigningConfig",
 		"UpdateEventSourceMapping",
-		"UpdateFunctionCode",
+		opUpdateFunctionCode,
 		"UpdateFunctionConfiguration",
 		"UpdateFunctionEventInvokeConfig",
 		"UpdateFunctionUrlConfig",
@@ -182,13 +182,12 @@ func (h *Handler) ChaosRegions() []string {
 
 // RouteMatcher returns a function that identifies Lambda requests by path prefix.
 func (h *Handler) RouteMatcher() service.Matcher {
-	return func(c *echo.Context) bool {
-		path := c.Request().URL.Path
-		target := c.Request().Header.Get("X-Amz-Target")
+	return func(c *echo.Context) bool { return ownsRequest(c.Request()) }
+}
 
-		return isLambdaPath(path) || strings.HasPrefix(target, "AWSLambda") ||
-			IsFunctionURLHost(c.Request().Host)
-	}
+func ownsRequest(r *http.Request) bool {
+	return isLambdaPath(r.URL.Path) || strings.HasPrefix(r.Header.Get("X-Amz-Target"), "AWSLambda") ||
+		IsFunctionURLHost(r.Host)
 }
 
 // MatchPriority returns the routing priority for the Lambda handler.
@@ -200,10 +199,14 @@ func (h *Handler) MatchPriority() int { return service.PriorityHeaderPartial }
 // TestExtractOperation_SDKRouteTable in handler_paths_sdk_diff_test.go can
 // exercise it directly against every real op's authoritative method+path.
 func (h *Handler) ExtractOperation(c *echo.Context) string {
-	path := c.Request().URL.Path
-	method := c.Request().Method
+	return extractOperation(c.Request())
+}
 
-	if IsFunctionURLHost(c.Request().Host) {
+func extractOperation(r *http.Request) string {
+	path := r.URL.Path
+	method := r.Method
+
+	if IsFunctionURLHost(r.Host) {
 		return opInvokeFunctionURL
 	}
 
@@ -211,7 +214,7 @@ func (h *Handler) ExtractOperation(c *echo.Context) string {
 	if after, ok := strings.CutPrefix(path, lambdaLayersPathPrefix); ok {
 		rest := strings.TrimPrefix(after, "/")
 		if rest == "" && method == http.MethodGet &&
-			c.Request().URL.Query().Get(lambdaFindQueryParam) == lambdaFindLayerVersion {
+			r.URL.Query().Get(lambdaFindQueryParam) == lambdaFindLayerVersion {
 			return "GetLayerVersionByArn"
 		}
 
@@ -233,7 +236,7 @@ func (h *Handler) ExtractOperation(c *echo.Context) string {
 	rest := normalizeFunctionPath(path)
 
 	// Special case: GET /provisioned-concurrency dispatches to Get vs List based on Qualifier.
-	if op := resolveProvisionedConcurrencyOp(method, rest, c.Request().URL.Query().Get("Qualifier")); op != "" {
+	if op := resolveProvisionedConcurrencyOp(method, rest, r.URL.Query().Get("Qualifier")); op != "" {
 		return op
 	}
 

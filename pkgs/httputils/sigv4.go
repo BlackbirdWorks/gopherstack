@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/url"
 	"sort"
@@ -39,6 +40,31 @@ type SigV4Validator struct {
 	// secretKey is the shared secret used to derive the signing key. Every
 	// client must sign with this secret for validation to pass.
 	secretKey string
+	// limiters raise the body cap used when hashing an unhashed-payload request.
+	limiters []BodyLimiter
+}
+
+// BodyLimiter lets a service raise the request-body cap above MaxRequestBodyBytes for its own
+// operations; it returns 0 for requests it does not own.
+type BodyLimiter interface {
+	RequestBodyLimit(r *http.Request) int64
+}
+
+// WithBodyLimiters returns v with limiters consulted when hashing request bodies for verification.
+func (v *SigV4Validator) WithBodyLimiters(limiters ...BodyLimiter) *SigV4Validator {
+	v.limiters = append(v.limiters, limiters...)
+
+	return v
+}
+
+func (v *SigV4Validator) bodyLimit(r *http.Request) int64 {
+	limit := MaxRequestBodyBytes
+
+	for _, l := range v.limiters {
+		limit = max(limit, l.RequestBodyLimit(r))
+	}
+
+	return limit
 }
 
 // NewSigV4Validator builds a validator that checks signatures against secretKey.
@@ -120,7 +146,10 @@ func (v *SigV4Validator) Verify(r *http.Request) *SigV4Error {
 	case "":
 		// No explicit content hash: hash the body (REST-JSON/XML clients) so we
 		// can still build a correct canonical request.
-		payloadHash = hashRequestBody(r)
+		var hErr *SigV4Error
+		if payloadHash, hErr = hashRequestBody(r, v.bodyLimit(r)); hErr != nil {
+			return hErr
+		}
 	case unsignedPayload:
 		// Client opted out of hashing the body; the literal is signed verbatim.
 	}
@@ -346,13 +375,29 @@ func hmacSHA256(key []byte, data string) []byte {
 
 // hashRequestBody reads, hashes, and restores the request body, returning the
 // hex SHA-256. An empty body hashes to emptyStringSHA256.
-func hashRequestBody(r *http.Request) string {
-	body, err := ReadBody(r)
-	if err != nil || len(body) == 0 {
-		return emptyStringSHA256
+func hashRequestBody(r *http.Request, limit int64) (string, *SigV4Error) {
+	body, err := ReadBodyMax(r, limit)
+	if err != nil {
+		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+			return "", &SigV4Error{
+				Code:    "RequestEntityTooLargeException",
+				Message: "Request body is too large.",
+				Status:  http.StatusRequestEntityTooLarge,
+			}
+		}
+
+		return "", &SigV4Error{
+			Code:    "IncompleteBody",
+			Message: "The request body could not be read.",
+			Status:  http.StatusBadRequest,
+		}
+	}
+
+	if len(body) == 0 {
+		return emptyStringSHA256, nil
 	}
 
 	sum := sha256.Sum256(body)
 
-	return hex.EncodeToString(sum[:])
+	return hex.EncodeToString(sum[:]), nil
 }

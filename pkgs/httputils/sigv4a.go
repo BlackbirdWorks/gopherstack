@@ -49,7 +49,10 @@ func (v *SigV4Validator) VerifyV4a(r *http.Request) *SigV4Error {
 
 	payloadHash := HeaderValue(r.Header, "X-Amz-Content-Sha256")
 	if payloadHash == "" {
-		payloadHash = hashRequestBody(r)
+		var hErr *SigV4Error
+		if payloadHash, hErr = hashRequestBody(r, v.bodyLimit(r)); hErr != nil {
+			return hErr
+		}
 	}
 
 	amzDate := HeaderValue(r.Header, "X-Amz-Date")
