@@ -18,11 +18,11 @@ type routeSpec struct {
 //
 //nolint:gochecknoglobals // intentional package-level route table
 var lambdaOpRoutes = []routeSpec{
-	{http.MethodPost, isEmptyRest, "CreateFunction"},
+	{http.MethodPost, isEmptyRest, opCreateFunction},
 	{http.MethodGet, isEmptyRest, "ListFunctions"},
 	{http.MethodGet, isNameOnly, "GetFunction"},
 	{http.MethodDelete, isNameOnly, "DeleteFunction"},
-	{http.MethodPut, hasSuffixCode, "UpdateFunctionCode"},
+	{http.MethodPut, hasSuffixCode, opUpdateFunctionCode},
 	{http.MethodGet, hasSuffixConfiguration, "GetFunctionConfiguration"},
 	{http.MethodPut, hasSuffixConfiguration, "UpdateFunctionConfiguration"},
 	// "InvokeFunction" here is the real IAM action name for this path (used
@@ -90,7 +90,7 @@ var layerOpTable = map[layerOpKey]string{
 	{method: http.MethodGet, numParts: layerRootParts}:                                     "ListLayers",
 	{method: http.MethodPost, numParts: layerRootParts}:                                    "CreateLayer",
 	{method: http.MethodGet, numParts: layerVersionListParts, lastSeg: layerVersionsPath}:  "ListLayerVersions",
-	{method: http.MethodPost, numParts: layerVersionListParts, lastSeg: layerVersionsPath}: "PublishLayerVersion",
+	{method: http.MethodPost, numParts: layerVersionListParts, lastSeg: layerVersionsPath}: opPublishLayerVersion,
 	{method: http.MethodGet, numParts: layerVersionItemParts}:                              "GetLayerVersion",
 	{method: http.MethodDelete, numParts: layerVersionItemParts}:                           "DeleteLayerVersion",
 	{method: http.MethodGet, numParts: layerPolicyParts, lastSeg: layerPolicyPath}:         "GetLayerVersionPolicy",

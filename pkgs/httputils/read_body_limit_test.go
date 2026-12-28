@@ -97,3 +97,39 @@ func TestReadBodyMax(t *testing.T) {
 		})
 	}
 }
+
+func TestReadBodyMax_CachedBody(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		second  int64
+		tooLong bool
+	}{
+		{name: "fits", second: 10},
+		{name: "above", second: 100},
+		{name: "below", second: 4, tooLong: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("0123456789"))
+			_, err := httputils.ReadBodyMax(req, httputils.MaxRequestBodyBytes)
+			require.NoError(t, err)
+
+			got, err := httputils.ReadBodyMax(req, tc.second)
+			if tc.tooLong {
+				var mbe *http.MaxBytesError
+				require.ErrorAs(t, err, &mbe)
+				assert.Equal(t, tc.second, mbe.Limit)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Len(t, got, 10)
+		})
+	}
+}

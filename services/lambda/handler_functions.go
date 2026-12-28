@@ -366,7 +366,7 @@ func (h *Handler) validateCreateFunction(c *echo.Context, input *CreateFunctionI
 }
 
 func (h *Handler) handleCreateFunction(c *echo.Context) error {
-	body, ok := h.readCodeBody(c, "CreateFunction")
+	body, ok := h.readCodeBody(c, opCreateFunction)
 	if !ok {
 		return nil
 	}
@@ -584,7 +584,7 @@ func (h *Handler) handleDeleteFunction(c *echo.Context, name string) error {
 }
 
 func (h *Handler) handleUpdateFunctionCode(c *echo.Context, name string) error {
-	body, ok := h.readCodeBody(c, "UpdateFunctionCode")
+	body, ok := h.readCodeBody(c, opUpdateFunctionCode)
 	if !ok {
 		return nil
 	}

@@ -56,7 +56,10 @@ func TestLambdaCreateFunction_LargeDirectZip(t *testing.T) {
 			})
 			require.NoError(t, err)
 			t.Cleanup(func() {
-				_, _ = client.DeleteFunction(t.Context(), &lambdaclientsdk.DeleteFunctionInput{
+				cctx, cancel := cleanupContext(t)
+				defer cancel()
+
+				_, _ = client.DeleteFunction(cctx, &lambdaclientsdk.DeleteFunctionInput{
 					FunctionName: aws.String(fnName),
 				})
 			})

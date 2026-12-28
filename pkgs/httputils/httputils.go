@@ -70,7 +70,7 @@ func ReadBody(r *http.Request) ([]byte, error) {
 }
 
 // ReadBodyMax is ReadBody with a per-call cap, for the few ops whose AWS request quota
-// exceeds MaxRequestBodyBytes. A body already cached under a lower cap is returned as is.
+// exceeds MaxRequestBodyBytes. A cached body longer than limit fails with *http.MaxBytesError.
 func ReadBodyMax(r *http.Request, limit int64) ([]byte, error) {
 	if r.Body == nil {
 		return nil, nil
@@ -78,6 +78,10 @@ func ReadBodyMax(r *http.Request, limit int64) ([]byte, error) {
 
 	// Check if we've already cached the body in a custom readCloser
 	if brc, ok := r.Body.(*bodyReadCloser); ok {
+		if int64(len(brc.body)) > limit {
+			return nil, &http.MaxBytesError{Limit: limit}
+		}
+
 		// Rewind so that subsequent io.ReadAll(r.Body) calls also work.
 		_, _ = brc.Reader.Seek(0, io.SeekStart)
 
@@ -121,14 +125,9 @@ func HeaderValue(h http.Header, canonicalKey string) string {
 const maxPresizeBytes = 8 * 1024 * 1024
 
 // readAllSized reads r to EOF, sizing the first buffer from the declared length (capped at
-// maxPresizeBytes, or limit for caps above MaxRequestBodyBytes) and failing with *http.MaxBytesError past limit.
+// maxPresizeBytes) and failing with *http.MaxBytesError past limit.
 func readAllSized(r io.Reader, declared, limit int64) ([]byte, error) {
-	presize := int64(maxPresizeBytes)
-	if limit > MaxRequestBodyBytes {
-		presize = limit
-	}
-
-	buf := make([]byte, 0, min(max(declared, 0), presize)+bytes.MinRead)
+	buf := make([]byte, 0, min(max(declared, 0), maxPresizeBytes)+bytes.MinRead)
 
 	for {
 		n, err := r.Read(buf[len(buf):cap(buf)])

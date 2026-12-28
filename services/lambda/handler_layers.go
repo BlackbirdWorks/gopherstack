@@ -147,7 +147,7 @@ func (h *Handler) handleListLayerVersions(c *echo.Context, bk *InMemoryBackend, 
 }
 
 func (h *Handler) handlePublishLayerVersion(c *echo.Context, bk *InMemoryBackend, layerName string) error {
-	body, ok := h.readCodeBody(c, "PublishLayerVersion")
+	body, ok := h.readCodeBody(c, opPublishLayerVersion)
 	if !ok {
 		return nil
 	}
