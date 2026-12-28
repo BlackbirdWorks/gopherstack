@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"math"
 	"strings"
 	"time"
@@ -41,7 +42,10 @@ const (
 	// logSyncMarker prefixes the lines finish writes into the container's own output pipes to learn the
 	// follow has read everything the function wrote before it responded.
 	logSyncMarker = "\x1egopherstack-sync\x1e"
-	logSyncScript = `printf '%s\n' "$1" >/proc/1/fd/1 && printf '%s\n' "$2" >/proc/1/fd/2`
+	logSyncScript = `while IFS= read -r t; do printf '%s
+' "$t" >/proc/1/fd/1 && printf '%s
+' "$t" >/proc/1/fd/2 || exit 1; done`
+	logSyncBothStreams = 3
 )
 
 // invocationLog is the log of one in-flight invocation.
@@ -55,29 +59,28 @@ type invocationLog struct {
 // logRecorder writes a function's container output and invocation START/END/REPORT lines to one CloudWatch log
 // stream and keeps each invocation's tail for LogResult.
 type logRecorder struct {
-	mu          *lockmetrics.RWMutex
-	cwl         CWLogsBackend
-	cur         *invocationLog
-	wake        chan struct{}
-	followDone  chan struct{}
-	asm         []*lineAssembler
-	execer      container.Execer
-	syncSeen    map[string]bool
-	containerID string
-	tails       map[string]string
-	cancel      context.CancelFunc
-	group       string
-	stream      string
-	version     string
-	loose       []string
-	tailOrder   []string
-	pending     []string
-	memoryMB    int
-	looseSize   int
-	draining    bool
-	streamOK    bool
-	stopped     bool
-	followEnd   bool
+	mu         *lockmetrics.RWMutex
+	cwl        CWLogsBackend
+	cur        *invocationLog
+	wake       chan struct{}
+	followDone chan struct{}
+	asm        []*lineAssembler
+	marks      *markerChannel
+	syncSeen   map[string]uint8
+	tails      map[string]string
+	cancel     context.CancelFunc
+	group      string
+	stream     string
+	version    string
+	loose      []string
+	tailOrder  []string
+	pending    []string
+	memoryMB   int
+	looseSize  int
+	draining   bool
+	streamOK   bool
+	stopped    bool
+	followEnd  bool
 }
 
 func newLogRecorder() *logRecorder {
@@ -119,12 +122,12 @@ func (r *logRecorder) follow(ls container.LogStreamer, containerID string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 
-	out, errw := &lineAssembler{r: r}, &lineAssembler{r: r}
+	out, errw := &lineAssembler{r: r}, &lineAssembler{r: r, stream: 1}
 
 	r.mu.Lock("follow")
 	r.cancel, r.followDone, r.followEnd = cancel, done, false
-	r.containerID, r.syncSeen = containerID, map[string]bool{}
-	r.execer, _ = ls.(container.Execer)
+	r.syncSeen = map[string]uint8{}
+	r.marks = openMarkerChannel(ls, containerID)
 	r.asm = []*lineAssembler{out, errw}
 	r.mu.Unlock()
 
@@ -148,10 +151,12 @@ func (r *logRecorder) follow(ls container.LogStreamer, containerID string) {
 // stop ends the container output follow and releases the recorder's lock metrics once its workers are idle.
 func (r *logRecorder) stop() {
 	r.mu.Lock("stop")
-	cancel := r.cancel
+	cancel, marks := r.cancel, r.marks
 	r.stopped = true
 	closeMu := r.releasableLocked()
 	r.mu.Unlock()
+
+	marks.close()
 
 	if cancel != nil {
 		cancel()
@@ -178,10 +183,10 @@ func (r *logRecorder) lines(lines []string) {
 	r.mu.Lock("lines")
 	defer r.mu.Unlock()
 
-	r.linesLocked(lines)
+	r.linesLocked(lines, 0)
 }
 
-func (r *logRecorder) linesLocked(lines []string) {
+func (r *logRecorder) linesLocked(lines []string, stream uint8) {
 	kept := lines[:0:0]
 
 	for _, l := range lines {
@@ -191,8 +196,8 @@ func (r *logRecorder) linesLocked(lines []string) {
 		}
 
 		if i := strings.Index(l, logSyncMarker); i >= 0 {
-			if _, waiting := r.syncSeen[l[i:]]; waiting {
-				r.syncSeen[l[i:]] = true
+			if seen, waiting := r.syncSeen[l[i:]]; waiting {
+				r.syncSeen[l[i:]] = seen | 1<<stream
 			}
 
 			l = l[:i]
@@ -478,8 +483,9 @@ func (r *logRecorder) setStreamOK(ok bool) {
 
 // lineAssembler turns chunks of one container output stream into lines for the recorder.
 type lineAssembler struct {
-	r   *logRecorder
-	buf []byte
+	r      *logRecorder
+	buf    []byte
+	stream uint8
 }
 
 func (l *lineAssembler) Write(p []byte) (int, error) {
@@ -506,7 +512,7 @@ func (l *lineAssembler) Write(p []byte) (int, error) {
 	}
 
 	if len(lines) > 0 {
-		l.r.linesLocked(lines)
+		l.r.linesLocked(lines, l.stream)
 	}
 
 	return len(p), nil
@@ -514,7 +520,7 @@ func (l *lineAssembler) Write(p []byte) (int, error) {
 
 func (l *lineAssembler) flushLocked() {
 	if len(l.buf) > 0 {
-		l.r.linesLocked(chunkLine(l.buf))
+		l.r.linesLocked(chunkLine(l.buf), l.stream)
 		l.buf = nil
 	}
 }
@@ -540,42 +546,93 @@ func chunkLine(line []byte) []string {
 	return append(out, string(line))
 }
 
-// awaitSyncMarkers writes a marker into each of the container's output pipes and waits for the follow to read
-// both back; pipes are ordered, so everything written before them has then arrived. False means no marker was sent.
+// markerChannel is one long-lived exec in the container that echoes every line written to it into the
+// container's stdout and stderr pipes.
+type markerChannel struct {
+	w      *io.PipeWriter
+	cancel context.CancelFunc
+	dead   chan struct{}
+}
+
+// openMarkerChannel starts the echo loop; nil means the runtime cannot attach stdin to an exec.
+func openMarkerChannel(ls any, containerID string) *markerChannel {
+	x, ok := ls.(container.StdinExecer)
+	if !ok {
+		logger.Load(context.Background()).Debug("lambda: log sync channel unavailable, using idle settle")
+
+		return nil
+	}
+
+	pr, pw := io.Pipe()
+	ctx, cancel := context.WithCancel(context.Background())
+	m := &markerChannel{w: pw, cancel: cancel, dead: make(chan struct{})}
+
+	go func() {
+		defer close(m.dead)
+
+		_, err := x.ExecStdin(ctx, containerID, []string{shellPath, "-c", logSyncScript}, pr, io.Discard, 0, 0)
+		_ = pr.CloseWithError(io.ErrClosedPipe)
+
+		if ctx.Err() == nil {
+			logger.Load(ctx).DebugContext(ctx, "lambda: log sync channel ended, using idle settle", "error", err)
+		}
+	}()
+
+	return m
+}
+
+func (m *markerChannel) close() {
+	if m == nil {
+		return
+	}
+
+	_ = m.w.Close()
+	m.cancel()
+}
+
+// awaitSyncMarkers sends a token through the marker channel and waits for the follow to read it back from both
+// output pipes; pipes are ordered, so everything written before it has then arrived. False means the channel is
+// unavailable and the caller must fall back to the idle settle.
 func (r *logRecorder) awaitSyncMarkers(ctx context.Context, done <-chan struct{}) bool {
 	r.mu.RLock("awaitSyncMarkers")
-	x, id := r.execer, r.containerID
+	m := r.marks
 	r.mu.RUnlock()
 
-	if x == nil {
+	if m == nil {
 		return false
 	}
 
+	select {
+	case <-m.dead:
+		return false
+	default:
+	}
+
 	tok := logSyncMarker + uuid.NewString()
-	outMark, errMark := tok+"1", tok+"2"
 
 	r.mu.Lock("awaitSyncMarkers.register")
-	r.syncSeen[outMark], r.syncSeen[errMark] = false, false
+	r.syncSeen[tok] = 0
 	r.mu.Unlock()
 
 	defer func() {
 		r.mu.Lock("awaitSyncMarkers.release")
-		delete(r.syncSeen, outMark)
-		delete(r.syncSeen, errMark)
+		delete(r.syncSeen, tok)
 		r.mu.Unlock()
 	}()
 
-	res, err := x.Exec(ctx, id, []string{shellPath, "-c", logSyncScript, shellPath, outMark, errMark})
-	if err != nil || res.ExitCode != 0 {
-		return false
-	}
+	wrote := make(chan error, 1)
+
+	go func() {
+		_, err := io.WriteString(m.w, tok+"\n")
+		wrote <- err
+	}()
 
 	limit := time.NewTimer(logSettleMax)
 	defer limit.Stop()
 
 	for {
 		r.mu.RLock("awaitSyncMarkers.check")
-		seen, wake2 := r.syncSeen[outMark] && r.syncSeen[errMark], r.wake
+		seen, wake := r.syncSeen[tok] == logSyncBothStreams, r.wake
 		r.mu.RUnlock()
 
 		if seen {
@@ -583,7 +640,15 @@ func (r *logRecorder) awaitSyncMarkers(ctx context.Context, done <-chan struct{}
 		}
 
 		select {
-		case <-wake2:
+		case <-wake:
+		case err := <-wrote:
+			if err != nil {
+				return false
+			}
+
+			wrote = nil
+		case <-m.dead:
+			return false
 		case <-done:
 			return true
 		case <-limit.C:
