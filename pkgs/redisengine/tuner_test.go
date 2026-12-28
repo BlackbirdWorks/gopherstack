@@ -701,3 +701,18 @@ func TestTune_LuaScripts(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "OOM command not allowed")
 }
+
+func TestTune_LuaScriptAcrossSweeps(t *testing.T) {
+	t.Parallel()
+
+	_, c := tunedEngine(t, func(s *redisengine.Settings) {
+		s.MaxMemory = 1 << 20
+	})
+
+	script := `local n = 0
+for i = 1, 1000000 do n = n + i end
+redis.call("SET", KEYS[1], "v")
+return n`
+
+	require.NoError(t, c.Eval(t.Context(), script, []string{"k"}).Err())
+}
