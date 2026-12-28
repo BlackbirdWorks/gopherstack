@@ -34,7 +34,7 @@ func (n *NetworkConfiguration) permits(ip netip.Addr) bool {
 
 	for _, entry := range n.APIAllowSourceIPs {
 		if p, err := netip.ParsePrefix(entry); err == nil {
-			if p.Contains(ip) {
+			if unmapPrefix(p).Contains(ip) {
 				return true
 			}
 
@@ -49,6 +49,8 @@ func (n *NetworkConfiguration) permits(ip netip.Addr) bool {
 	return false
 }
 
+const v4InV6PrefixBits = 96
+
 func clientIP(remoteAddr string) (netip.Addr, bool) {
 	host, _, err := net.SplitHostPort(remoteAddr)
 	if err != nil {
@@ -60,5 +62,14 @@ func clientIP(remoteAddr string) (netip.Addr, bool) {
 		return netip.Addr{}, false
 	}
 
-	return ip.Unmap(), true
+	return ip.WithZone("").Unmap(), true
+}
+
+// unmapPrefix rewrites an IPv4-mapped IPv6 prefix as IPv4 so it matches the unmapped peer address.
+func unmapPrefix(p netip.Prefix) netip.Prefix {
+	if p.Addr().Is4In6() && p.Bits() >= v4InV6PrefixBits {
+		return netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-v4InV6PrefixBits)
+	}
+
+	return p
 }

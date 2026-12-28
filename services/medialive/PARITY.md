@@ -754,6 +754,8 @@ leaks: {status: clean, note: "No goroutines/janitors in this service (re-confirm
 
 ## Notes
 
+**2026-12-28:** seeded offerings now carry `resourceSpecification.channelClass` (types.ChannelClass STANDARD or SINGLE_PIPELINE; a SINGLE_PIPELINE twin of each of the three offerings) so ListOfferings/ListReservations `channelClass` filters match (TestListOfferings_RealClient_Filters).
+
 **2026-10-10 (realism pass):** channels and multiplexes report CREATING/STARTING/STOPPING/DELETING for an opt-in `SetLifecycleDelay` window (default 0 settles at once; the create/start/stop/delete responses still carry the transient state) and DeleteChannel now leaves a DELETED tombstone (TTL one hour, like multiplexes) so the SDK ChannelDeleted waiter can finish; Start/Stop/Delete/Update/UpdateChannelClass/Batch* check the effective state. ChannelClass and InputType enums, WhitelistRule CIDRs and the two-AZ multiplex rule are validated; every List op rejects maxResults outside 1..1000 and malformed nextToken. Tests: TestChannelLifecycleDelay, TestChannelWaitersWithoutDelay, TestMultiplexLifecycleDelay, TestCreateValidation. The setter is not wired to a CLI flag yet (internal/app/cli.go is owned elsewhere).
 
 
@@ -1294,9 +1296,6 @@ because nothing in this backend tracks the value:
 - `DescribeThumbnails` always returns an empty `thumbnailDetails` list (correct wrapper key,
   correct empty-when-unmodeled behavior -- no actual video pipeline generates thumbnail images
   here).
-- `resourceSpecification.channelClass` on `Offering`/`Reservation` (real member of
-  `types.ReservationResourceSpecification`; `OfferingResourceSpecification` has never modeled
-  `ChannelClass`, consistent with the 2026-08-29 entry's note on the same axis).
 
 Tests: 4 new, all in `wire_field_fixes_sweep2_test.go`, each driving the real
 `aws-sdk-go-v2/service/medialive` client end-to-end and asserting on the decoded typed response

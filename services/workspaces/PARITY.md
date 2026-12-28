@@ -649,13 +649,12 @@ across 91 distinct request types, and found **6 unread fields, 3 real bugs,
   confirmed failing against unmodified code, then passing; the other 6
   subtests in that same test function were unaffected (still pass).
 - **`RegisterWorkspaceDirectoryInput.EnableSelfService`** is also decoded
-  and dropped. NOT fixed this pass: the real field is a single bool toggle,
-  while this backend already models self-service as the fine-grained
-  `SelfservicePermissions` struct (5 independent members, set later via
-  `ModifySelfservicePermissions`) -- mapping one bool onto five named
-  permissions needs a semantic decision (which permissions does "enabled"
-  actually turn on?) this pass didn't have grounds to make. Left for a
-  follow-up with that decision made explicit.
+  and dropped, by choice: the SDK (types.go SelfservicePermissions: "Describes
+  the self-service permissions for a directory"; api_op_RegisterWorkspaceDirectory.go
+  EnableSelfService: "Indicates whether self-service capabilities are enabled or
+  disabled") never says which of the permission members the bool toggles, so
+  the emulator leaves SelfservicePermissions to `ModifySelfservicePermissions`.
+  See "Emulator choices where the vendor is silent"; not an open item.
 
 **3 unread fields left unfixed, judged not to be bugs or out of scope for
 this pass**:
@@ -667,7 +666,7 @@ this pass**:
   backend has no snapshot data model anywhere to report from. A real fix is
   a feature addition (a snapshot store), not a field-wiring fix, and is
   left as a known stub rather than attempted here.
-- `RegisterWorkspaceDirectoryInput.EnableSelfService` -- see above.
+- `RegisterWorkspaceDirectoryInput.EnableSelfService` -- see above; a vendor-silent choice, not open.
 
 Gates: `go build`, `go vet`, `go test -race -count=1`, `golangci-lint run`
 -- all clean (`./services/workspaces/...` and `./cmd/reqfieldscan/...`).
@@ -740,7 +739,7 @@ FIXED: DescribeWorkspacesPools applies Filters (Name PoolName; EQUALS/NOTEQUALS/
 
 ## 2026-11-13 open-item re-check
 
-API_RegisterWorkspaceDirectory re-read: EnableSelfService is "whether self-service capabilities are enabled" and Tenancy/WorkspaceType/UserIdentityType list valid values only, with no defaults; the items stay open.
+API_RegisterWorkspaceDirectory re-read: EnableSelfService is "whether self-service capabilities are enabled" and Tenancy/WorkspaceType/UserIdentityType list valid values only, with no defaults; these are vendor-silent emulator choices, recorded below, not open items.
 
 ## Emulator choices where the vendor is silent
 

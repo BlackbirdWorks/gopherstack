@@ -1,12 +1,14 @@
 package integration_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	identitystoresdk "github.com/aws/aws-sdk-go-v2/service/identitystore"
 	"github.com/aws/aws-sdk-go-v2/service/identitystore/document"
 	identitystoretypes "github.com/aws/aws-sdk-go-v2/service/identitystore/types"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -125,32 +127,33 @@ func TestIntegration_IdentityStore_SourceAccess(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		storeID string
 		allowed []string
 		denied  bool
 	}{
-		{"allow listed", "d-3000000001", []string{"0.0.0.0/0", "::/0"}, false},
-		{"not allow listed", "d-3000000002", []string{"192.0.2.0/24"}, true},
+		{"allow listed", []string{"0.0.0.0/0", "::/0"}, false},
+		{"not allow listed", []string{"192.0.2.0/24"}, true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			storeID := "d-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:10]
+
 			_, err := client.CreateGroup(ctx, &identitystoresdk.CreateGroupInput{
-				IdentityStoreId: aws.String(tt.storeID), DisplayName: aws.String("src-access"),
+				IdentityStoreId: aws.String(storeID), DisplayName: aws.String("src-access"),
 			})
 			require.NoError(t, err)
 
 			_, err = client.UpdateIdentityStore(ctx, &identitystoresdk.UpdateIdentityStoreInput{
-				IdentityStoreId: aws.String(tt.storeID),
+				IdentityStoreId: aws.String(storeID),
 				NetworkConfiguration: &identitystoretypes.NetworkConfiguration{
 					VpceAccessRequired: aws.Bool(true), ApiAllowSourceIps: tt.allowed,
 				},
 			})
 			require.NoError(t, err)
 
-			_, err = client.ListGroups(ctx, &identitystoresdk.ListGroupsInput{IdentityStoreId: aws.String(tt.storeID)})
+			_, err = client.ListGroups(ctx, &identitystoresdk.ListGroupsInput{IdentityStoreId: aws.String(storeID)})
 			if !tt.denied {
 				require.NoError(t, err)
 
