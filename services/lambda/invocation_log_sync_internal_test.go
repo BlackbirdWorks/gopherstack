@@ -23,7 +23,9 @@ type pipeItem struct {
 type laggyContainer struct {
 	pipe     chan pipeItem
 	execDone chan struct{}
+	dieAfter time.Duration
 	dieEarly bool
+	stuck    bool
 }
 
 func newLaggyContainer() *laggyContainer {
@@ -53,12 +55,24 @@ func (c *laggyContainer) StreamLogs(ctx context.Context, _ string, out, errw io.
 }
 
 func (c *laggyContainer) ExecStdin(
-	_ context.Context, _ string, _ []string, stdin io.Reader, _ io.Writer, _, _ uint,
+	ctx context.Context, _ string, _ []string, stdin io.Reader, _ io.Writer, _, _ uint,
 ) (int, error) {
 	defer close(c.execDone)
 
-	if c.dieEarly {
+	switch {
+	case c.dieEarly:
 		return 1, nil
+	case c.stuck:
+		<-ctx.Done()
+
+		return 0, ctx.Err()
+	case c.dieAfter > 0:
+		select {
+		case <-time.After(c.dieAfter):
+			return 1, nil
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		}
 	}
 
 	sc := bufio.NewScanner(stdin)
@@ -198,4 +212,120 @@ func TestLogRecorder_ConcurrentContainersKeepTokensApart(t *testing.T) {
 
 		synctest.Wait()
 	})
+}
+
+func TestLogRecorder_MarkerChannelFailuresStayWithinOneSettleBudget(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		setup func(c *laggyContainer)
+		want  []time.Duration
+	}{
+		{
+			name:  "late death shares the budget",
+			setup: func(c *laggyContainer) { c.dieAfter = logSettleMax - logSettleIdle/2 },
+			want:  []time.Duration{logSettleMax},
+		},
+		{
+			name:  "stuck channel is retired after one wait",
+			setup: func(c *laggyContainer) { c.stuck = true },
+			want:  []time.Duration{logSettleMax, logSettleIdle},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				c := newLaggyContainer()
+				tt.setup(c)
+
+				r := newLogRecorder()
+				r.follow(c, "c")
+
+				for i, limit := range tt.want {
+					id := "req-" + string(rune('a'+i))
+					r.begin(id)
+
+					start := time.Now()
+					r.finish(t.Context(), id, false)
+					assert.LessOrEqual(t, time.Since(start), limit, id)
+				}
+
+				r.stop()
+				synctest.Wait()
+			})
+		})
+	}
+}
+
+func TestLineAssembler_SyncMarkers(t *testing.T) {
+	t.Parallel()
+
+	tok := logSyncMarker + strings.Repeat("a", 32)
+	long := strings.Repeat("x", maxLogLineBytes-5)
+
+	tests := []struct {
+		name     string
+		want     string
+		writes   []string
+		waiting  bool
+		wantSeen uint8
+	}{
+		{
+			name:   "user text after the marker is kept",
+			writes: []string{"before" + logSyncMarker + "user payload\n"},
+			want:   "before" + logSyncMarker + "user payload",
+		},
+		{
+			name:   "late echo is filtered without a waiter",
+			writes: []string{"x" + tok + "\n"},
+			want:   "x",
+		},
+		{
+			name:     "token after a near-limit line",
+			writes:   []string{long + tok + "\n"},
+			want:     long,
+			waiting:  true,
+			wantSeen: 1,
+		},
+		{
+			name:     "token split across an oversize flush",
+			writes:   []string{long + strings.Repeat("y", 10) + tok[:5], tok[5:] + "\n"},
+			want:     long + strings.Repeat("y", 10),
+			waiting:  true,
+			wantSeen: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				cw := &batchCWL{}
+				r := newLogRecorder()
+				r.cwl = cw
+				r.syncSeen = map[string]uint8{}
+
+				if tt.waiting {
+					r.syncSeen[tok] = 0
+				}
+
+				a := &lineAssembler{r: r}
+
+				for _, w := range tt.writes {
+					_, err := a.Write([]byte(w))
+					require.NoError(t, err)
+				}
+
+				synctest.Wait()
+
+				assert.Equal(t, tt.want, strings.Join(cw.delivered(), ""))
+				assert.Equal(t, tt.wantSeen, r.syncSeen[tok])
+			})
+		})
+	}
 }
