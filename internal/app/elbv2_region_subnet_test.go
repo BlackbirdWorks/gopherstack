@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/portalloc/portalloctest"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
@@ -26,7 +27,7 @@ func TestELBv2DefaultSubnetZoneFollowsLoadBalancerRegion(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	h, ok := serviceByName(services)["ELBv2"].(*elbv2backend.Handler)
+	h, ok := common.ServiceByName(services)["ELBv2"].(*elbv2backend.Handler)
 	require.True(t, ok)
 
 	tests := []struct {

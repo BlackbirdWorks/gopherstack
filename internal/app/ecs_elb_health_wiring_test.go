@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	wiringcompute "github.com/blackbirdworks/gopherstack/internal/wiring/compute"
 	ecsbackend "github.com/blackbirdworks/gopherstack/services/ecs"
 	elbv2backend "github.com/blackbirdworks/gopherstack/services/elbv2"
 )
@@ -36,7 +37,7 @@ func TestECSELBHealthReaderAdapter(t *testing.T) {
 
 			bk := elbv2backend.NewInMemoryBackend("000000000000", "us-east-1")
 			h := elbv2backend.NewHandler(bk)
-			adapter := &ecsELBv2RegistrarAdapter{elbv2TargetRegistrarAdapter{handler: h, home: bk}}
+			adapter := wiringcompute.NewECSELBv2Registrar(h, bk)
 
 			tg, err := bk.CreateTargetGroup(elbv2backend.CreateTargetGroupInput{
 				Name: "tg", Protocol: "HTTP", Port: 80, VpcID: "vpc-1", TargetType: "ip",

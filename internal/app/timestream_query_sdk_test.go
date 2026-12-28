@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	timestreamquerybackend "github.com/blackbirdworks/gopherstack/services/timestreamquery"
@@ -42,7 +43,7 @@ func newTimestreamEnv(t *testing.T, start time.Time) *tsEnv {
 	services, err := initializeServicesT(t, appCtx)
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 	qh, ok := byName["TimestreamQuery"].(*timestreamquerybackend.Handler)
 	require.True(t, ok)
 

@@ -13,6 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	lambdabackend "github.com/blackbirdworks/gopherstack/services/lambda"
+
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 )
 
 const lambdaKMSRole = "arn:aws:iam::000000000000:role/r"
@@ -204,7 +206,7 @@ func TestLambdaKMSInvokeKeyState(t *testing.T) {
 func (fx *sfnFixture) lambdaBackend(t *testing.T) *lambdabackend.InMemoryBackend {
 	t.Helper()
 
-	h, ok := serviceByName(fx.services)["Lambda"].(*lambdabackend.Handler)
+	h, ok := common.ServiceByName(fx.services)["Lambda"].(*lambdabackend.Handler)
 	require.True(t, ok)
 
 	bk, ok := h.Backend.(*lambdabackend.InMemoryBackend)

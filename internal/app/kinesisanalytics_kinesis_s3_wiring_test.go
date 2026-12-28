@@ -19,6 +19,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
+	"github.com/blackbirdworks/gopherstack/internal/wiring/wiringtest"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	kinesisbackend "github.com/blackbirdworks/gopherstack/services/kinesis"
@@ -59,7 +61,7 @@ func TestInitializeServices_KinesisAnalyticsKinesisS3Wiring(t *testing.T) {
 	services, err := initializeServicesT(t, appCtx)
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 
 	kaH, ok := byName["KinesisAnalytics"].(*kinesisanalyticsbackend.Handler)
 	require.True(t, ok, "KinesisAnalytics handler must be registered")
@@ -69,7 +71,7 @@ func TestInitializeServices_KinesisAnalyticsKinesisS3Wiring(t *testing.T) {
 
 	kinesisBk, ok := kinesisH.Backend.(*kinesisbackend.InMemoryBackend)
 	require.True(t, ok, "Kinesis backend must be an InMemoryBackend")
-	kinesisClock := newKinesisFakeClock(time.Now())
+	kinesisClock := wiringtest.NewFakeClock(time.Now())
 	kinesisBk.WithClock(kinesisClock.Now)
 
 	s3H, ok := byName["S3"].(*s3backend.S3Handler)
@@ -158,7 +160,7 @@ func TestInitializeServices_KinesisAnalyticsKinesisS3Wiring(t *testing.T) {
 			ShardCount: 1,
 		})
 		require.NoError(t, createErr)
-		kinesisClock.Advance(kinesisStreamSettleWait)
+		kinesisClock.Advance(wiringtest.StreamSettleWait)
 
 		for _, data := range []string{`{"id":1,"name":"a"}`, `{"id":2,"name":"bb"}`} {
 			_, putErr := kinesisBk.PutRecord(ctx, &kinesisbackend.PutRecordInput{

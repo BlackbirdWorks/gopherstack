@@ -33,6 +33,7 @@ import (
 	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	dynamodbbackend "github.com/blackbirdworks/gopherstack/services/dynamodb"
@@ -98,7 +99,7 @@ func benchServer(b *testing.B) (*echo.Echo, map[string]service.Registerable) {
 		}
 
 		benchEcho = e
-		benchByName = serviceByName(services)
+		benchByName = common.ServiceByName(services)
 	})
 
 	return benchEcho, benchByName

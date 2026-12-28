@@ -9,6 +9,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 	pkgstrs "github.com/blackbirdworks/gopherstack/pkgs/strs"
 )
@@ -84,7 +85,7 @@ func buildRequestsHandler(buf *logger.RequestRingBuffer) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		f, err := parseRequestsFilter(c, buf)
 		if err != nil {
-			return c.JSON(http.StatusBadRequest, map[string]any{keyMessageField: err.Error()})
+			return c.JSON(http.StatusBadRequest, map[string]any{common.KeyMessageField: err.Error()})
 		}
 
 		reqs := buf.Recent(f.n, func(r *logger.CapturedRequest) bool {

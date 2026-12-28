@@ -16,6 +16,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
+	wiringcompute "github.com/blackbirdworks/gopherstack/internal/wiring/compute"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	ecsbackend "github.com/blackbirdworks/gopherstack/services/ecs"
@@ -32,8 +34,8 @@ func TestWireECSManagedScaling_ScalesGroupAndPlacesTasks(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
-	wireECSAutoScaling(byName)
+	byName := common.ServiceByName(services)
+	wiringcompute.WireECSScaling(byName)
 
 	e := echo.New()
 	registry := service.NewRegistry()

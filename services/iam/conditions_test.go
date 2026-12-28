@@ -1126,3 +1126,44 @@ func TestEvaluatePolicies_Conditions_JSONScalars(t *testing.T) {
 		})
 	}
 }
+
+func TestConditionAbsentKeyNegatedOperators(t *testing.T) {
+	t.Parallel()
+
+	const key = "svc:absent"
+
+	tests := []struct {
+		condVal  any
+		ctx      iam.ConditionContext
+		name     string
+		operator string
+		want     bool
+	}{
+		{name: "not_like_wildcard", operator: "StringNotLike", condVal: "*", want: true},
+		{name: "not_equals_empty", operator: "StringNotEquals", condVal: "", want: true},
+		{name: "not_equals_fold_empty", operator: "StringNotEqualsIgnoreCase", condVal: "", want: true},
+		{name: "arn_not_like_wildcard", operator: "ArnNotLike", condVal: "*", want: true},
+		{name: "arn_not_equals_wildcard", operator: "ArnNotEquals", condVal: "*", want: true},
+		{name: "not_ip_any", operator: "NotIpAddress", condVal: "0.0.0.0/0", want: true},
+		{name: "numeric_not_equals", operator: "NumericNotEquals", condVal: "1", want: true},
+		{name: "like_wildcard_absent", operator: "StringLike", condVal: "*", want: false},
+		{name: "equals_empty_absent", operator: "StringEquals", condVal: "", want: false},
+		{name: "for_any_value_not_like", operator: "ForAnyValue:StringNotLike", condVal: "*", want: false},
+		{
+			name: "present_empty_not_like", operator: "StringNotLike", condVal: "*",
+			ctx: extraCtx(key, ""), want: false,
+		},
+		{
+			name: "present_value_not_like", operator: "StringNotLike", condVal: "a*",
+			ctx: extraCtx(key, "abc"), want: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, evalCond(tt.operator, key, tt.condVal, tt.ctx))
+		})
+	}
+}

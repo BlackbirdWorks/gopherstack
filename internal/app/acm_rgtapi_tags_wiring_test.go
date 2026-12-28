@@ -10,6 +10,7 @@ import (
 	acmbackend "github.com/blackbirdworks/gopherstack/services/acm"
 	rgtapibackend "github.com/blackbirdworks/gopherstack/services/resourcegroupstaggingapi"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 )
@@ -33,7 +34,7 @@ func TestInitializeServices_ACMTagsWiring(t *testing.T) {
 	services, err := initializeServicesT(t, appCtx)
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 
 	acmH, ok := byName["ACM"].(*acmbackend.Handler)
 	require.True(t, ok, "ACM handler must be registered")

@@ -16,6 +16,7 @@ import (
 
 	dockercontainer "github.com/blackbirdworks/gopherstack/internal/dockercompat/api/types/container"
 	"github.com/blackbirdworks/gopherstack/internal/dockercompat/api/types/image"
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/container"
 	"github.com/blackbirdworks/gopherstack/pkgs/portalloc/portalloctest"
@@ -77,7 +78,7 @@ func newWiredServices(t *testing.T, cli *CLI) map[string]service.Registerable {
 	})
 	require.NoError(t, err)
 
-	return serviceByName(services)
+	return common.ServiceByName(services)
 }
 
 func TestInitializeServices_LambdaEndpointWiring(t *testing.T) {

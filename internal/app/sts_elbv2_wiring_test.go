@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	ec2backend "github.com/blackbirdworks/gopherstack/services/ec2"
@@ -33,7 +34,7 @@ func wiredServices(t *testing.T) map[string]service.Registerable {
 	services, err := initializeServicesT(t, appCtx)
 	require.NoError(t, err)
 
-	return serviceByName(services)
+	return common.ServiceByName(services)
 }
 
 func wiredSDKConfig(t *testing.T, key, secret string) aws.Config {

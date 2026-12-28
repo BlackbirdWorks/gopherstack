@@ -9,8 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 )
 
@@ -84,6 +82,7 @@ func (b *InMemoryBackend) buildContainerEnv(
 	ctx context.Context,
 	fn *FunctionConfiguration,
 	runtimePort int,
+	logStream string,
 ) ([]string, time.Time) {
 	b.mu.RLock("buildContainerEnv")
 	issuer := b.credIssuer
@@ -105,11 +104,10 @@ func (b *InMemoryBackend) buildContainerEnv(
 		"AWS_LAMBDA_FUNCTION_TIMEOUT":     strconv.Itoa(fn.Timeout),
 		"AWS_LAMBDA_INITIALIZATION_TYPE":  "on-demand",
 		"AWS_LAMBDA_LOG_GROUP_NAME":       logGroupFor(fn),
-		"AWS_LAMBDA_LOG_STREAM_NAME": time.Now().UTC().Format("2006/01/02") + "/[" + version + "]" +
-			strings.ReplaceAll(uuid.NewString(), "-", ""),
-		"LAMBDA_TASK_ROOT":   lambdaTaskRoot,
-		"LAMBDA_RUNTIME_DIR": lambdaRuntimeDir,
-		"TZ":                 ":UTC",
+		"AWS_LAMBDA_LOG_STREAM_NAME":      logStream,
+		"LAMBDA_TASK_ROOT":                lambdaTaskRoot,
+		"LAMBDA_RUNTIME_DIR":              lambdaRuntimeDir,
+		"TZ":                              ":UTC",
 	}
 
 	if fn.Handler != "" {

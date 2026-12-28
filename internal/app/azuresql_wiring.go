@@ -1,6 +1,7 @@
 package app
 
 import (
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	"github.com/blackbirdworks/gopherstack/services/azurearm"
 	"github.com/blackbirdworks/gopherstack/services/azuresql"
@@ -46,7 +47,7 @@ func (a *azureSQLAdapter) Endpoint(id string) (azurearm.SQLEndpoint, bool) {
 }
 
 func (a *azureSQLAdapter) DeleteServer(id string) error {
-	return ignoreMissing(a.b.Delete(id), azuresql.ErrNotFound)
+	return common.IgnoreMissing(a.b.Delete(id), azuresql.ErrNotFound)
 }
 
 func (a *azureSQLAdapter) EnsureDatabase(serverID, name, collation string) error {
@@ -54,5 +55,5 @@ func (a *azureSQLAdapter) EnsureDatabase(serverID, name, collation string) error
 }
 
 func (a *azureSQLAdapter) DropDatabase(serverID, name string) error {
-	return ignoreMissing(a.b.DropDatabase(serverID, name), azuresql.ErrNotFound)
+	return common.IgnoreMissing(a.b.DropDatabase(serverID, name), azuresql.ErrNotFound)
 }

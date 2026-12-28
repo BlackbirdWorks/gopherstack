@@ -3,9 +3,17 @@ package app
 import (
 	"context"
 	"fmt"
-	"net/http"
 
 	"github.com/blackbirdworks/gopherstack/dashboard"
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
+	wiringcompute "github.com/blackbirdworks/gopherstack/internal/wiring/compute"
+	wiringec2net "github.com/blackbirdworks/gopherstack/internal/wiring/ec2net"
+	wiringgcp "github.com/blackbirdworks/gopherstack/internal/wiring/gcp"
+	wiringidentity "github.com/blackbirdworks/gopherstack/internal/wiring/identity"
+	wiringmessaging "github.com/blackbirdworks/gopherstack/internal/wiring/messaging"
+	wiringoci "github.com/blackbirdworks/gopherstack/internal/wiring/oci"
+	"github.com/blackbirdworks/gopherstack/internal/wiring/rgtapi"
+	wiringstorage "github.com/blackbirdworks/gopherstack/internal/wiring/storage"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
@@ -18,28 +26,7 @@ import (
 	daxbackend "github.com/blackbirdworks/gopherstack/services/dax"
 	ddbbackend "github.com/blackbirdworks/gopherstack/services/dynamodb"
 	dynamodbstreamsbackend "github.com/blackbirdworks/gopherstack/services/dynamodbstreams"
-	ocioke "github.com/blackbirdworks/gopherstack/services/ocicontainerengine"
-	ocicorebackend "github.com/blackbirdworks/gopherstack/services/ocicore"
-	ocidatabase "github.com/blackbirdworks/gopherstack/services/ocidatabase"
-	ocifunctionsbackend "github.com/blackbirdworks/gopherstack/services/ocifunctions"
-	ociidentitybackend "github.com/blackbirdworks/gopherstack/services/ociidentity"
-	ocimysqlbackend "github.com/blackbirdworks/gopherstack/services/ocimysql"
-	ocinotificationsbackend "github.com/blackbirdworks/gopherstack/services/ocinotifications"
-	ociobjectstoragebackend "github.com/blackbirdworks/gopherstack/services/ociobjectstorage"
-	ociqueuebackend "github.com/blackbirdworks/gopherstack/services/ociqueue"
-	ocistreamingbackend "github.com/blackbirdworks/gopherstack/services/ocistreaming"
-	ocivaultbackend "github.com/blackbirdworks/gopherstack/services/ocivault"
 )
-
-// serviceByName builds a lookup map from service Name() to the service instance.
-func serviceByName(services []service.Registerable) map[string]service.Registerable {
-	m := make(map[string]service.Registerable, len(services))
-	for _, svc := range services {
-		m[svc.Name()] = svc
-	}
-
-	return m
-}
 
 // initializeServices initializes all service providers, wires the
 // cross-service integrations that need another service's handler, then
@@ -56,11 +43,11 @@ func initializeServices(appCtx *service.AppContext) ([]service.Registerable, err
 	// Store handlers in CLI so dashboard and CloudFormation can access them.
 	if cli, ok := appCtx.Config.(*CLI); ok {
 		storeCLIHandlers(cli, services)
-		wireLifecycleDelays(serviceByName(services), cli.Lifecycle)
+		wireLifecycleDelays(common.ServiceByName(services), cli.Lifecycle)
 	}
 
 	// Build name-based lookup for cross-service wiring.
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 
 	if cli, ok := appCtx.Config.(*CLI); ok {
 		wireTransferSFTP(cli.TransferSFTP, cli.TransferSFTPHost, byName)
@@ -118,7 +105,7 @@ func wireCrossServiceDependencies(
 	wireMessagingAndEventingIntegrations(byName)
 
 	cli, _ := appCtx.Config.(*CLI)
-	wireCostMetering(byName, cli != nil && cli.CostResourceLevelData)
+	wiringstorage.WireCostMetering(byName, cli != nil && cli.CostResourceLevelData)
 
 	wireStepFunctionsIntegrations(byName)
 	wireParameterAndKeyIntegrations(byName)
@@ -130,187 +117,25 @@ func wireCrossServiceDependencies(
 	wireCWLogsMetricEmitters(byName)
 	wireServiceMetrics(appCtx.JanitorCtx, byName)
 	wireRDSAutoPauseMetrics(appCtx.JanitorCtx, byName)
-	wireInspector2AMIResolver(byName["Inspector2"], byName["EC2"])
+	wiringec2net.WireInspector2AMI(byName)
 	wireS3VectorsLogTargets(byName["S3Vectors"], byName["S3"])
 	wireStorageAndSecretsIntegrations(byName)
 	wireAppSyncAndStreamsIntegrations(byName, sigV4SecretOf(appCtx))
 	wireAMPDataPlaneAuth(appCtx, byName)
 	wireSchedulerAndPipesIntegrations(byName)
 	wireGovernanceIntegrations(byName, services)
-	wireOCIStreamingVault(byName)
-	wireOCIIdentityKeys(byName)
-	wireOCILoggingMonitoring(byName)
-	wireOCIQueueNotifications(byName)
-	wireOCIContainerEngine(byName)
-	wireOCIMySQL(byName)
-	wireOCINoSQL(byName)
-	wireOCIAPIGateway(byName)
-	wireOCIEvents(byName)
-	wireOCILoadBalancer(byName)
-	wireOCIArtifacts(byName)
-	wireOCIContainerInstances(byName)
-	wireOCIDNS(byName)
-	wireOCIDatabase(byName)
-	wireOCIFileStorage(byName)
-	wireOCIObjectStoragePrivateEndpoints(byName)
-	wireOCICoreVault(byName)
-	wireOCIKeyLookups(byName)
-	wireOCIFunctionsLinks(byName)
-}
-
-// wireOCIStreamingVault lets OCI Streaming validate customEncryptionKey references against OCI Vault keys.
-func wireOCIStreamingVault(byName map[string]service.Registerable) {
-	streamingH, sok := byName["OCIStreaming"].(*ocistreamingbackend.Handler)
-	vaultH, vok := byName["OCIVault"].(*ocivaultbackend.Handler)
-
-	if sok && vok {
-		streamingH.Backend.SetKeyChecker(vaultH.Backend.KeyState)
-	}
-
-	if osH, ook := byName["OCIObjectStorage"].(*ociobjectstoragebackend.Handler); ook && vok {
-		osH.Backend.SetKeyChecker(vaultH.Backend.KeyState)
-		vaultH.Backend.SetBlobStore(osH.Backend)
-	}
-
-	if dbH, dok := byName["OCIDatabase"].(*ocidatabase.Handler); dok && vok {
-		vaultH.Backend.SetAdbTarget(dbH.Backend)
-	}
-
-	if coreH, cok := byName["OCICore"].(*ocicorebackend.Handler); cok && vok {
-		vaultH.Backend.SetSubnetResolver(func(id string) (string, bool) {
-			ref, found := coreH.Backend.LookupSubnet(id)
-
-			return ref.CidrBlock, found
-		})
-	}
-
-	if fnH, fok := byName["OCIFunctions"].(*ocifunctionsbackend.Handler); fok && vok {
-		vaultH.Backend.SetFunctionInvoker(func(ctx context.Context, fnID string, body []byte) error {
-			out, err := fnH.Backend.Invoke(ctx, fnID, ocifunctionsbackend.InvokeIn{Body: body})
-			if err != nil {
-				return err
-			}
-
-			if out.Status >= http.StatusMultipleChoices {
-				return fmt.Errorf("%w: status %d", ocivaultbackend.ErrFunctionFailed, out.Status)
-			}
-
-			return nil
-		})
-	}
-}
-
-// wireOCIQueueNotifications lets OCI Queue validate customEncryptionKeyId against OCI Vault keys and lets OCI
-// Notifications invoke OCI Functions for ORACLE_FUNCTIONS subscriptions.
-func wireOCIQueueNotifications(byName map[string]service.Registerable) {
-	if queueH, ok := byName["OCIQueue"].(*ociqueuebackend.Handler); ok {
-		if vaultH, found := byName["OCIVault"].(*ocivaultbackend.Handler); found {
-			queueH.Backend.SetKeyChecker(vaultH.Backend.KeyState)
-		}
-	}
-
-	if notifyH, ok := byName["OCINotifications"].(*ocinotificationsbackend.Handler); ok {
-		if fnH, found := byName["OCIFunctions"].(*ocifunctionsbackend.Handler); found {
-			notifyH.Backend.SetFunctionInvoker(
-				func(ctx context.Context, fnID string, h http.Header, body []byte) error {
-					_, err := fnH.Backend.Invoke(ctx, fnID, ocifunctionsbackend.InvokeIn{Header: h, Body: body})
-
-					return err
-				})
-		}
-	}
-}
-
-// wireOCIIdentityKeys lets API keys uploaded through OCI Identity authenticate requests to every OCI service.
-func wireOCIIdentityKeys(byName map[string]service.Registerable) {
-	identityH, ok := byName["OCIIdentity"].(*ociidentitybackend.Handler)
-	if !ok {
-		return
-	}
-
-	if h, found := byName["OCIObjectStorage"].(*ociobjectstoragebackend.Handler); found {
-		h.Backend.Auth.Link(identityH.Backend.Auth)
-		h.Backend.SetTagLookup(identityH.Backend.TagDefinition)
-		identityH.Backend.AddCompartmentUsage(h.Backend.HoldsInCompartment)
-	}
-
-	if h, found := byName["OCIVault"].(*ocivaultbackend.Handler); found {
-		h.Backend.Auth.Link(identityH.Backend.Auth)
-		h.Backend.SetTagLookup(identityH.Backend.TagDefinition)
-	}
-
-	if h, found := byName["OCIStreaming"].(*ocistreamingbackend.Handler); found {
-		h.Backend.Auth.Link(identityH.Backend.Auth)
-		h.Backend.SetTokenVerifier(func(user, token string) bool {
-			_, valid := identityH.Backend.VerifyAuthToken(user, token)
-
-			return valid
-		})
-		h.Backend.SetTagLookup(identityH.Backend.TagDefinition)
-		identityH.Backend.AddCompartmentUsage(h.Backend.HoldsInCompartment)
-	}
-
-	if h, found := byName["OCIFunctions"].(*ocifunctionsbackend.Handler); found {
-		h.Backend.Auth.Link(identityH.Backend.Auth)
-		h.Backend.SetTagLookup(identityH.Backend.TagDefinition)
-	}
-
-	if h, found := byName["OCICore"].(*ocicorebackend.Handler); found {
-		h.Backend.Auth.Link(identityH.Backend.Auth)
-		h.Backend.SetCompartmentChecker(identityH.Backend.CompartmentActive)
-		h.Backend.SetTagLookup(identityH.Backend.TagDefinition)
-	}
-
-	if h, found := byName["OCIQueue"].(*ociqueuebackend.Handler); found {
-		h.Backend.Auth.Link(identityH.Backend.Auth)
-		h.Backend.SetTagLookup(identityH.Backend.TagDefinition)
-	}
-
-	if h, found := byName["OCINotifications"].(*ocinotificationsbackend.Handler); found {
-		h.Backend.Auth.Link(identityH.Backend.Auth)
-		h.Backend.SetTagLookup(identityH.Backend.TagDefinition)
-	}
-
-	if h, found := byName["OCIContainerEngine"].(*ocioke.Handler); found {
-		h.Backend.Auth.Link(identityH.Backend.Auth)
-		h.Backend.SetCompartmentChecker(identityH.Backend.CompartmentActive)
-		h.Backend.SetTagLookup(identityH.Backend.TagDefinition)
-	}
-
-	if h, found := byName["OCIMySQL"].(*ocimysqlbackend.Handler); found {
-		h.Backend.Auth.Link(identityH.Backend.Auth)
-		h.Backend.SetCompartmentChecker(identityH.Backend.CompartmentActive)
-	}
+	wiringoci.Wire(byName)
 }
 
 // wireMessagingAndEventingIntegrations wires SNS, SQS, EventBridge, and S3
 // notification delivery.
 func wireMessagingAndEventingIntegrations(byName map[string]service.Registerable) {
-	// Wire SNS→SQS delivery: when SNS publishes a message, deliver it to SQS queues.
-	wireSNSToSQS(byName["SNS"], byName["SQS"])
-
-	// Wire SNS→Lambda and SNS→Firehose subscription delivery, plus the SQS sender
-	// used for Lambda/Firehose subscription DLQ redelivery.
-	wireSNSToLambdaFirehose(byName["SNS"], byName["Lambda"], byName["Firehose"], byName["SQS"])
+	wiringmessaging.WireSNSDelivery(byName)
 
 	// Wire SQS → CloudWatch metric emission for NumberOfMessagesSent/Received/Deleted.
 	wireSQSMetrics(byName["SQS"], byName["CloudWatch"])
 
-	// Wire EventBridge target fan-out: deliver events to Lambda, SQS, SNS, Kinesis,
-	// Firehose, ECS, Step Functions, CloudWatch Logs, and API Destination targets.
-	wireEventBridgeDelivery(
-		byName["EventBridge"],
-		byName["Lambda"],
-		byName["SQS"],
-		byName["SNS"],
-		byName["Kinesis"],
-		byName["Firehose"],
-		byName["ECS"],
-		byName["StepFunctions"],
-		byName["CloudWatchLogs"],
-	)
-	wireEventBridgeJobTargets(byName)
-	wireHTTPTargets(byName)
+	wiringmessaging.WireEventBridgeTargets(byName)
 
 	// Wire S3 bucket notification delivery to SQS/SNS/Lambda targets.
 	wireS3Notifications(
@@ -327,14 +152,12 @@ func wireMessagingAndEventingIntegrations(byName map[string]service.Registerable
 	wireSESSNS(byName["SES"], byName["SNS"])
 	wireSESInbound(byName)
 	wireSESv2SNS(byName["SESv2"], byName["SNS"])
-	wireCognitoMessageDelivery(byName["CognitoIDP"], byName["SES"], byName["SNS"], byName["STS"])
-	wireCognitoCodeEncryption(byName["CognitoIDP"], byName["KMS"])
-	wireBudgets(byName)
-	wireSignin(byName)
+	wiringidentity.WireCognitoDelivery(byName)
+	wiringstorage.WireBudgets(byName)
+	wiringidentity.WireSignin(byName)
 	wireS3VectorsKMS(byName)
-	wireGCPCMEK(byName)
-	wireGCPPubSubIdentity(byName)
-	wireAWSKeyLookups(byName)
+	wiringgcp.WireKeyAndIdentityLinks(byName)
+	wiringidentity.WireAWSKeyLookups(byName)
 
 	// Wire AWS Config's DeliverConfigSnapshot to S3 (and SNS, when a
 	// delivery channel has a topic configured) so snapshot delivery is real.
@@ -368,14 +191,7 @@ func wireStepFunctionsIntegrations(byName map[string]service.Registerable) {
 // wireParameterAndKeyIntegrations wires SSM's KMS and EventBridge
 // dependencies, and Kinesis's KMS dependency.
 func wireParameterAndKeyIntegrations(byName map[string]service.Registerable) {
-	// Wire SSM → KMS for SecureString encryption with customer-managed keys.
-	wireSSMKMS(byName["SSM"], byName["KMS"])
-
-	// Wire SSM → EventBridge so parameter-policy notifications are actually emitted.
-	wireSSMParameterPolicyNotifications(byName["SSM"], byName["EventBridge"])
-
-	// Wire Kinesis → KMS so StartStreamEncryption validates KeyId against real key state.
-	wireKinesisKMS(byName["Kinesis"], byName["KMS"])
+	wiringidentity.WireSSMAndKinesisKMS(byName)
 }
 
 // wireAPIGatewayIntegrations wires API Gateway's Lambda proxy, Cognito
@@ -440,11 +256,6 @@ func wireDAXDynamoDB(ctx context.Context, daxReg, ddbReg service.Registerable) {
 	daxH.SetDynamoDBBackend(db)
 }
 
-func wireNetworkManager(byName map[string]service.Registerable) {
-	wireNetworkManagerEC2(byName["NetworkManager"], byName["EC2"])
-	wireNetworkManagerDirectConnect(byName["NetworkManager"], byName["DirectConnect"])
-}
-
 // wireComputeAndObservabilityIntegrations wires Lambda async destinations,
 // CloudWatch alarm/infra actions, Auto Scaling/ECS ELBv2 target
 // registration, and CloudWatch Logs delivery from Lambda.
@@ -467,36 +278,10 @@ func wireComputeAndObservabilityIntegrations(appCtx *service.AppContext, byName 
 	wireServiceCatalog(byName)
 	wireAgentCore(byName)
 	wireS3Files(byName)
-	wireGCPScheduler(byName)
-	wireGCPFunctions(byName)
-	wireGCPBigQuery(byName)
-	wireGCPSQL(byName)
-	wireGCPLogging(byName)
-	wireGCPMonitoring(byName)
-	wireGCPStorageConsumers(byName)
+	wiringgcp.WireServiceLinks(byName)
 	wireAzureData(byName)
 
-	// Wire Auto Scaling → EC2 so scale-out launches real (mock) EC2 instances
-	// and scale-in terminates them there too, instead of Auto Scaling
-	// fabricating instance IDs with no EC2-side record.
-	wireAutoScalingEC2(byName["Autoscaling"], byName["EC2"])
-
-	// Wire Auto Scaling → ELBv2 so TargetGroupARNs membership changes
-	// register/deregister real ELBv2 targets, instead of TargetGroupARNs
-	// being stored and echoed with no effect on DescribeTargetHealth.
-	wireAutoScalingELBv2(byName["Autoscaling"], byName["ELBv2"])
-
-	// Wire Auto Scaling → classic ELB so LoadBalancerNames membership changes
-	// register/deregister real ELB instances, instead of LoadBalancerNames
-	// being stored and echoed with no effect on DescribeInstanceHealth.
-	wireAutoScalingELB(byName["Autoscaling"], byName["ELB"])
-
-	// Wire ECS → ELBv2 so tasks belonging to a service with LoadBalancers
-	// configured register/deregister as real ELBv2 targets as they
-	// reach/leave RUNNING, instead of Service.LoadBalancers being stored and
-	// echoed with no effect on DescribeTargetHealth.
-	wireECSELBv2(byName["ECS"], byName["ELBv2"])
-	wireECSCloudMap(byName)
+	wiringcompute.WireAutoScalingAndECSTargets(byName)
 
 	// Wire CloudWatch Logs → Lambda log delivery.
 	wireLambdaCWLogs(byName["Lambda"], byName["CloudWatchLogs"])
@@ -520,13 +305,9 @@ func wireComputeAndObservabilityIntegrations(appCtx *service.AppContext, byName 
 	wireServiceDiscoveryRoute53(byName["ServiceDiscovery"], byName["Route53"])
 
 	// Wire Athena → Glue so a GLUE-type DataCatalog reads real Glue databases/tables
-	// instead of Athena's internal simulation.
-	wireAthenaGlue(byName["Athena"], byName["Glue"])
-
-	// Wire Athena → S3 so a succeeded query execution's result is actually written
-	// to ResultConfiguration.OutputLocation instead of only being stored/echoed.
-	// It also wires the s3tablescatalog/<table-bucket> federated catalog to S3 Tables.
-	wireAthenaStorage(byName)
+	// instead of Athena's internal simulation. Also Athena → S3 for query results
+	// and the s3tablescatalog/<table-bucket> federated catalog to S3 Tables.
+	wiringstorage.WireAthena(byName)
 
 	// Wire S3 → Lambda so a function deployed from Code.S3Bucket/S3Key
 	// actually starts instead of failing with ErrLambdaUnavailable: S3 code
@@ -574,29 +355,15 @@ func wireComputeAndObservabilityIntegrations(appCtx *service.AppContext, byName 
 	// GatewayId/VirtualGatewayId are validated against real (mock) EC2
 	// VpnGateway/TransitGateway records, and DescribeVirtualGateways proxies
 	// EC2's own VpnGateway list instead of maintaining a duplicate store.
-	wireDirectConnectEC2(byName["DirectConnect"], byName["EC2"])
+	wiringec2net.WireGatewayResolvers(byName)
 
-	// Wire Network Manager → EC2/DirectConnect so cross-service ARNs
-	// (CustomerGatewayArn/TransitGatewayArn/TransitGatewayConnectPeerArn/
-	// VpcArn/SubnetArns/VpnConnectionArn/TransitGatewayRouteTableArn/
-	// DirectConnectGatewayArn) are validated against real backend state
-	// instead of accepted as opaque strings, and StartRouteAnalysis can walk
-	// real EC2 Transit Gateway route-table state.
-	wireNetworkManager(byName)
 	wireSageMakerMonitoredTraffic(byName)
 
 	// Wire ELB (Classic) → EC2/ACM/IAM so ApplySecurityGroupsToLoadBalancer/
 	// AttachLoadBalancerToSubnets validate SecurityGroups/Subnets against
 	// real EC2 state, and HTTPS/SSL listeners validate SSLCertificateId
 	// against real ACM/IAM certificates, instead of accepting any string.
-	wireELBCrossService(byName["ELB"], byName["EC2"], byName["ACM"], byName["IAM"])
-	wireELBv2CrossService(byName["ELBv2"], byName["EC2"], byName["ACM"], byName["IAM"])
-
-	// Wire EFS → EC2 so CreateMountTarget validates its SubnetId against
-	// real EC2 state and enforces the documented "one VPC, one mount target
-	// per Availability Zone" placement rule, instead of accepting any subnet
-	// ID and deriving a synthetic AZ/VPC that never conflicts.
-	wireEFSCrossService(byName["EFS"], byName["EC2"])
+	wiringec2net.WireLoadBalancersAndEFS(byName)
 }
 
 // wireCWLogsMetricEmitters wires CloudWatch Logs metric filters to emit CloudWatch metrics.
@@ -633,8 +400,7 @@ func wireStorageAndSecretsIntegrations(byName map[string]service.Registerable) {
 	wireCloudWatchFirehose(byName["CloudWatch"], byName["Firehose"])
 
 	// Wire Firehose → S3 and Lambda for actual record delivery and transformation.
-	wireFirehoseDelivery(byName["Firehose"], byName["S3"], byName["Lambda"])
-	wireFirehoseGlue(byName["Firehose"], byName["Glue"])
+	wiringstorage.WireFirehoseDelivery(byName)
 
 	// Wire Firehose → Kinesis so a KinesisStreamAsSource delivery stream actually
 	// polls and ingests records instead of accepting the stream and never
@@ -680,12 +446,7 @@ func wireStorageAndSecretsIntegrations(byName map[string]service.Registerable) {
 	// invoking the Lambda transform (gopherstack-6o0r).
 	wireS3ControlObjectLambda(byName["S3Control"], byName["S3"])
 
-	// Wire Lambda invoker → SecretsManager rotation.
-	wireSecretsManagerLambda(byName["SecretsManager"], byName["Lambda"])
-
-	// Wire SecretsManager → KMS so secret values are encrypted/decrypted via
-	// the real KMS backend instead of stored opaquely.
-	wireSecretsManagerKMS(byName["SecretsManager"], byName["KMS"])
+	wiringidentity.WireSecretsManager(byName)
 
 	// Route RDS Data API calls for docker-backed Aurora clusters to their real database.
 	wireRDSIntegrations(byName)
@@ -693,11 +454,10 @@ func wireStorageAndSecretsIntegrations(byName map[string]service.Registerable) {
 	wireSubnetLookups(byName)
 	wireDirectConnectMacSecSecrets(byName)
 	wireMQResourceShares(byName)
-	wireEKSIdcApplications(byName)
+	wiringcompute.WireEKSIdcApplications(byName)
 	wireSSOAndRedshiftData(byName)
 	wireMediaStoreDataContainers(byName)
-	wireECSAutoScaling(byName)
-	wireECSDeploymentHooks(byName)
+	wiringcompute.WireECSScaling(byName)
 	wireSWFLambda(byName)
 	wireELBv2DataPlane(byName)
 	wireWorkMailDirectory(byName)
@@ -743,7 +503,7 @@ func wireStorageAndSecretsIntegrations(byName map[string]service.Registerable) {
 	// names a bucket that actually exists, instead of accepting any
 	// non-empty ResourceArn regardless of whether it resolves to a real
 	// resource (gopherstack-0o0q).
-	wireBackupResources(byName)
+	wiringstorage.WireBackupResources(byName)
 
 	// Wire CodePipeline → CodeBuild/Lambda/CodeDeploy so a Build/CodeBuild
 	// action's ProjectName, an Invoke/Lambda action's FunctionName, and a
@@ -751,16 +511,8 @@ func wireStorageAndSecretsIntegrations(byName map[string]service.Registerable) {
 	// actually reach their backend, instead of every non-Approval action
 	// being marked Succeeded unconditionally with no cross-service call at
 	// all (gopherstack-cb9l).
-	wireCodePipelineBackends(byName)
+	wiringcompute.WireCodePipelineBackends(byName)
 	wireGlueBackends(byName)
-}
-
-func wireCodePipelineBackends(byName map[string]service.Registerable) {
-	wireCodePipelineCodeBuild(byName["CodePipeline"], byName["CodeBuild"])
-	wireCodePipelineLambda(byName["CodePipeline"], byName["Lambda"])
-	wireCodePipelineCodeDeploy(byName["CodePipeline"], byName["CodeDeploy"])
-	wireCodePipelineS3(byName["CodePipeline"], byName["S3"])
-	wireCodePipelineActionBackends(byName)
 }
 
 // wireAppConfigDeployments wires the AppConfigData backend as AppConfig's
@@ -817,36 +569,7 @@ func wireAppSyncAndStreamsIntegrations(byName map[string]service.Registerable, s
 // wireSchedulerAndPipesIntegrations wires the Scheduler and Pipes runners
 // to the backends they can target.
 func wireSchedulerAndPipesIntegrations(byName map[string]service.Registerable) {
-	// Wire Scheduler runner → Lambda, SQS, SNS, and StepFunctions backends.
-	wireSchedulerRunner(
-		byName["Scheduler"],
-		byName["Lambda"],
-		byName["SQS"],
-		byName["SNS"],
-		byName["StepFunctions"],
-		byName["EventBridge"],
-		byName["Kinesis"],
-		byName["SageMaker"],
-		byName["ECS"],
-	)
-
-	// Wire Pipes runner → SQS/Kinesis/DynamoDB Streams (sources), and
-	// Lambda/StepFunctions/SNS/SQS/Kinesis/EventBridge/CloudWatchLogs/Firehose
-	// (targets + DLQ).
-	wirePipesRunner(
-		byName["Pipes"],
-		byName["SQS"],
-		byName["Lambda"],
-		byName["StepFunctions"],
-		byName["SNS"],
-		byName["Kinesis"],
-		byName["EventBridge"],
-		byName["CloudWatchLogs"],
-		byName["Firehose"],
-		byName["DynamoDB"],
-	)
-	wirePipesJobTargets(byName)
-	wireSchedulerDeliveryTargets(byName)
+	wiringmessaging.WireSchedulerAndPipes(byName)
 }
 
 // wireGovernanceIntegrations wires Resource Groups Tagging API aggregation
@@ -855,16 +578,11 @@ func wireSchedulerAndPipesIntegrations(byName map[string]service.Registerable) {
 func wireGovernanceIntegrations(byName map[string]service.Registerable, services []service.Registerable) {
 	// Wire Resource Groups Tagging API → service backends so GetResources, TagResources, etc.
 	// aggregate and mutate tags across all services.
-	wireResourceGroupsTagging(byName["ResourceGroupsTaggingAPI"], byName)
+	rgtapi.Wire(byName["ResourceGroupsTaggingAPI"], byName)
 
-	// Wire IAM → STS for ExternalId validation and MaxSessionDuration enforcement.
-	wireIAMToSTS(byName["IAM"], byName["STS"])
-	wireWorkloadIdentity(byName)
-	wireEKSIRSAToSTS(byName["EKS"], byName["STS"])
-	wireEKSTokenAuth(byName)
-	wireEKSPodIdentity(byName)
-	wireCognitoIdentity(byName["CognitoIdentity"], byName["STS"], byName["CognitoIDP"])
-	wireVerifiedPermissionsCognito(byName["VerifiedPermissions"], byName["CognitoIDP"])
+	wiringidentity.WireIAMAndWorkloadIdentity(byName)
+	wiringcompute.WireEKSIdentity(byName)
+	wiringidentity.WireCognitoIdentity(byName)
 
 	// Collect all services implementing FISActionProvider and register them with the FIS backend.
 	wireFISActionProviders(byName["FIS"], services)
@@ -907,8 +625,8 @@ func registerCloudFormationAndDashboard(
 	wireLightsailCloudFormation(byName["Lightsail"], cfnSvc)
 	wireServiceCatalogEngine(byName["ServiceCatalog"], cfnSvc)
 	wireGlobalAcceleratorCloudFormation(byName["GlobalAccelerator"], cfnSvc)
-	wireCodePipelineCloudFormation(byName["CodePipeline"], cfnSvc)
-	wireBackupStacks(byName["Backup"], cfnSvc)
+	wiringcompute.WireCodePipelineCloudFormation(byName["CodePipeline"], cfnSvc)
+	wiringstorage.WireBackupStacks(byName["Backup"], cfnSvc)
 
 	// Wire CloudFormation -> Organizations so SERVICE_MANAGED StackSets can
 	// expand DeploymentTargets.OrganizationalUnitIds against the real OU
@@ -919,14 +637,14 @@ func registerCloudFormationAndDashboard(
 	wireACMOrganizations(byName)
 	wireQuotaAndObservabilityOrganizations(byName)
 
-	wireVPCLatticeEndpoints(byName["VPCLattice"], byName["EC2"])
+	wiringec2net.WireVPCLatticeEndpoints(byName)
 
 	if cli, ok := appCtx.Config.(*CLI); ok {
 		cli.cloudFormationHandler = cfnSvc
-		wireServiceQuotas(cli.EnforceServiceQuotas, serviceByName(services))
+		wireServiceQuotas(cli.EnforceServiceQuotas, common.ServiceByName(services))
 	}
 
-	wireResourceExplorer(serviceByName(services))
+	wireResourceExplorer(common.ServiceByName(services))
 
 	// Init dashboard last so it can access all service handlers.
 	dashSvc, err := (&dashboard.Provider{}).Init(appCtx)

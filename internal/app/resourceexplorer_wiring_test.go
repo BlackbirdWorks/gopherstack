@@ -14,6 +14,8 @@ import (
 
 	ampbackend "github.com/blackbirdworks/gopherstack/services/amp"
 	organizationsbackend "github.com/blackbirdworks/gopherstack/services/organizations"
+
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 )
 
 func TestResourceExplorerWiringSearchesRealResources(t *testing.T) {
@@ -112,7 +114,7 @@ func TestResourceExplorerWiringOrganizationsAccess(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, retypes.AWSServiceAccessStatusDisabled, before.OrgConfiguration.AWSServiceAccessStatus)
 
-	orgH, ok := serviceByName(fx.services)["Organizations"].(*organizationsbackend.Handler)
+	orgH, ok := common.ServiceByName(fx.services)["Organizations"].(*organizationsbackend.Handler)
 	require.True(t, ok)
 
 	orgBk, ok := orgH.Backend.(*organizationsbackend.InMemoryBackend)
@@ -138,7 +140,7 @@ func TestResourceExplorerWiringSearchesAllTaggingServices(t *testing.T) {
 	ctx := t.Context()
 	re := resourceexplorer2.NewFromConfig(fx.cfg)
 
-	ampH, ok := serviceByName(fx.services)["AMP"].(*ampbackend.Handler)
+	ampH, ok := common.ServiceByName(fx.services)["AMP"].(*ampbackend.Handler)
 	require.True(t, ok)
 
 	ws, err := ampH.Backend.CreateWorkspace(ctx, ampbackend.CreateWorkspaceInput{Alias: "re2-untagged"})

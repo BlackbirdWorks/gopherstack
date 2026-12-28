@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"time"
@@ -182,6 +183,25 @@ func classifyPlatformError(platform string, err error) error {
 	}
 
 	return err
+}
+
+// PlatformExitError returns ErrPlatformUnsupported when output shows a process of a platform other than this host's
+// failing to exec; nil otherwise.
+func PlatformExitError(platform, output string) error {
+	return platformExitError(platform, goruntime.GOARCH, output)
+}
+
+func platformExitError(platform, hostArch, output string) error {
+	want := parsePlatform(platform)
+	if want == nil || want.Architecture == hostArch {
+		return nil
+	}
+
+	if !strings.Contains(strings.ToLower(output), "exec format error") {
+		return nil
+	}
+
+	return fmt.Errorf("%w (%s): %s", ErrPlatformUnsupported, platform, strings.TrimSpace(output))
 }
 
 // platformOSArch is the number of mandatory "os/arch" platform segments.
@@ -431,12 +451,20 @@ const (
 )
 
 // pullWithRetry retries a failed pull: registries throttle and drop streams on busy CI hosts.
-func (r *DockerRuntime) pullWithRetry(ctx context.Context, imageRef string) error {
+// A platform the registry cannot serve fails at once.
+func (r *DockerRuntime) pullWithRetry(ctx context.Context, imageRef, platform string) error {
 	var err error
 
 	for attempt := range pullAttempts {
-		if err = r.PullImage(ctx, imageRef); err == nil {
+		err = registryauth.Pull(ctx, imageRef, func(ctx context.Context, ref, auth string) error {
+			return r.pullPlatformOnce(ctx, ref, auth, platform)
+		}, registryauth.TaggerFrom(r.docker))
+		if err == nil {
 			return nil
+		}
+
+		if err = classifyPlatformError(platform, err); errors.Is(err, ErrPlatformUnsupported) {
+			return err
 		}
 
 		if attempt == pullAttempts-1 {
@@ -609,26 +637,21 @@ func (r *DockerRuntime) ensureImage(ctx context.Context, ref, platform string) e
 		}
 	}
 
+	pullPlatform := platform
 	if want == nil {
-		if perr := r.pullWithRetry(ctx, ref); perr != nil {
-			return fmt.Errorf("ensure image %q: %w", ref, perr)
-		}
+		pullPlatform = ""
+	}
 
+	perr := r.pullWithRetry(ctx, ref, pullPlatform)
+	if perr == nil {
 		return nil
 	}
 
-	perr := registryauth.Pull(ctx, ref, func(ctx context.Context, ref, auth string) error {
-		return r.pullPlatformOnce(ctx, ref, auth, platform)
-	}, registryauth.TaggerFrom(r.docker))
-	if perr != nil {
-		if has {
-			return nil
-		}
-
-		return fmt.Errorf("ensure image %q for %s: %w", ref, platform, perr)
+	if want == nil {
+		return fmt.Errorf("ensure image %q: %w", ref, perr)
 	}
 
-	return nil
+	return fmt.Errorf("ensure image %q for %s: %w", ref, platform, perr)
 }
 
 // CopiesArchives reports whether Spec.Archives are copied into the container instead of bind-mounted.

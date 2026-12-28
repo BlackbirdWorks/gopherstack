@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	emrserverlessbackend "github.com/blackbirdworks/gopherstack/services/emrserverless"
@@ -32,7 +33,7 @@ func TestInitializeServices_EmrServerlessTagsWiring(t *testing.T) {
 	services, err := initializeServicesT(t, appCtx)
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 
 	emrH, ok := byName["EmrServerless"].(*emrserverlessbackend.Handler)
 	require.True(t, ok, "EmrServerless handler must be registered")

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/messaging"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	"github.com/blackbirdworks/gopherstack/pkgs/regionpeers"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
@@ -55,32 +56,6 @@ func wireCloudWatchFirehose(cwReg, firehoseReg service.Registerable) {
 	}
 
 	cwBk.SetFirehosePutter(fhBk)
-}
-
-// wireFirehoseDelivery connects the Firehose backend to S3 and Lambda so that
-// buffered records are delivered to the configured S3 bucket, and optionally
-// transformed by a Lambda function before delivery.
-func wireFirehoseDelivery(firehoseReg, s3Reg, lambdaReg service.Registerable) {
-	firehoseH, ok := firehoseReg.(*firehosebackend.Handler)
-	if !ok {
-		return
-	}
-
-	if s3H, s3Ok := s3Reg.(*s3backend.S3Handler); s3Ok {
-		if s3Bk, bkOk := s3H.Backend.(*s3backend.InMemoryBackend); bkOk {
-			if fhBk, fhOk := firehoseH.Backend.(*firehosebackend.InMemoryBackend); fhOk {
-				fhBk.SetS3Backend(s3Bk)
-			}
-		}
-	}
-
-	if lambdaH, lambdaOk := lambdaReg.(*lambdabackend.Handler); lambdaOk {
-		if lambdaBk, bkOk := lambdaH.Backend.(*lambdabackend.InMemoryBackend); bkOk {
-			if fhBk, fhOk := firehoseH.Backend.(*firehosebackend.InMemoryBackend); fhOk {
-				fhBk.SetLambdaBackend(lambdaBk)
-			}
-		}
-	}
 }
 
 // wireFirehoseKinesisSource connects the Firehose backend to Kinesis so that a
@@ -516,7 +491,7 @@ type ddbKinesisEmitterAdapter struct {
 func (a *ddbKinesisEmitterAdapter) EmitDynamoDBStreamRecord(
 	streamARN, tableName string, record ddbmodels.StreamRecord,
 ) {
-	ctx, streamName := kinesisRefContext(context.Background(), streamARN)
+	ctx, streamName := messaging.KinesisRefContext(context.Background(), streamARN)
 
 	partitionKey := tableName
 	if keys, err := json.Marshal(record.Keys, jsonx.V1()); err == nil {
@@ -568,17 +543,8 @@ type kinesisStreamReaderAdapter struct {
 // unexported (services/kinesis/models.go:40).
 const kinesisTrimHorizonIteratorType = "TRIM_HORIZON"
 
-// kinesisRefContext resolves a stream ARN to its region-scoped context and name; a bare name stays as is.
-func kinesisRefContext(ctx context.Context, ref string) (context.Context, string) {
-	if arnRegion(ref) == "" {
-		return ctx, ref
-	}
-
-	return kinesisbackend.ContextAndNameFromStreamARN(ctx, ref)
-}
-
 func (a *kinesisStreamReaderAdapter) ListShards(streamRef string) ([]string, error) {
-	ctx, streamName := kinesisRefContext(context.Background(), streamRef)
+	ctx, streamName := messaging.KinesisRefContext(context.Background(), streamRef)
 
 	out, err := a.backend.ListShards(ctx, &kinesisbackend.ListShardsInput{StreamName: streamName})
 	if err != nil {
@@ -594,7 +560,7 @@ func (a *kinesisStreamReaderAdapter) ListShards(streamRef string) ([]string, err
 }
 
 func (a *kinesisStreamReaderAdapter) GetShardIterator(streamRef, shardID string) (string, error) {
-	ctx, streamName := kinesisRefContext(context.Background(), streamRef)
+	ctx, streamName := messaging.KinesisRefContext(context.Background(), streamRef)
 
 	out, err := a.backend.GetShardIterator(ctx, &kinesisbackend.GetShardIteratorInput{
 		StreamName:        streamName,

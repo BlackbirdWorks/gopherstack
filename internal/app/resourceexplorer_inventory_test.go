@@ -16,6 +16,8 @@ import (
 	elbv2backend "github.com/blackbirdworks/gopherstack/services/elbv2"
 	iambackend "github.com/blackbirdworks/gopherstack/services/iam"
 	rdsbackend "github.com/blackbirdworks/gopherstack/services/rds"
+
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 )
 
 func TestResourceExplorerInventoryUntaggedServices(t *testing.T) {
@@ -24,7 +26,7 @@ func TestResourceExplorerInventoryUntaggedServices(t *testing.T) {
 	fx := newSFNFixture(t)
 	ctx := t.Context()
 	re := resourceexplorer2.NewFromConfig(fx.cfg)
-	byName := serviceByName(fx.services)
+	byName := common.ServiceByName(fx.services)
 
 	ecsH, ok := byName["ECS"].(*ecsbackend.Handler)
 	require.True(t, ok)

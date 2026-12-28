@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	autoscalingbackend "github.com/blackbirdworks/gopherstack/services/autoscaling"
@@ -45,7 +46,7 @@ func newASGEC2LaunchTemplateWiringClients(t *testing.T) (*ec2sdk.Client, *assdk.
 	services, err := initializeServicesT(t, appCtx)
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 
 	ec2H, ok := byName["EC2"].(*ec2backend.Handler)
 	require.True(t, ok, "EC2 handler must be registered")

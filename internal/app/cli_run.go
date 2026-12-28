@@ -36,6 +36,7 @@ import (
 	sqssdk "github.com/blackbirdworks/gopherstack/internal/awswire/sqs"
 	ssmsdk "github.com/blackbirdworks/gopherstack/internal/awswire/ssm"
 	"github.com/blackbirdworks/gopherstack/internal/routegates"
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/apptrace"
 	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
@@ -713,7 +714,7 @@ func buildHTTPErrorHandler() func(*echo.Context, error) {
 		}
 
 		if resp, _ := echo.UnwrapResponse(c.Response()); resp == nil || !resp.Committed {
-			_ = c.JSON(code, map[string]any{keyMessageField: message})
+			_ = c.JSON(code, map[string]any{common.KeyMessageField: message})
 		}
 	}
 }
@@ -766,9 +767,9 @@ func buildResetHandler(services []service.Registerable) echo.HandlerFunc {
 		}
 
 		return c.JSON(http.StatusOK, map[string]any{
-			"status":        "ok",
-			"reset":         reset,
-			keyMessageField: fmt.Sprintf("reset %d service(s)", reset),
+			"status":               "ok",
+			"reset":                reset,
+			common.KeyMessageField: fmt.Sprintf("reset %d service(s)", reset),
 		})
 	}
 }

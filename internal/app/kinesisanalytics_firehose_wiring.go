@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	firehosebackend "github.com/blackbirdworks/gopherstack/services/firehose"
 	kinesisanalyticsbackend "github.com/blackbirdworks/gopherstack/services/kinesisanalytics"
@@ -42,7 +43,7 @@ func (a *firehoseSampleReaderAdapter) SampleRecords(streamRef string, limit int)
 	ctx := context.Background()
 	name := streamRef
 
-	if region := arnRegion(streamRef); region != "" {
+	if region := common.ARNRegion(streamRef); region != "" {
 		ctx = inRegion(ctx, region)
 		_, name, _ = strings.Cut(streamRef, ":deliverystream/")
 	}

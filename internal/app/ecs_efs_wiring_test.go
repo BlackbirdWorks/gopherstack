@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	wiringcompute "github.com/blackbirdworks/gopherstack/internal/wiring/compute"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	efsbackend "github.com/blackbirdworks/gopherstack/services/efs"
 )
@@ -55,5 +56,5 @@ func TestECSEFSResolverWiring(t *testing.T) {
 		})
 	}
 
-	assert.NotNil(t, ecsBackendOf(byName), "ecs backend present for wiring")
+	assert.NotNil(t, wiringcompute.ECSBackendOf(byName), "ecs backend present for wiring")
 }

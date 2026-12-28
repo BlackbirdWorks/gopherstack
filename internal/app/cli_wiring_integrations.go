@@ -6,13 +6,14 @@ import (
 	"math"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsddbstreams "github.com/aws/aws-sdk-go-v2/service/dynamodbstreams"
 	ddbstreamstypes "github.com/aws/aws-sdk-go-v2/service/dynamodbstreams/types"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
+	"github.com/blackbirdworks/gopherstack/internal/wiring/messaging"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	apigwbackend "github.com/blackbirdworks/gopherstack/services/apigateway"
@@ -25,241 +26,15 @@ import (
 	gluebackend "github.com/blackbirdworks/gopherstack/services/glue"
 	kafkabackend "github.com/blackbirdworks/gopherstack/services/kafka"
 	kinesisbackend "github.com/blackbirdworks/gopherstack/services/kinesis"
-	kmsbackend "github.com/blackbirdworks/gopherstack/services/kms"
 	lambdabackend "github.com/blackbirdworks/gopherstack/services/lambda"
 	mqbackend "github.com/blackbirdworks/gopherstack/services/mq"
 	s3backend "github.com/blackbirdworks/gopherstack/services/s3"
 	secretsmanagerbackend "github.com/blackbirdworks/gopherstack/services/secretsmanager"
 	snsbackend "github.com/blackbirdworks/gopherstack/services/sns"
 	sqsbackend "github.com/blackbirdworks/gopherstack/services/sqs"
-	ssmbackend "github.com/blackbirdworks/gopherstack/services/ssm"
 	sfnbackend "github.com/blackbirdworks/gopherstack/services/stepfunctions"
 	stsbackend "github.com/blackbirdworks/gopherstack/services/sts"
 )
-
-// wireSSMKMS connects the SSM backend to the KMS backend so that SecureString
-// parameters whose KeyId is set are encrypted/decrypted using real KMS keys.
-func wireSSMKMS(ssmReg, kmsReg service.Registerable) {
-	ssmH, ok := ssmReg.(*ssmbackend.Handler)
-	if !ok {
-		return
-	}
-	ssmBk, ok := ssmH.Backend.(*ssmbackend.InMemoryBackend)
-	if !ok {
-		return
-	}
-	kmsH, ok := kmsReg.(*kmsbackend.Handler)
-	if !ok {
-		return
-	}
-	kmsBk, ok := kmsH.Backend.(*kmsbackend.InMemoryBackend)
-	if !ok {
-		return
-	}
-	ssmBk.WithKMS(&ssmKMSAdapter{backend: kmsBk})
-}
-
-// wireSSMParameterPolicyNotifications lets SSM emit EventBridge events when a
-// parameter's ExpirationNotification or NoChangeNotification policy comes due.
-// Without this the notifier stays nil and the janitor sweep is a no-op.
-func wireSSMParameterPolicyNotifications(ssmReg, ebReg service.Registerable) {
-	ssmH, ok := ssmReg.(*ssmbackend.Handler)
-	if !ok {
-		return
-	}
-	ssmBk, ok := ssmH.Backend.(*ssmbackend.InMemoryBackend)
-	if !ok {
-		return
-	}
-	ebH, ok := ebReg.(*ebbackend.Handler)
-	if !ok {
-		return
-	}
-	ebBk, ok := ebH.Backend.(*ebbackend.InMemoryBackend)
-	if !ok {
-		return
-	}
-	ssmBk.SetParameterPolicyNotifier(ebBk)
-}
-
-// ssmKMSAdapter adapts kms.InMemoryBackend to ssm.KMSEncryptor.
-type ssmKMSAdapter struct {
-	backend *kmsbackend.InMemoryBackend
-}
-
-func (a *ssmKMSAdapter) EncryptSSM(keyID string, plaintext []byte) ([]byte, error) {
-	out, err := a.backend.Encrypt(context.Background(), &kmsbackend.EncryptInput{
-		KeyID:     keyID,
-		Plaintext: plaintext,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	return out.CiphertextBlob, nil
-}
-
-func (a *ssmKMSAdapter) DecryptSSM(ciphertext []byte) ([]byte, error) {
-	out, err := a.backend.Decrypt(context.Background(), &kmsbackend.DecryptInput{
-		CiphertextBlob: ciphertext,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	return out.Plaintext, nil
-}
-
-// wireKinesisKMS connects the Kinesis backend to the KMS backend so
-// StartStreamEncryption's KeyId is validated against real KMS key state
-// (KMSNotFoundException/KMSDisabledException/KMSInvalidStateException),
-// mirroring wireSSMKMS above.
-func wireKinesisKMS(kinesisReg, kmsReg service.Registerable) {
-	kinesisH, ok := kinesisReg.(*kinesisbackend.Handler)
-	if !ok {
-		return
-	}
-	kinesisBk, ok := kinesisH.Backend.(*kinesisbackend.InMemoryBackend)
-	if !ok {
-		return
-	}
-	kmsH, ok := kmsReg.(*kmsbackend.Handler)
-	if !ok {
-		return
-	}
-	kmsBk, ok := kmsH.Backend.(*kmsbackend.InMemoryBackend)
-	if !ok {
-		return
-	}
-	kinesisBk.WithKMSValidator(&kinesisKMSAdapter{backend: kmsBk})
-}
-
-// kinesisKMSAdapter adapts kms.InMemoryBackend to kinesis.KMSKeyValidator.
-type kinesisKMSAdapter struct {
-	backend *kmsbackend.InMemoryBackend
-}
-
-func (a *kinesisKMSAdapter) ValidateKMSKey(ctx context.Context, keyID string) error {
-	out, err := a.backend.DescribeKey(ctx, &kmsbackend.DescribeKeyInput{KeyID: keyID})
-	if err != nil {
-		// ErrKeyNotFound (nonexistent key/alias) and any other DescribeKey
-		// failure (e.g. a malformed KeyId that slipped past kinesis's own
-		// format check) both surface as "key not found" -- kinesis has no
-		// finer-grained sentinel for "KMS backend rejected the lookup".
-		return kinesisbackend.ErrKMSNotFound
-	}
-
-	switch out.KeyMetadata.KeyState {
-	case kmsbackend.KeyStateEnabled:
-		return nil
-	case kmsbackend.KeyStateDisabled:
-		return kinesisbackend.ErrKMSDisabled
-	default:
-		// PendingDeletion, PendingImport, or any other non-Enabled state.
-		return kinesisbackend.ErrKMSInvalidState
-	}
-}
-
-// wireSecretsManagerKMS connects the Secrets Manager backend to the KMS backend
-// so that secret values are encrypted/decrypted using real KMS keys instead of
-// being stored opaquely, mirroring wireSSMKMS above.
-func wireSecretsManagerKMS(smReg, kmsReg service.Registerable) {
-	smH, ok := smReg.(*secretsmanagerbackend.Handler)
-	if !ok {
-		return
-	}
-
-	smBk, ok := smH.Backend.(*secretsmanagerbackend.InMemoryBackend)
-	if !ok {
-		return
-	}
-
-	kmsH, ok := kmsReg.(*kmsbackend.Handler)
-	if !ok {
-		return
-	}
-
-	kmsBk, ok := kmsH.Backend.(*kmsbackend.InMemoryBackend)
-	if !ok {
-		return
-	}
-
-	smBk.SetKMSEncryptor(&secretsManagerKMSAdapter{backend: kmsBk})
-}
-
-// secretsManagerKMSAdapter adapts kms.InMemoryBackend to
-// secretsmanager.KMSEncryptor.
-type secretsManagerKMSAdapter struct {
-	backend *kmsbackend.InMemoryBackend
-	// defaultKeyID lazily caches a real KMS key ID created to back
-	// secretsmanager.DefaultKMSKeyAlias. Secrets Manager encrypts under the
-	// literal alias "alias/aws/secretsmanager" (its default managed key) when
-	// a secret has no KmsKeyId, but kms.InMemoryBackend.CreateAlias rejects
-	// any "alias/aws/" prefix (reserved for genuine AWS managed keys), so
-	// that alias can never be registered through the real KMS API surface.
-	// Substituting a dedicated backing key here reproduces the same
-	// behaviour -- every secret without an explicit key shares one
-	// account-level default key -- without touching services/kms.
-	defaultKeyID string
-	mu           sync.Mutex
-}
-
-func (a *secretsManagerKMSAdapter) Encrypt(ctx context.Context, keyID string, plaintext []byte) ([]byte, error) {
-	resolvedKeyID, err := a.resolveKeyID(ctx, keyID)
-	if err != nil {
-		return nil, err
-	}
-
-	out, err := a.backend.Encrypt(ctx, &kmsbackend.EncryptInput{
-		KeyID:     resolvedKeyID,
-		Plaintext: plaintext,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	return out.CiphertextBlob, nil
-}
-
-func (a *secretsManagerKMSAdapter) Decrypt(ctx context.Context, ciphertext []byte) ([]byte, error) {
-	// No KeyId hint needed: the KMS backend derives the encrypting key from
-	// the ciphertext blob itself.
-	out, err := a.backend.Decrypt(ctx, &kmsbackend.DecryptInput{
-		CiphertextBlob: ciphertext,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	return out.Plaintext, nil
-}
-
-// resolveKeyID substitutes secretsmanager.DefaultKMSKeyAlias with a lazily
-// created, cached backing key ID; any other key ID/ARN/alias (an explicit
-// customer-managed key) passes through unchanged.
-func (a *secretsManagerKMSAdapter) resolveKeyID(ctx context.Context, keyID string) (string, error) {
-	if keyID != secretsmanagerbackend.DefaultKMSKeyAlias {
-		return keyID, nil
-	}
-
-	a.mu.Lock()
-	defer a.mu.Unlock()
-
-	if a.defaultKeyID != "" {
-		return a.defaultKeyID, nil
-	}
-
-	out, err := a.backend.CreateKey(ctx, &kmsbackend.CreateKeyInput{
-		Description: "Default master key that protects my Secrets Manager secrets when no other key is defined",
-	})
-	if err != nil {
-		return "", err
-	}
-
-	a.defaultKeyID = out.KeyMetadata.KeyID
-
-	return a.defaultKeyID, nil
-}
 
 // wireAPIGatewayLambda connects the API Gateway handler to the Lambda backend
 // for AWS_PROXY integrations.
@@ -292,13 +67,13 @@ func wireAPIGatewaySQSSNS(apigwReg, sqsReg, snsReg service.Registerable) {
 
 	if sqsH, ok2 := sqsReg.(*sqsbackend.Handler); ok2 {
 		if sqsBk, ok3 := sqsH.Backend.(*sqsbackend.InMemoryBackend); ok3 {
-			apigwH.SetSQSSender(&sqsSenderAdapter{backend: sqsBk})
+			apigwH.SetSQSSender(messaging.NewSQSSender(sqsBk))
 		}
 	}
 
 	if snsH, ok2 := snsReg.(*snsbackend.Handler); ok2 {
 		if snsBk, ok3 := snsH.Backend.(*snsbackend.InMemoryBackend); ok3 {
-			apigwH.SetSNSPublisher(&snsPublisherAdapter{backend: snsBk})
+			apigwH.SetSNSPublisher(messaging.NewSNSPublisher(snsBk))
 		}
 	}
 }
@@ -510,29 +285,7 @@ func (a *kinesisReaderAdapter) GetShardIDs(streamARN string) ([]string, error) {
 func (a *kinesisReaderAdapter) KinesisShardParents(streamARN string) (map[string][]string, error) {
 	ctx, name := kinesisbackend.ContextAndNameFromStreamARN(context.Background(), streamARN)
 
-	return kinesisShardParents(ctx, a.backend, name)
-}
-
-// kinesisShardParents maps each shard to its parents; a merged child lists both.
-func kinesisShardParents(
-	ctx context.Context, backend *kinesisbackend.InMemoryBackend, streamName string,
-) (map[string][]string, error) {
-	out, err := backend.DescribeStream(ctx, &kinesisbackend.DescribeStreamInput{StreamName: streamName})
-	if err != nil {
-		return nil, err
-	}
-
-	parents := make(map[string][]string)
-
-	for _, s := range out.Shards {
-		for _, id := range []string{s.ParentShardID, s.AdjacentParentShardID} {
-			if id != "" {
-				parents[s.ShardID] = append(parents[s.ShardID], id)
-			}
-		}
-	}
-
-	return parents, nil
+	return messaging.KinesisShardParents(ctx, a.backend, name)
 }
 
 func (a *kinesisReaderAdapter) GetShardIterator(
@@ -576,22 +329,6 @@ func (a *kinesisReaderAdapter) GetRecords(
 	}
 
 	return records, out.NextShardIterator, nil
-}
-
-// ARN format: arn:aws:sqs:region:accountId:queueName
-// URL format expected by SQS backend: http://endpoint/accountId/queueName
-func arnToSQSQueueURL(arn string) string {
-	parts := strings.Split(arn, ":")
-	// Minimum parts for a valid SQS ARN: arn, aws, sqs, region, accountId, queueName
-	const minARNParts = 6
-	if len(parts) < minARNParts {
-		return arn
-	}
-
-	accountID := parts[4]
-	queueName := parts[5]
-
-	return "http://local/" + accountID + "/" + queueName
 }
 
 // wireSQSLambda connects the SQS backend to the Lambda event source poller so
@@ -714,8 +451,8 @@ func (a *lambdaAsyncDeliveryAdapter) DeliverToTarget(
 		}
 
 		_, err := a.sqs.SendMessage(&sqsbackend.SendMessageInput{
-			QueueURL:          arnToSQSQueueURL(targetARN),
-			Region:            arnRegion(targetARN),
+			QueueURL:          common.SQSQueueURL(targetARN),
+			Region:            common.ARNRegion(targetARN),
 			MessageBody:       string(payload),
 			MessageAttributes: attrs,
 		})
@@ -752,8 +489,8 @@ func (a *sqsReaderAdapter) ReceiveMessagesLocal(
 	maxMessages int,
 ) ([]*lambdabackend.SQSMessage, error) {
 	out, err := a.backend.ReceiveMessage(&sqsbackend.ReceiveMessageInput{
-		QueueURL:            arnToSQSQueueURL(queueARN),
-		Region:              arnRegion(queueARN),
+		QueueURL:            common.SQSQueueURL(queueARN),
+		Region:              common.ARNRegion(queueARN),
 		MaxNumberOfMessages: maxMessages,
 		VisibilityTimeout:   sqsbackend.NoVisibilityTimeout,
 	})
@@ -794,7 +531,7 @@ func (a *sqsReaderAdapter) ReceiveMessagesLocal(
 func (a *sqsReaderAdapter) DeleteMessagesLocal(queueARN string, receiptHandles []string) error {
 	for _, rh := range receiptHandles {
 		err := a.backend.DeleteMessage(&sqsbackend.DeleteMessageInput{
-			QueueURL: arnToSQSQueueURL(queueARN), Region: arnRegion(queueARN), ReceiptHandle: rh,
+			QueueURL: common.SQSQueueURL(queueARN), Region: common.ARNRegion(queueARN), ReceiptHandle: rh,
 		})
 		if err != nil {
 			return err
@@ -853,25 +590,7 @@ func (a *ddbStreamsReaderAdapter) DescribeStreamShards(streamARN string) ([]stri
 }
 
 func (a *ddbStreamsReaderAdapter) StreamShardParents(streamARN string) (map[string]string, error) {
-	out, err := a.backend.DescribeStream(
-		context.Background(),
-		&awsddbstreams.DescribeStreamInput{StreamArn: aws.String(streamARN)},
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	parents := make(map[string]string)
-
-	if out.StreamDescription != nil {
-		for _, s := range out.StreamDescription.Shards {
-			if s.ShardId != nil && s.ParentShardId != nil {
-				parents[*s.ShardId] = *s.ParentShardId
-			}
-		}
-	}
-
-	return parents, nil
+	return messaging.DDBStreamShardParents(a.backend, streamARN)
 }
 
 func (a *ddbStreamsReaderAdapter) GetStreamShardIterator(
@@ -952,70 +671,22 @@ func populateDDBStreamRecord(
 	}
 
 	if ddb.NewImage != nil {
-		rec.NewImage = sdkDDBStreamItemToWire(ddb.NewImage)
+		rec.NewImage = messaging.SDKDDBStreamItemToWire(ddb.NewImage)
 	}
 
 	if ddb.OldImage != nil {
-		rec.OldImage = sdkDDBStreamItemToWire(ddb.OldImage)
+		rec.OldImage = messaging.SDKDDBStreamItemToWire(ddb.OldImage)
 	}
 
 	if ddb.Keys != nil {
-		rec.Keys = sdkDDBStreamItemToWire(ddb.Keys)
+		rec.Keys = messaging.SDKDDBStreamItemToWire(ddb.Keys)
 	}
-}
-
-// sdkDDBStreamItemToWire converts a DynamoDB Streams SDK attribute map to DynamoDB JSON wire format.
-func sdkDDBStreamItemToWire(item map[string]ddbstreamstypes.AttributeValue) map[string]any {
-	out := make(map[string]any, len(item))
-
-	for k, v := range item {
-		if w := sdkDDBStreamAttrToWire(v); w != nil {
-			out[k] = w
-		}
-	}
-
-	return out
-}
-
-// sdkDDBStreamAttrToWire converts a single DynamoDB Streams SDK attribute value to DynamoDB JSON
-// wire format (map[string]any). Unknown attribute types are returned as nil and are excluded by
-// the caller.
-func sdkDDBStreamAttrToWire(av ddbstreamstypes.AttributeValue) map[string]any {
-	switch v := av.(type) {
-	case *ddbstreamstypes.AttributeValueMemberS:
-		return map[string]any{"S": v.Value}
-	case *ddbstreamstypes.AttributeValueMemberN:
-		return map[string]any{"N": v.Value}
-	case *ddbstreamstypes.AttributeValueMemberBOOL:
-		return map[string]any{"BOOL": v.Value}
-	case *ddbstreamstypes.AttributeValueMemberNULL:
-		return map[string]any{"NULL": v.Value}
-	case *ddbstreamstypes.AttributeValueMemberB:
-		return map[string]any{"B": v.Value}
-	case *ddbstreamstypes.AttributeValueMemberSS:
-		return map[string]any{"SS": v.Value}
-	case *ddbstreamstypes.AttributeValueMemberNS:
-		return map[string]any{"NS": v.Value}
-	case *ddbstreamstypes.AttributeValueMemberBS:
-		return map[string]any{"BS": v.Value}
-	case *ddbstreamstypes.AttributeValueMemberM:
-		return map[string]any{"M": sdkDDBStreamItemToWire(v.Value)}
-	case *ddbstreamstypes.AttributeValueMemberL:
-		items := make([]any, len(v.Value))
-		for i, elem := range v.Value {
-			items[i] = sdkDDBStreamAttrToWire(elem)
-		}
-
-		return map[string]any{"L": items}
-	}
-
-	return nil
 }
 
 // wireStepFunctionsSDKIntegration lets Step Functions Task states call every
 // registered service in-process; with IAM enforcement on, calls run as the execution role.
 func wireStepFunctionsSDKIntegration(e http.Handler, services []service.Registerable, region string, enforceIAM bool) {
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 
 	sfnH, ok := byName["StepFunctions"].(*sfnbackend.Handler)
 	if !ok {

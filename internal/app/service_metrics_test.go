@@ -41,6 +41,8 @@ import (
 
 	ec2backend "github.com/blackbirdworks/gopherstack/services/ec2"
 	s3backend "github.com/blackbirdworks/gopherstack/services/s3"
+
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 )
 
 const metricWaitFor = 10 * time.Second
@@ -442,7 +444,7 @@ func TestServiceMetrics_S3(t *testing.T) {
 	_, err = s3c.GetObject(t.Context(), &s3.GetObjectInput{Bucket: aws.String("mt-bucket"), Key: aws.String("absent")})
 	require.Error(t, err)
 
-	h, ok := serviceByName(fx.services)["S3"].(*s3backend.S3Handler)
+	h, ok := common.ServiceByName(fx.services)["S3"].(*s3backend.S3Handler)
 	require.True(t, ok)
 
 	bk, ok := h.Backend.(*s3backend.InMemoryBackend)
@@ -496,7 +498,7 @@ func TestServiceMetrics_EC2(t *testing.T) {
 			out.Reservations[0].Instances[0].State.Name == ec2types.InstanceStateNameRunning
 	}, metricWaitFor, 10*time.Millisecond)
 
-	h, ok := serviceByName(fx.services)["EC2"].(*ec2backend.Handler)
+	h, ok := common.ServiceByName(fx.services)["EC2"].(*ec2backend.Handler)
 	require.True(t, ok)
 
 	bk, ok := h.Backend.(*ec2backend.InMemoryBackend)

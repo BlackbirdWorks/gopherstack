@@ -11,6 +11,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
+	"github.com/blackbirdworks/gopherstack/internal/wiring/wiringtest"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/portalloc/portalloctest"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
@@ -48,14 +50,14 @@ func TestInitializeServices_KinesisChannelS3DeliveryWiring(t *testing.T) {
 	services, err := initializeServicesT(t, appCtx)
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 
 	kinesisH, ok := byName["Kinesis"].(*kinesisbackend.Handler)
 	require.True(t, ok, "Kinesis handler must be registered")
 
 	kinesisBk, ok := kinesisH.Backend.(*kinesisbackend.InMemoryBackend)
 	require.True(t, ok, "Kinesis backend must be an InMemoryBackend")
-	kinesisClock := newKinesisFakeClock(time.Now())
+	kinesisClock := wiringtest.NewFakeClock(time.Now())
 	kinesisBk.WithClock(kinesisClock.Now)
 
 	s3H, ok := byName["S3"].(*s3backend.S3Handler)
@@ -74,7 +76,7 @@ func TestInitializeServices_KinesisChannelS3DeliveryWiring(t *testing.T) {
 		StreamName: "kinesis-channel-wiring-stream",
 		StreamMode: kinesisbackend.StreamModeOnDemand,
 	}))
-	kinesisClock.Advance(kinesisStreamSettleWait)
+	kinesisClock.Advance(wiringtest.StreamSettleWait)
 
 	created, err := kinesisBk.CreateChannel(ctx, &kinesisbackend.CreateChannelInput{
 		ChannelName:             "kinesis-channel-wiring-channel",

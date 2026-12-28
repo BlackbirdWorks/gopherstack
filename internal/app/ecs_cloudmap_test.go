@@ -13,6 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	ecsbackend "github.com/blackbirdworks/gopherstack/services/ecs"
+
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 )
 
 type cloudMapStack struct {
@@ -57,7 +59,7 @@ func newCloudMapStack(t *testing.T) *cloudMapStack {
 func (st *cloudMapStack) reconcile(t *testing.T) {
 	t.Helper()
 
-	h, ok := serviceByName(st.fx.services)["ECS"].(*ecsbackend.Handler)
+	h, ok := common.ServiceByName(st.fx.services)["ECS"].(*ecsbackend.Handler)
 	require.True(t, ok)
 
 	bk, ok := h.Backend.(*ecsbackend.InMemoryBackend)

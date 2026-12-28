@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
@@ -78,7 +79,7 @@ func TestInitializeServices_RegionAwareCrossServiceWiring(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 	glueH, ok := byName["Glue"].(*gluebackend.Handler)
 	require.True(t, ok)
 

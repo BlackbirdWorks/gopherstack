@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/aadauth"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	"github.com/blackbirdworks/gopherstack/services/azurearm"
@@ -118,7 +119,7 @@ func (a *azureRedisAdapter) Endpoint(id string) (azurearm.RedisEndpoint, bool) {
 }
 
 func (a *azureRedisAdapter) Delete(id string) error {
-	return ignoreMissing(a.b.Delete(id), azureredis.ErrNotFound)
+	return common.IgnoreMissing(a.b.Delete(id), azureredis.ErrNotFound)
 }
 
 func (a *azureRedisAdapter) Keys(id string) (azurearm.RedisKeys, error) {

@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	"github.com/blackbirdworks/gopherstack/pkgs/parquetio"
 	timestreamquerybackend "github.com/blackbirdworks/gopherstack/services/timestreamquery"
@@ -41,7 +42,7 @@ func newTSQStack(t *testing.T, start time.Time) *tsqStack {
 	t.Helper()
 
 	fx := newSFNFixture(t)
-	byName := serviceByName(fx.services)
+	byName := common.ServiceByName(fx.services)
 
 	st := &tsqStack{
 		fx:    fx,

@@ -8,6 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
+	"github.com/blackbirdworks/gopherstack/internal/wiring/messaging"
 	"github.com/blackbirdworks/gopherstack/pkgs/arn"
 	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
@@ -117,8 +119,8 @@ func TestInitializeServices_SQSTargetsUseQueueARNRegion(t *testing.T) {
 
 	byName := crossRegionServices(t)
 	bk := targetSQS(t, byName)
-	sender := &sqsSenderAdapter{backend: bk}
-	pipesSender := &pipesSQSSenderAdapter{backend: bk}
+	sender := messaging.NewSQSSender(bk)
+	pipesSender := messaging.NewPipesSQSSender(bk)
 
 	tests := []struct {
 		send func(ctx context.Context, queueARN string) error
@@ -146,7 +148,7 @@ func TestInitializeServices_SQSTargetsUseQueueARNRegion(t *testing.T) {
 			name: "stepfunctions-execution-region",
 			send: func(_ context.Context, a string) error {
 				_, _, err := sfnbackend.NewSQSIntegration(bk).SFNSendMessage(
-					targetRegionCtx(t, euRegion), arnToSQSQueueURL(a), "m", "", "", 0)
+					targetRegionCtx(t, euRegion), common.SQSQueueURL(a), "m", "", "", 0)
 
 				return err
 			},
@@ -175,12 +177,12 @@ func TestInitializeServices_PipesSQSSourceReadsQueueARNRegion(t *testing.T) {
 
 	for _, region := range []string{crossHome, euRegion} {
 		_, err := bk.SendMessage(&sqsbackend.SendMessageInput{
-			QueueURL: arnToSQSQueueURL(queueARN), Region: region, MessageBody: "from-" + region,
+			QueueURL: common.SQSQueueURL(queueARN), Region: region, MessageBody: "from-" + region,
 		})
 		require.NoError(t, err)
 	}
 
-	reader := &pipesSQSReaderAdapter{backend: bk}
+	reader := messaging.NewPipesSQSReader(bk)
 
 	msgs, err := reader.ReceivePipeMessages(queueARN, 10)
 	require.NoError(t, err)
@@ -246,19 +248,19 @@ func TestInitializeServices_KinesisTargetsUseStreamARNRegion(t *testing.T) {
 		{
 			name: "eventbridge",
 			send: func(ctx context.Context, a string) error {
-				return (&ebKinesisStreamAdapter{backend: bk}).PutRecord(ctx, a, "pk", "data")
+				return messaging.NewEventBridgeKinesisTarget(bk).PutRecord(ctx, a, "pk", "data")
 			},
 		},
 		{
 			name: "scheduler",
 			send: func(ctx context.Context, a string) error {
-				return (&schedKinesisAdapter{backend: bk}).PutSchedulerRecord(ctx, a, "pk", []byte("data"))
+				return messaging.NewSchedulerKinesisTarget(bk).PutSchedulerRecord(ctx, a, "pk", []byte("data"))
 			},
 		},
 		{
 			name: "pipes",
 			send: func(ctx context.Context, a string) error {
-				return (&pipesKinesisPutterAdapter{backend: bk}).PutRecord(ctx, a, "pk", []byte("data"))
+				return messaging.NewPipesKinesisPutter(bk).PutRecord(ctx, a, "pk", []byte("data"))
 			},
 		},
 		{
@@ -300,7 +302,7 @@ func TestInitializeServices_PipesKinesisSourceReadsStreamARNRegion(t *testing.T)
 	byName := crossRegionServices(t)
 	bk := targetKinesis(t, byName)
 	streamARN := newRegionalStreams(t, bk, "pipe-ks")
-	reader := &pipesKinesisReaderAdapter{backend: bk}
+	reader := messaging.NewPipesKinesisReader(bk)
 
 	shards, err := reader.GetShardIDs(streamARN)
 	require.NoError(t, err)
@@ -341,13 +343,13 @@ func TestInitializeServices_EventBridgePutEventsUseBusARNRegion(t *testing.T) {
 		{
 			name: "scheduler",
 			put: func(ctx context.Context, busARN, _, source string) error {
-				return (&schedEventBusAdapter{backend: eb}).PutSchedulerEvent(ctx, busARN, source, "T", "{}")
+				return messaging.NewSchedulerEventBusTarget(eb).PutSchedulerEvent(ctx, busARN, source, "T", "{}")
 			},
 		},
 		{
 			name: "pipes",
 			put: func(ctx context.Context, busARN, _, source string) error {
-				return (&pipesEventBridgePutterAdapter{backend: eb}).PutEvents(ctx, busARN,
+				return messaging.NewPipesEventBridgePutter(eb).PutEvents(ctx, busARN,
 					[]map[string]any{{"Source": source, "DetailType": "T", "Detail": "{}"}})
 			},
 		},
@@ -395,7 +397,7 @@ func TestInitializeServices_EventBridgePutEventsUseBusARNRegion(t *testing.T) {
 			require.NoError(t, tc.put(t.Context(), busARN, bus, source))
 			require.Eventually(t, func() bool {
 				out, err := sqsBk.ReceiveMessage(&sqsbackend.ReceiveMessageInput{
-					QueueURL: arnToSQSQueueURL(euARN), Region: euRegion,
+					QueueURL: common.SQSQueueURL(euARN), Region: euRegion,
 					MaxNumberOfMessages: 10, VisibilityTimeout: sqsbackend.NoVisibilityTimeout,
 				})
 
@@ -452,7 +454,7 @@ func TestInitializeServices_LogsTargetsUseLogGroupARNRegion(t *testing.T) {
 			deliver: func(t *testing.T, groupARN, _ string) {
 				t.Helper()
 
-				require.NoError(t, (&pipesCloudWatchLogsPutterAdapter{backend: logs}).
+				require.NoError(t, messaging.NewPipesCloudWatchLogsPutter(logs).
 					PutLogEvents(t.Context(), groupARN, "s", []string{"m"}))
 			},
 		},
@@ -511,7 +513,7 @@ func TestInitializeServices_SchedulerSageMakerPipelineUsesARNRegion(t *testing.T
 	}
 
 	pipelineARN := arn.Build("sagemaker", euRegion, crossAcct, "pipeline/p")
-	require.NoError(t, (&schedSageMakerAdapter{backend: h.Backend}).
+	require.NoError(t, messaging.NewSchedulerSageMakerTarget(h.Backend).
 		StartPipelineExecution(t.Context(), pipelineARN, nil))
 
 	count := func(region string) int {

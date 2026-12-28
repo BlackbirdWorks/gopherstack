@@ -18,6 +18,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	firehosebackend "github.com/blackbirdworks/gopherstack/services/firehose"
+
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 )
 
 func createPipeline(t *testing.T, fx *sfnFixture, name string) string {
@@ -120,7 +122,7 @@ func TestSchedulerDeliveryTargets(t *testing.T) {
 			landed: func(t *testing.T, fx *sfnFixture) bool {
 				t.Helper()
 
-				fhH, ok := serviceByName(fx.services)["Firehose"].(*firehosebackend.Handler)
+				fhH, ok := common.ServiceByName(fx.services)["Firehose"].(*firehosebackend.Handler)
 				require.True(t, ok)
 
 				fhBk, ok := fhH.Backend.(*firehosebackend.InMemoryBackend)

@@ -15,6 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/messaging"
 	"github.com/blackbirdworks/gopherstack/pkgs/arn"
 	"github.com/blackbirdworks/gopherstack/pkgs/regionpeers"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
@@ -154,7 +155,7 @@ type iotKinesisTarget struct {
 }
 
 func (a *iotKinesisTarget) PutRecord(ctx context.Context, region, stream, partitionKey string, data []byte) error {
-	ctx, stream = kinesisRefContext(inRegion(ctx, region), stream)
+	ctx, stream = messaging.KinesisRefContext(inRegion(ctx, region), stream)
 
 	_, err := a.backend.PutRecord(ctx, &kinesisbackend.PutRecordInput{
 		StreamName: stream, PartitionKey: partitionKey, Data: data,

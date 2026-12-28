@@ -12,6 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/messaging"
+	"github.com/blackbirdworks/gopherstack/internal/wiring/wiringtest"
 	ddbbackend "github.com/blackbirdworks/gopherstack/services/dynamodb"
 	kinesisbackend "github.com/blackbirdworks/gopherstack/services/kinesis"
 	snsbackend "github.com/blackbirdworks/gopherstack/services/sns"
@@ -50,14 +52,14 @@ func TestIoTRuleTargets_RouteToRuleRegion(t *testing.T) {
 			require.Len(t, got.Messages, 1)
 			assert.Equal(t, "hello", got.Messages[0].Body)
 
-			clock := newKinesisFakeClock(time.Now())
+			clock := wiringtest.NewFakeClock(time.Now())
 			kBk := kinesisbackend.NewInMemoryBackendWithConfig(regionTargetsAccount, regionA).WithClock(clock.Now)
 			kctx, _ := kinesisbackend.ContextAndNameFromStreamARN(
 				ctx, "arn:aws:kinesis:"+tc.region+":"+regionTargetsAccount+":stream/iot-s")
 			require.NoError(t, kBk.CreateStream(kctx, &kinesisbackend.CreateStreamInput{
 				StreamName: "iot-s", ShardCount: 1,
 			}))
-			clock.Advance(kinesisStreamSettleWait)
+			clock.Advance(wiringtest.StreamSettleWait)
 			require.NoError(t, (&iotKinesisTarget{backend: kBk}).PutRecord(ctx, tc.region, "iot-s", "pk", []byte("d")))
 
 			snsBk := snsbackend.NewInMemoryBackend()
@@ -92,7 +94,7 @@ func TestDynamoDBStreamsReaders_ReadNonHomeRegion(t *testing.T) {
 		{
 			name: "pipes-reader",
 			read: func(db *ddbbackend.InMemoryDB, streamARN string) (int, error) {
-				a := &pipesDDBStreamsReaderAdapter{backend: db}
+				a := messaging.NewPipesDDBStreamsReader(db)
 
 				return readAllShards(streamARN, a.DescribeStreamShards, a.GetStreamShardIterator,
 					func(it string) (int, string, error) {

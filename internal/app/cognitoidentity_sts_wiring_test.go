@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	cognitoidentitybackend "github.com/blackbirdworks/gopherstack/services/cognitoidentity"
@@ -46,7 +47,7 @@ func TestInitializeServices_CognitoIdentityCredentialsAcceptedBySTS(t *testing.T
 	)
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 	iamH, ok := byName["IAM"].(*iambackend.Handler)
 	require.True(t, ok)
 	identityH, ok := byName["CognitoIdentity"].(*cognitoidentitybackend.Handler)
@@ -196,7 +197,7 @@ func TestInitializeServices_CognitoIdentityCustomRoleAndPrincipalTags(t *testing
 	)
 	require.NoError(t, err)
 
-	byName := serviceByName(services)
+	byName := common.ServiceByName(services)
 	iamH, ok := byName["IAM"].(*iambackend.Handler)
 	require.True(t, ok)
 	stsH, ok := byName["STS"].(*stsbackend.Handler)

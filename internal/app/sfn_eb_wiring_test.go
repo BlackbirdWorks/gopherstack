@@ -8,8 +8,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/internal/wiring/messaging"
+	"github.com/blackbirdworks/gopherstack/internal/wiring/wiringtest"
 	"github.com/blackbirdworks/gopherstack/pkgs/arn"
 	"github.com/blackbirdworks/gopherstack/pkgs/config"
+	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	cwlogsbackend "github.com/blackbirdworks/gopherstack/services/cloudwatchlogs"
 	ecsbackend "github.com/blackbirdworks/gopherstack/services/ecs"
 	ebbackend "github.com/blackbirdworks/gopherstack/services/eventbridge"
@@ -151,7 +154,7 @@ func TestWireStepFunctionsServiceIntegrations_ECSGlueEventBridge(t *testing.T) {
 }
 
 // TestWireEventBridgeDelivery_KinesisFirehoseECSStepFunctionsCloudWatchLogs exercises the
-// exact composition-root wiring cli.go's initializeServices performs (wireEventBridgeDelivery)
+// exact composition-root wiring cli.go's initializeServices performs (messaging.WireEventBridgeTargets)
 // against REAL Kinesis, Firehose, ECS, Step Functions, and CloudWatch Logs backends, proving
 // that EventBridge rule targets of these types are actually delivered to, instead of silently
 // no-opping (dt.KinesisStream/dt.KinesisFirehose/dt.ECS/dt.StepFunctions/dt.CloudWatchLogs were
@@ -162,7 +165,7 @@ func TestWireEventBridgeDelivery_KinesisFirehoseECSStepFunctionsCloudWatchLogs(t
 	ebBk := ebbackend.NewInMemoryBackendWithConfig(config.DefaultAccountID, config.DefaultRegion)
 	ebH := ebbackend.NewHandler(ebBk)
 
-	kinesisClock := newKinesisFakeClock(time.Now())
+	kinesisClock := wiringtest.NewFakeClock(time.Now())
 	kinesisBk := kinesisbackend.NewInMemoryBackendWithConfig(config.DefaultAccountID, config.DefaultRegion).
 		WithClock(kinesisClock.Now)
 	kinesisH := kinesisbackend.NewHandler(kinesisBk)
@@ -181,7 +184,10 @@ func TestWireEventBridgeDelivery_KinesisFirehoseECSStepFunctionsCloudWatchLogs(t
 
 	// This is the exact call cli.go's initializeServices makes (lambda/sqs/sns omitted: not
 	// under test here — covered by TestWireSNSToLambdaFirehose_EndToEndDelivery-style tests).
-	wireEventBridgeDelivery(ebH, nil, nil, nil, kinesisH, firehoseH, ecsH, sfnH, cwlogsH)
+	messaging.WireEventBridgeTargets(map[string]service.Registerable{
+		"EventBridge": ebH, "Kinesis": kinesisH, "Firehose": firehoseH, "ECS": ecsH,
+		"StepFunctions": sfnH, "CloudWatchLogs": cwlogsH,
+	})
 
 	ctx := context.Background()
 	region := config.DefaultRegion
@@ -190,7 +196,7 @@ func TestWireEventBridgeDelivery_KinesisFirehoseECSStepFunctionsCloudWatchLogs(t
 	// --- Fixtures for each target type. ---
 
 	require.NoError(t, kinesisBk.CreateStream(ctx, &kinesisbackend.CreateStreamInput{StreamName: "wiring-stream"}))
-	kinesisClock.Advance(kinesisStreamSettleWait)
+	kinesisClock.Advance(wiringtest.StreamSettleWait)
 	streamDesc, err := kinesisBk.DescribeStream(ctx, &kinesisbackend.DescribeStreamInput{StreamName: "wiring-stream"})
 	require.NoError(t, err)
 	require.NotEmpty(t, streamDesc.Shards)
@@ -206,7 +212,7 @@ func TestWireEventBridgeDelivery_KinesisFirehoseECSStepFunctionsCloudWatchLogs(t
 		},
 	})
 	require.NoError(t, err)
-	s3mock := &wiringMockS3Storer{}
+	s3mock := &wiringtest.S3Storer{}
 	firehoseBk.SetS3Backend(s3mock)
 
 	_, err = ecsBk.RegisterTaskDefinition(ecsbackend.RegisterTaskDefinitionInput{
@@ -279,9 +285,9 @@ func TestWireEventBridgeDelivery_KinesisFirehoseECSStepFunctionsCloudWatchLogs(t
 		require.Eventually(t, func() bool {
 			firehoseBk.FlushAll(ctx)
 
-			return len(s3mock.calls) > 0
+			return len(s3mock.Calls) > 0
 		}, 5*time.Second, 50*time.Millisecond, "EventBridge must have delivered to the real Firehose backend")
-		assert.Contains(t, string(s3mock.calls[len(s3mock.calls)-1].body), `"f":"v"`)
+		assert.Contains(t, string(s3mock.Calls[len(s3mock.Calls)-1].Body), `"f":"v"`)
 	})
 
 	t.Run("ECS", func(t *testing.T) {

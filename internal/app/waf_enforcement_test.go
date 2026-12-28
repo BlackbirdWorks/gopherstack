@@ -20,6 +20,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	cloudfrontbackend "github.com/blackbirdworks/gopherstack/services/cloudfront"
+
+	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 )
 
 const (
@@ -235,7 +237,7 @@ func TestWAFEnforcement_CloudFrontDistribution(t *testing.T) {
 	lb := createFixedResponseALB(t, fx, "waf-cf-alb")
 	waf, aclARN := createBlockACL(t, fx, "waf-cf-acl", wafv2types.ScopeCloudfront)
 
-	cfH, ok := serviceByName(fx.services)["CloudFront"].(*cloudfrontbackend.Handler)
+	cfH, ok := common.ServiceByName(fx.services)["CloudFront"].(*cloudfrontbackend.Handler)
 	require.True(t, ok)
 
 	raw := fmt.Sprintf(albDistributionConfig, aws.ToString(lb.DNSName))
