@@ -366,9 +366,9 @@ func (h *Handler) validateCreateFunction(c *echo.Context, input *CreateFunctionI
 }
 
 func (h *Handler) handleCreateFunction(c *echo.Context) error {
-	body, err := httputils.ReadBody(c.Request())
-	if err != nil {
-		return h.writeError(c, http.StatusInternalServerError, "ServiceException", "failed to read request")
+	body, ok := h.readCodeBody(c, "CreateFunction")
+	if !ok {
+		return nil
 	}
 
 	var input CreateFunctionInput
@@ -584,9 +584,9 @@ func (h *Handler) handleDeleteFunction(c *echo.Context, name string) error {
 }
 
 func (h *Handler) handleUpdateFunctionCode(c *echo.Context, name string) error {
-	body, err := httputils.ReadBody(c.Request())
-	if err != nil {
-		return h.writeError(c, http.StatusInternalServerError, "ServiceException", "failed to read request")
+	body, ok := h.readCodeBody(c, "UpdateFunctionCode")
+	if !ok {
+		return nil
 	}
 
 	var input UpdateFunctionCodeInput
@@ -1234,6 +1234,26 @@ func (h *Handler) validateCodePackage(c *echo.Context, zipData []byte, replacing
 	}
 
 	return true
+}
+
+// readCodeBody reads a body that may carry an inline base64 ZipFile, capped at the account's
+// direct-upload request quota; on failure it writes the AWS error and returns false.
+func (h *Handler) readCodeBody(c *echo.Context, op string) ([]byte, bool) {
+	maxReq := h.limits().createFunctionRequestSize
+
+	body, err := httputils.ReadBodyMax(c.Request(), maxReq)
+	if err == nil {
+		return body, true
+	}
+
+	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+		_ = h.writeError(c, http.StatusRequestEntityTooLarge, "RequestEntityTooLargeException",
+			fmt.Sprintf("Request must be smaller than %d bytes for the %s operation", maxReq, op))
+	} else {
+		_ = h.writeError(c, http.StatusBadRequest, "InvalidParameterValueException", "failed to read request body")
+	}
+
+	return nil, false
 }
 
 func (h *Handler) validateCreateRequestSize(c *echo.Context, bodyLen int) bool {

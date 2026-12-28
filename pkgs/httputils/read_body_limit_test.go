@@ -59,3 +59,41 @@ func TestReadBodyLimit(t *testing.T) {
 		assert.Nil(t, got)
 	})
 }
+
+func TestReadBodyMax(t *testing.T) {
+	t.Parallel()
+
+	over := int(httputils.MaxRequestBodyBytes) + 1
+
+	tests := []struct {
+		name    string
+		size    int
+		limit   int64
+		tooLong bool
+	}{
+		{name: "above default cap", size: over, limit: httputils.MaxRequestBodyBytes * 2},
+		{name: "at raised limit", size: over, limit: int64(over)},
+		{name: "over raised limit", size: over + 1, limit: int64(over), tooLong: true},
+		{name: "default cap", size: over, limit: httputils.MaxRequestBodyBytes, tooLong: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(strings.Repeat("a", tc.size)))
+			got, err := httputils.ReadBodyMax(req, tc.limit)
+
+			if tc.tooLong {
+				var mbe *http.MaxBytesError
+				require.ErrorAs(t, err, &mbe)
+				assert.Equal(t, tc.limit, mbe.Limit)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Len(t, got, tc.size)
+		})
+	}
+}

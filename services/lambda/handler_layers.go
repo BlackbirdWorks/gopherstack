@@ -147,9 +147,9 @@ func (h *Handler) handleListLayerVersions(c *echo.Context, bk *InMemoryBackend, 
 }
 
 func (h *Handler) handlePublishLayerVersion(c *echo.Context, bk *InMemoryBackend, layerName string) error {
-	body, err := httputils.ReadBody(c.Request())
-	if err != nil {
-		return h.writeError(c, http.StatusBadRequest, "InvalidParameterValueException", "failed to read body")
+	body, ok := h.readCodeBody(c, "PublishLayerVersion")
+	if !ok {
+		return nil
 	}
 
 	var input PublishLayerVersionInput
