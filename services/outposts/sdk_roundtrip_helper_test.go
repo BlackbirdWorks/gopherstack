@@ -3,6 +3,7 @@ package outposts_test
 import (
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awscfg "github.com/aws/aws-sdk-go-v2/config"
@@ -67,4 +68,17 @@ func newTestHandlerAndClient(t *testing.T) (*outposts.Handler, *outpostssdk.Clie
 	client := newRoundTripClient(t, h)
 
 	return h, client
+}
+
+// newPinnedHandlerAndClient is newTestHandlerAndClient with status hops pushed out of reach.
+func newPinnedHandlerAndClient(t *testing.T) (*outposts.Handler, *outpostssdk.Client) {
+	t.Helper()
+
+	backend := outposts.NewInMemoryBackend(t.Context(), rtTestAccountID, rtTestRegion)
+	backend.SetTransitionDelay(time.Hour)
+	t.Cleanup(backend.Close)
+
+	h := outposts.NewHandler(backend)
+
+	return h, newRoundTripClient(t, h)
 }
