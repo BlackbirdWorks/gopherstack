@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	wiringcompute "github.com/blackbirdworks/gopherstack/internal/wiring/compute"
 	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	awsconfigbackend "github.com/blackbirdworks/gopherstack/services/awsconfig"
@@ -70,8 +71,8 @@ func TestInitializeServices_CodePipelineActionsRunInPipelineRegion(t *testing.T)
 		CreateDeploymentGroup("eu-app", "eu-dg", codedeploybackend.DeploymentGroupInput{}, nil)
 	require.NoError(t, err)
 
-	build := &codepipelineCodeBuildAdapter{handler: cbH}
-	deploy := &codepipelineCodeDeployAdapter{handler: cdH}
+	build := wiringcompute.NewCodePipelineCodeBuild(cbH)
+	deploy := wiringcompute.NewCodePipelineCodeDeploy(cdH)
 
 	inRegion := func(region string) context.Context {
 		return awsmeta.Set(t.Context(), &awsmeta.Metadata{Region: region, Account: crossAcct})

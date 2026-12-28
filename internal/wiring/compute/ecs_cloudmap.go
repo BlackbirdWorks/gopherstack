@@ -1,4 +1,4 @@
-package app
+package compute
 
 import (
 	"context"
@@ -133,7 +133,7 @@ func (a *sdRecordSets) DeleteRecordSet(zoneID, name, recordType string) error {
 // wireECSCloudMap registers ECS service tasks as Cloud Map instances and keeps DNS namespaces'
 // Route 53 record sets in step with them.
 func wireECSCloudMap(byName map[string]service.Registerable) {
-	if bk := ecsBackendOf(byName); bk != nil {
+	if bk := ECSBackendOf(byName); bk != nil {
 		bk.SetCloudMapRegistrar(&ecsCloudMap{byName: byName})
 	}
 
