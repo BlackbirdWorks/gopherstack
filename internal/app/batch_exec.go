@@ -4,6 +4,7 @@ import (
 	"errors"
 	"time"
 
+	wiringobservability "github.com/blackbirdworks/gopherstack/internal/wiring/observability"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	batchbackend "github.com/blackbirdworks/gopherstack/services/batch"
 	cwlogsbackend "github.com/blackbirdworks/gopherstack/services/cloudwatchlogs"
@@ -18,7 +19,12 @@ type batchLogSink struct {
 	byName map[string]service.Registerable
 }
 
-func (s *batchLogSink) adapter(region string) (*cwLogsAdapter, error) {
+type cwLogWriter interface {
+	EnsureLogGroupAndStream(groupName, streamName string) error
+	PutLogLines(groupName, streamName string, messages []string) error
+}
+
+func (s *batchLogSink) adapter(region string) (cwLogWriter, error) {
 	h, ok := s.byName["CloudWatchLogs"].(*cwlogsbackend.Handler)
 	if !ok {
 		return nil, errBatchDependencyUnavailable
@@ -29,7 +35,7 @@ func (s *batchLogSink) adapter(region string) (*cwLogsAdapter, error) {
 		return nil, errBatchDependencyUnavailable
 	}
 
-	return &cwLogsAdapter{backend: bk, region: region}, nil
+	return wiringobservability.NewCWLogsAdapter(bk, region), nil
 }
 
 func (s *batchLogSink) EnsureLogGroupAndStream(region, group, stream string) error {

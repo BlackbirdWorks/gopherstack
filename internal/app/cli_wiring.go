@@ -11,6 +11,7 @@ import (
 	wiringgcp "github.com/blackbirdworks/gopherstack/internal/wiring/gcp"
 	wiringidentity "github.com/blackbirdworks/gopherstack/internal/wiring/identity"
 	wiringmessaging "github.com/blackbirdworks/gopherstack/internal/wiring/messaging"
+	wiringobservability "github.com/blackbirdworks/gopherstack/internal/wiring/observability"
 	wiringoci "github.com/blackbirdworks/gopherstack/internal/wiring/oci"
 	"github.com/blackbirdworks/gopherstack/internal/wiring/rgtapi"
 	wiringstorage "github.com/blackbirdworks/gopherstack/internal/wiring/storage"
@@ -114,9 +115,7 @@ func wireCrossServiceDependencies(
 	wireEventSourcePollers(byName)
 	wireDAXDynamoDB(appCtx.JanitorCtx, byName["DAX"], byName["DynamoDB"])
 	wireComputeAndObservabilityIntegrations(appCtx, byName)
-	wireCWLogsMetricEmitters(byName)
-	wireServiceMetrics(appCtx.JanitorCtx, byName)
-	wireRDSAutoPauseMetrics(appCtx.JanitorCtx, byName)
+	wiringobservability.WireMetrics(appCtx.JanitorCtx, byName)
 	wiringec2net.WireInspector2AMI(byName)
 	wireS3VectorsLogTargets(byName["S3Vectors"], byName["S3"])
 	wireStorageAndSecretsIntegrations(byName)
@@ -132,8 +131,7 @@ func wireCrossServiceDependencies(
 func wireMessagingAndEventingIntegrations(byName map[string]service.Registerable) {
 	wiringmessaging.WireSNSDelivery(byName)
 
-	// Wire SQS → CloudWatch metric emission for NumberOfMessagesSent/Received/Deleted.
-	wireSQSMetrics(byName["SQS"], byName["CloudWatch"])
+	wiringobservability.WireSQSMetrics(byName)
 
 	wiringmessaging.WireEventBridgeTargets(byName)
 
@@ -264,15 +262,7 @@ func wireComputeAndObservabilityIntegrations(appCtx *service.AppContext, byName 
 	wireLambdaAsyncDestinations(byName["Lambda"], byName["SQS"], byName["SNS"])
 	wireLambdaESMS3Destination(byName)
 
-	// Wire CloudWatch alarm actions → SNS, Lambda, EC2, and Auto Scaling backends.
-	wireCloudWatchAlarmActions(byName["CloudWatch"], byName["SNS"], byName["Lambda"])
-	wireCloudWatchInfraActions(
-		byName["CloudWatch"], byName["EC2"], byName["Autoscaling"],
-	)
-
-	// Wire FIS "aws:cloudwatch:alarm" stop conditions → CloudWatch's
-	// alarm-state-change subscription (gopherstack-x842, gopherstack-9939).
-	wireFISStopConditions(byName["FIS"], byName["CloudWatch"])
+	wiringobservability.WireCloudWatchActions(byName)
 	wireFISTargetResolver(byName)
 	wireResourceExplorer(byName)
 	wireServiceCatalog(byName)
@@ -283,21 +273,7 @@ func wireComputeAndObservabilityIntegrations(appCtx *service.AppContext, byName 
 
 	wiringcompute.WireAutoScalingAndECSTargets(byName)
 
-	// Wire CloudWatch Logs → Lambda log delivery.
-	wireLambdaCWLogs(byName["Lambda"], byName["CloudWatchLogs"])
-
-	// Wire CloudWatch Logs → Firehose so destinations with
-	// CloudWatchLoggingOptions.Enabled deliver failure events to the
-	// configured log group/stream, instead of CloudWatchLoggingOptions
-	// being validated and stored with no effect.
-	wireFirehoseCWLogs(byName["Firehose"], byName["CloudWatchLogs"])
-
-	// Wire CloudWatch Logs → ECS so an awslogs-driver container's log
-	// group/stream become discoverable, instead of LogConfiguration being
-	// validated, stored, and echoed with no effect (gopherstack-sv5q).
-	// Partial: no container output is forwarded yet — ECS's Docker client
-	// has no ContainerLogs plumbing.
-	wireEcsCWLogs(byName["ECS"], byName["CloudWatchLogs"])
+	wiringobservability.WireCWLogsDelivery(byName)
 
 	// Wire Route 53 → Cloud Map so DNS_PUBLIC/DNS_PRIVATE namespaces get a
 	// real hosted zone, instead of a synthetic HostedZoneId matching no
@@ -342,14 +318,7 @@ func wireComputeAndObservabilityIntegrations(appCtx *service.AppContext, byName 
 	// tag store shared across both API surfaces.
 	wireTimestreamQueryTags(byName["TimestreamQuery"], byName["TimestreamWrite"])
 
-	// Wire CloudWatch Logs subscription filter delivery to Lambda, Kinesis, and Firehose.
-	wireCWLogsSubscriptionFilters(
-		appCtx.JanitorCtx,
-		byName["CloudWatchLogs"],
-		byName["Lambda"],
-		byName["Kinesis"],
-		byName["Firehose"],
-	)
+	wiringobservability.WireCWLogsSubscriptionFilters(appCtx.JanitorCtx, byName)
 
 	// Wire Direct Connect → EC2 so DirectConnectGatewayAssociation's
 	// GatewayId/VirtualGatewayId are validated against real (mock) EC2
@@ -364,12 +333,6 @@ func wireComputeAndObservabilityIntegrations(appCtx *service.AppContext, byName 
 	// real EC2 state, and HTTPS/SSL listeners validate SSLCertificateId
 	// against real ACM/IAM certificates, instead of accepting any string.
 	wiringec2net.WireLoadBalancersAndEFS(byName)
-}
-
-// wireCWLogsMetricEmitters wires CloudWatch Logs metric filters to emit CloudWatch metrics.
-func wireCWLogsMetricEmitters(byName map[string]service.Registerable) {
-	wireCWLogsMetricEmitter(byName["CloudWatchLogs"], byName["CloudWatch"])
-	wireCWInsightRuleLogs(byName["CloudWatchLogs"], byName["CloudWatch"])
 }
 
 func wireSSOAndRedshiftData(byName map[string]service.Registerable) {
@@ -394,10 +357,7 @@ func wireStorageAndSecretsIntegrations(byName map[string]service.Registerable) {
 	// services/azureservicebus's already-initialized handler.
 	wireAzureARMAndEventGrid(byName)
 
-	// Wire CloudWatch → Firehose so a PutMetricStream/CreateMetricStream
-	// delivery stream actually receives matched metric data instead of
-	// accepting the stream and never delivering anything (gopherstack-vjmc).
-	wireCloudWatchFirehose(byName["CloudWatch"], byName["Firehose"])
+	wiringobservability.WireMetricStreams(byName)
 
 	// Wire Firehose → S3 and Lambda for actual record delivery and transformation.
 	wiringstorage.WireFirehoseDelivery(byName)
