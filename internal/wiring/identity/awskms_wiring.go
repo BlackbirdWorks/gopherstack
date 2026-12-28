@@ -1,4 +1,4 @@
-package app
+package identity
 
 import (
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
