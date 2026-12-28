@@ -37,6 +37,7 @@ import (
 	ssmsdk "github.com/blackbirdworks/gopherstack/internal/awswire/ssm"
 	"github.com/blackbirdworks/gopherstack/internal/routegates"
 	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
+	wiringstepfunctions "github.com/blackbirdworks/gopherstack/internal/wiring/stepfunctions"
 	"github.com/blackbirdworks/gopherstack/pkgs/apptrace"
 	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
@@ -1371,7 +1372,7 @@ func setupChaosAndRegistry(
 	}
 
 	chaos.RegisterRoutes(chaosGroup, faultStore, registry)
-	wireStepFunctionsSDKIntegration(e, services, cli.GetGlobalConfig().GetRegion(), cli.EnforceIAM)
+	wiringstepfunctions.WireSDKIntegration(e, services, cli.GetGlobalConfig().GetRegion(), cli.EnforceIAM)
 	wireAPIGatewayAWSServiceInvoker(e, services)
 	wireSchedulerUniversalTargets(e, services, cli.GetGlobalConfig().GetRegion(), cli.EnforceIAM)
 	wireCloudControlHandlers(e, services)

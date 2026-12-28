@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"math"
-	"net/http"
 	"strings"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsddbstreams "github.com/aws/aws-sdk-go-v2/service/dynamodbstreams"
@@ -21,19 +19,13 @@ import (
 	apigwv2backend "github.com/blackbirdworks/gopherstack/services/apigatewayv2"
 	cognitoidpbackend "github.com/blackbirdworks/gopherstack/services/cognitoidp"
 	ddbbackend "github.com/blackbirdworks/gopherstack/services/dynamodb"
-	ecsbackend "github.com/blackbirdworks/gopherstack/services/ecs"
-	ebbackend "github.com/blackbirdworks/gopherstack/services/eventbridge"
-	gluebackend "github.com/blackbirdworks/gopherstack/services/glue"
 	kafkabackend "github.com/blackbirdworks/gopherstack/services/kafka"
 	kinesisbackend "github.com/blackbirdworks/gopherstack/services/kinesis"
 	lambdabackend "github.com/blackbirdworks/gopherstack/services/lambda"
 	mqbackend "github.com/blackbirdworks/gopherstack/services/mq"
-	s3backend "github.com/blackbirdworks/gopherstack/services/s3"
 	secretsmanagerbackend "github.com/blackbirdworks/gopherstack/services/secretsmanager"
 	snsbackend "github.com/blackbirdworks/gopherstack/services/sns"
 	sqsbackend "github.com/blackbirdworks/gopherstack/services/sqs"
-	sfnbackend "github.com/blackbirdworks/gopherstack/services/stepfunctions"
-	stsbackend "github.com/blackbirdworks/gopherstack/services/sts"
 )
 
 // wireAPIGatewayLambda connects the API Gateway handler to the Lambda backend
@@ -105,25 +97,6 @@ func wireAPIGatewayManagementAPI(apigwv2Reg, mngtReg service.Registerable) {
 	}
 }
 
-// so that Task states with Lambda resources can invoke functions.
-func wireStepFunctionsLambda(sfnReg, lambdaReg service.Registerable) {
-	sfnH, ok := sfnReg.(*sfnbackend.Handler)
-	if !ok {
-		return
-	}
-
-	sfnBk, bkOk := sfnH.Backend.(*sfnbackend.InMemoryBackend)
-	if !bkOk {
-		return
-	}
-
-	if lambdaH, lambdaOk := lambdaReg.(*lambdabackend.Handler); lambdaOk {
-		if lambdaBk, bk2Ok := lambdaH.Backend.(*lambdabackend.InMemoryBackend); bk2Ok {
-			sfnBk.SetLambdaInvoker(lambdaBk)
-		}
-	}
-}
-
 // wireCognitoLambdaTriggers connects Cognito User Pool Lambda triggers to the
 // Lambda backend so configured triggers (PreSignUp, PostConfirmation,
 // PreTokenGeneration, CustomMessage) actually invoke their functions.
@@ -176,60 +149,6 @@ func (a *cognitoLambdaTriggerAdapter) InvokeTrigger(
 	}
 
 	return resp, nil
-}
-
-// wireStepFunctionsServiceIntegrations connects the Step Functions backend to SQS, SNS, DynamoDB,
-// ECS, Glue, EventBridge, and S3 backends so that Task states with service integration resources
-// (and Distributed Map's S3 ItemReader) can invoke those services.
-func wireStepFunctionsServiceIntegrations(
-	sfnReg, sqsReg, snsReg, ddbReg, ecsReg, glueReg, ebReg, s3Reg service.Registerable,
-) {
-	sfnH, ok := sfnReg.(*sfnbackend.Handler)
-	if !ok {
-		return
-	}
-
-	sfnBk, bkOk := sfnH.Backend.(*sfnbackend.InMemoryBackend)
-	if !bkOk {
-		return
-	}
-
-	if sqsH, sqsOk := sqsReg.(*sqsbackend.Handler); sqsOk {
-		sfnBk.SetSQSIntegration(sfnbackend.NewSQSIntegration(sqsH.Backend))
-	}
-
-	if snsH, snsOk := snsReg.(*snsbackend.Handler); snsOk {
-		sfnBk.SetSNSIntegration(sfnbackend.NewSNSIntegration(snsH.Backend))
-	}
-
-	if ddbH, ddbOk := ddbReg.(*ddbbackend.DynamoDBHandler); ddbOk {
-		sfnBk.SetDynamoDBIntegration(sfnbackend.NewDynamoDBIntegration(ddbH.Backend))
-	}
-
-	if ecsH, ecsOk := ecsReg.(*ecsbackend.Handler); ecsOk {
-		if ecsBk, ecsBkOk := ecsH.Backend.(*ecsbackend.InMemoryBackend); ecsBkOk {
-			sfnBk.SetECSIntegration(&sfnECSAdapter{handler: ecsH, home: ecsBk})
-			sfnBk.SetECSSyncWaiter(sfnbackend.NewECSSyncWaiter(regionalECSBackend(ecsH, ecsBk)))
-		}
-	}
-
-	if glueH, glueOk := glueReg.(*gluebackend.Handler); glueOk {
-		if glueBk, glueBkOk := glueH.Backend.(*gluebackend.InMemoryBackend); glueBkOk {
-			sfnBk.SetGlueIntegration(&sfnGlueAdapter{handler: glueH, home: glueBk})
-			sfnBk.SetGlueSyncWaiter(sfnbackend.NewGlueSyncWaiter(regionalGlueBackend(glueH, glueBk)))
-		}
-	}
-
-	if ebH, ebOk := ebReg.(*ebbackend.Handler); ebOk {
-		if ebBk, ebBkOk := ebH.Backend.(*ebbackend.InMemoryBackend); ebBkOk {
-			sfnBk.SetEventBridgeIntegration(ebBk)
-		}
-	}
-
-	if s3H, s3Ok := s3Reg.(*s3backend.S3Handler); s3Ok {
-		sfnBk.SetS3Reader(sfnbackend.NewS3Integration(s3H.Backend))
-		sfnBk.SetS3ResultWriter(sfnbackend.NewS3ResultWriterIntegration(s3H.Backend))
-	}
 }
 
 // wireKinesisLambda connects the Kinesis backend to the Lambda event source poller
@@ -681,55 +600,4 @@ func populateDDBStreamRecord(
 	if ddb.Keys != nil {
 		rec.Keys = messaging.SDKDDBStreamItemToWire(ddb.Keys)
 	}
-}
-
-// wireStepFunctionsSDKIntegration lets Step Functions Task states call every
-// registered service in-process; with IAM enforcement on, calls run as the execution role.
-func wireStepFunctionsSDKIntegration(e http.Handler, services []service.Registerable, region string, enforceIAM bool) {
-	byName := common.ServiceByName(services)
-
-	sfnH, ok := byName["StepFunctions"].(*sfnbackend.Handler)
-	if !ok {
-		return
-	}
-
-	bk, ok := sfnH.Backend.(*sfnbackend.InMemoryBackend)
-	if !ok {
-		return
-	}
-
-	var roles sfnbackend.RoleAssumer
-
-	if stsH, stsOk := byName["STS"].(*stsbackend.Handler); stsOk && enforceIAM {
-		if stsBk, bkOk := stsH.Backend.(*stsbackend.InMemoryBackend); bkOk {
-			roles = &serviceRoleAssumer{sts: stsBk, principal: "states.amazonaws.com", session: "states-execution"}
-		}
-	}
-
-	bk.SetSDKIntegration(sfnbackend.NewSDKIntegrationWithHTTP(e, region, roles, sfnConnectionsFor(byName)))
-}
-
-// serviceRoleAssumer issues execution-role credentials to a service principal via STS.
-type serviceRoleAssumer struct {
-	sts       *stsbackend.InMemoryBackend
-	principal string
-	session   string
-}
-
-func (r *serviceRoleAssumer) AssumeExecutionRole(roleArn string) (sfnbackend.RoleCredentials, error) {
-	out, err := r.sts.AssumeRoleForService(r.principal, roleArn, r.session)
-	if err != nil {
-		return sfnbackend.RoleCredentials{}, err
-	}
-
-	c := out.AssumeRoleResult.Credentials
-
-	exp, parseErr := time.Parse(time.RFC3339, c.Expiration)
-	if parseErr != nil {
-		return sfnbackend.RoleCredentials{}, parseErr
-	}
-
-	return sfnbackend.RoleCredentials{
-		AccessKeyID: c.AccessKeyID, SecretAccessKey: c.SecretAccessKey, SessionToken: c.SessionToken, Expires: exp,
-	}, nil
 }

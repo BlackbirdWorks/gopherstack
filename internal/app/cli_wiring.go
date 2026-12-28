@@ -14,6 +14,7 @@ import (
 	wiringobservability "github.com/blackbirdworks/gopherstack/internal/wiring/observability"
 	wiringoci "github.com/blackbirdworks/gopherstack/internal/wiring/oci"
 	"github.com/blackbirdworks/gopherstack/internal/wiring/rgtapi"
+	wiringstepfunctions "github.com/blackbirdworks/gopherstack/internal/wiring/stepfunctions"
 	wiringstorage "github.com/blackbirdworks/gopherstack/internal/wiring/storage"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
@@ -108,7 +109,7 @@ func wireCrossServiceDependencies(
 	cli, _ := appCtx.Config.(*CLI)
 	wiringstorage.WireCostMetering(byName, cli != nil && cli.CostResourceLevelData)
 
-	wireStepFunctionsIntegrations(byName)
+	wiringstepfunctions.WireIntegrations(byName)
 	wireParameterAndKeyIntegrations(byName)
 	wireAPIGatewayIntegrations(byName)
 	wireS3Options(appCtx, byName)
@@ -165,25 +166,6 @@ func wireMessagingAndEventingIntegrations(byName map[string]service.Registerable
 	// with an ACTIVE channel are buffered and flushed to the channel's
 	// S3DestinationConfiguration bucket (gopherstack-s781r).
 	wireKinesisS3Delivery(byName["Kinesis"], byName["S3"])
-}
-
-// wireStepFunctionsIntegrations wires Step Functions' Lambda Task and
-// direct service integrations.
-func wireStepFunctionsIntegrations(byName map[string]service.Registerable) {
-	// Wire Step Functions → Lambda Task integration.
-	wireStepFunctionsLambda(byName["StepFunctions"], byName["Lambda"])
-
-	// Wire Step Functions → SQS/SNS/DynamoDB/ECS/Glue/EventBridge/S3 service integrations.
-	wireStepFunctionsServiceIntegrations(
-		byName["StepFunctions"],
-		byName["SQS"],
-		byName["SNS"],
-		byName["DynamoDB"],
-		byName["ECS"],
-		byName["Glue"],
-		byName["EventBridge"],
-		byName["S3"],
-	)
 }
 
 // wireParameterAndKeyIntegrations wires SSM's KMS and EventBridge
