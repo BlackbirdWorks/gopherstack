@@ -275,7 +275,7 @@ require (
 	github.com/twmb/franz-go/pkg/kmsg v1.15.3 // indirect
 	github.com/twpayne/go-geom v1.7.0 // indirect
 	github.com/ulikunitz/xz v0.5.18 // indirect
-	github.com/vektah/gqlparser/v2 v2.5.65 // indirect
+	github.com/vektah/gqlparser/v2 v2.5.66 // indirect
 	github.com/willscott/go-nfs v0.1.0 // indirect
 	github.com/willscott/go-nfs-client v0.0.1 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
