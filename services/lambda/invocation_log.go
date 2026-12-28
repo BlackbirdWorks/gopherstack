@@ -60,6 +60,7 @@ type logRecorder struct {
 	cur         *invocationLog
 	wake        chan struct{}
 	followDone  chan struct{}
+	sealDone    chan struct{}
 	asm         []*lineAssembler
 	execer      container.Execer
 	syncSeen    map[string]bool
@@ -75,6 +76,7 @@ type logRecorder struct {
 	memoryMB    int
 	looseSize   int
 	draining    bool
+	sealing     bool
 	streamOK    bool
 	stopped     bool
 	followEnd   bool
@@ -164,7 +166,7 @@ func (r *logRecorder) stop() {
 
 // releasableLocked reports whether the recorder is stopped with no follow or drain worker left to use its lock.
 func (r *logRecorder) releasableLocked() bool {
-	return r.stopped && (r.followDone == nil || r.followEnd) && !r.draining
+	return r.stopped && (r.followDone == nil || r.followEnd) && !r.draining && !r.sealing
 }
 
 func (r *logRecorder) flushPartialsLocked() {
@@ -252,6 +254,14 @@ func (l *invocationLog) add(lines ...string) {
 
 // begin opens the invocation's log with its START line.
 func (r *logRecorder) begin(reqID string) {
+	r.mu.RLock("begin.seal")
+	sealed := r.sealDone
+	r.mu.RUnlock()
+
+	if sealed != nil {
+		<-sealed
+	}
+
 	r.mu.Lock("begin")
 	defer r.mu.Unlock()
 
@@ -300,6 +310,33 @@ func (r *logRecorder) finish(ctx context.Context, reqID string, untilEOF bool, e
 	r.queueLocked(end, report)
 	r.keepTailLocked(reqID, r.cur)
 	r.cur = nil
+}
+
+// finishAsync seals the invocation's log in the background; the next begin waits for it, keeping log order.
+func (r *logRecorder) finishAsync(ctx context.Context, reqID string) {
+	sealed := make(chan struct{})
+
+	r.mu.Lock("finishAsync")
+	r.sealing, r.sealDone = true, sealed
+	r.mu.Unlock()
+
+	go func() {
+		sealCtx, cancel := context.WithTimeout(ctx, logEOFWait)
+		defer cancel()
+
+		r.finish(sealCtx, reqID, false)
+
+		r.mu.Lock("finishAsync.end")
+		r.sealing = false
+		closeMu := r.releasableLocked()
+		r.mu.Unlock()
+
+		close(sealed)
+
+		if closeMu {
+			r.mu.Close()
+		}
+	}()
 }
 
 func (r *logRecorder) keepTailLocked(reqID string, l *invocationLog) {

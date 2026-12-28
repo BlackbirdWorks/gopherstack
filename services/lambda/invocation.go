@@ -242,7 +242,7 @@ func (b *InMemoryBackend) invokeSync(
 	clientContext, logType string,
 	timeout time.Duration,
 ) ([]byte, string, string, int, error) {
-	result, isError, reqID, invokeErr := srv.invoke(ctx, payload, clientContext, timeout)
+	result, isError, reqID, invokeErr := srv.invokeSealing(ctx, payload, clientContext, timeout, logType == LogTypeTail)
 	if srv.hasExited() {
 		b.cleanupTimedOutRuntime(fn.FunctionName, srv)
 	}

@@ -40,6 +40,7 @@ type pendingInvocation struct {
 	executedVersion string
 	result          chan invocationResult
 	payload         []byte
+	sealInline      bool
 }
 
 // invocationResult holds the outcome of a Lambda container invocation.
@@ -205,8 +206,20 @@ func (s *runtimeServer) invoke(
 	clientContext string,
 	timeout time.Duration,
 ) ([]byte, bool, string, error) {
+	return s.invokeSealing(ctx, payload, clientContext, timeout, true)
+}
+
+// invokeSealing is invoke; sealInline false lets the invocation log be sealed after the response is delivered.
+func (s *runtimeServer) invokeSealing(
+	ctx context.Context,
+	payload []byte,
+	clientContext string,
+	timeout time.Duration,
+	sealInline bool,
+) ([]byte, bool, string, error) {
 	reqID := uuid.New().String()
 	inv := &pendingInvocation{
+		sealInline:    sealInline,
 		requestID:     reqID,
 		payload:       payload,
 		clientContext: clientContext,
@@ -459,7 +472,11 @@ func (s *runtimeServer) handleInvocationResult(w http.ResponseWriter, r *http.Re
 	s.tel.runtimeDone(requestID, action == statusError,
 		functionErrorType(r.Header.Get("Lambda-Runtime-Function-Error-Type"), body), len(body), readStart, readEnd)
 
-	s.logs.finish(r.Context(), requestID, false)
+	if inv.sealInline {
+		s.logs.finish(r.Context(), requestID, false)
+	} else {
+		s.logs.finishAsync(context.WithoutCancel(r.Context()), requestID)
+	}
 
 	inv.result <- invocationResult{
 		payload:    body,
