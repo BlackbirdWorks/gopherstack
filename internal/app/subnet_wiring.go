@@ -5,6 +5,7 @@ import (
 
 	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	wiringec2net "github.com/blackbirdworks/gopherstack/internal/wiring/ec2net"
+	wiringobservability "github.com/blackbirdworks/gopherstack/internal/wiring/observability"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	directconnectbackend "github.com/blackbirdworks/gopherstack/services/directconnect"
 	mediastorebackend "github.com/blackbirdworks/gopherstack/services/mediastore"
@@ -20,7 +21,7 @@ func wireSubnetLookups(byName map[string]service.Registerable) {
 	wireCloudHSMNetwork(byName)
 	wireCloudHSMSharing(byName)
 	wireDLMCompute(byName)
-	wireRUMCloudWatch(byName)
+	wiringobservability.WireRUM(byName)
 	wireConnectIntegrations(byName)
 	wireGlobalAcceleratorIntegrations(byName)
 	wiringec2net.WireSubnetLookups(byName)

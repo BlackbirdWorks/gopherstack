@@ -10,6 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
 
+	wiringobservability "github.com/blackbirdworks/gopherstack/internal/wiring/observability"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	cwlogsbackend "github.com/blackbirdworks/gopherstack/services/cloudwatchlogs"
 	codebuildbackend "github.com/blackbirdworks/gopherstack/services/codebuild"
@@ -159,11 +160,11 @@ type codebuildLogs struct {
 }
 
 func (l codebuildLogs) EnsureLogGroupAndStream(_ context.Context, region, group, stream string) error {
-	return (&cwLogsAdapter{backend: l.backend, region: region}).EnsureLogGroupAndStream(group, stream)
+	return wiringobservability.NewCWLogsAdapter(l.backend, region).EnsureLogGroupAndStream(group, stream)
 }
 
 func (l codebuildLogs) PutLogLines(_ context.Context, region, group, stream string, lines []string) error {
-	return (&cwLogsAdapter{backend: l.backend, region: region}).PutLogLines(group, stream, lines)
+	return wiringobservability.NewCWLogsAdapter(l.backend, region).PutLogLines(group, stream, lines)
 }
 
 type codebuildRepos struct{ handler *codecommitbackend.Handler }

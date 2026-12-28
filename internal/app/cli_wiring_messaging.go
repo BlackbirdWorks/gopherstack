@@ -7,7 +7,6 @@ import (
 	"github.com/blackbirdworks/gopherstack/pkgs/config"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	awsconfigbackend "github.com/blackbirdworks/gopherstack/services/awsconfig"
-	cwbackend "github.com/blackbirdworks/gopherstack/services/cloudwatch"
 	ebbackend "github.com/blackbirdworks/gopherstack/services/eventbridge"
 	kinesisbackend "github.com/blackbirdworks/gopherstack/services/kinesis"
 	lambdabackend "github.com/blackbirdworks/gopherstack/services/lambda"
@@ -217,22 +216,4 @@ func (a *s3EventBridgeAdapter) PublishS3Event(
 	_, _ = a.backend.PutEvents(ctx, []ebbackend.EventEntry{
 		{Source: source, DetailType: detailType, Detail: detail},
 	})
-}
-
-// wireSQSMetrics wires the CloudWatch metric emitter into the SQS backend so that
-// SendMessage, ReceiveMessage, and DeleteMessage operations emit CloudWatch metrics.
-func wireSQSMetrics(sqsReg, cwReg service.Registerable) {
-	sqsH, ok1 := sqsReg.(*sqsbackend.Handler)
-	cwH, ok2 := cwReg.(*cwbackend.Handler)
-
-	if !ok1 || !ok2 {
-		return
-	}
-
-	sqsBk, bkOk := sqsH.Backend.(*sqsbackend.InMemoryBackend)
-	if !bkOk {
-		return
-	}
-
-	sqsBk.SetMetricEmitter(regionalMetricEmitter(cwH))
 }

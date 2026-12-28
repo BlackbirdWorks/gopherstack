@@ -10,7 +10,6 @@ import (
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	"github.com/blackbirdworks/gopherstack/pkgs/regionpeers"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
-	cwbackend "github.com/blackbirdworks/gopherstack/services/cloudwatch"
 	ddbbackend "github.com/blackbirdworks/gopherstack/services/dynamodb"
 	ddbmodels "github.com/blackbirdworks/gopherstack/services/dynamodb/models"
 	firehosebackend "github.com/blackbirdworks/gopherstack/services/firehose"
@@ -29,34 +28,6 @@ import (
 	s3controlbackend "github.com/blackbirdworks/gopherstack/services/s3control"
 	sagemakerbackend "github.com/blackbirdworks/gopherstack/services/sagemaker"
 )
-
-// wireCloudWatchFirehose connects the CloudWatch backend to Firehose so that a
-// metric stream's matched data is actually delivered to its configured
-// delivery stream. firehose.InMemoryBackend satisfies cloudwatch.FirehosePutter
-// directly, so no adapter is needed.
-func wireCloudWatchFirehose(cwReg, firehoseReg service.Registerable) {
-	cwH, ok := cwReg.(*cwbackend.Handler)
-	if !ok {
-		return
-	}
-
-	cwBk, ok := cwH.Backend.(*cwbackend.InMemoryBackend)
-	if !ok {
-		return
-	}
-
-	firehoseH, ok := firehoseReg.(*firehosebackend.Handler)
-	if !ok {
-		return
-	}
-
-	fhBk, ok := firehoseH.Backend.(*firehosebackend.InMemoryBackend)
-	if !ok {
-		return
-	}
-
-	cwBk.SetFirehosePutter(fhBk)
-}
 
 // wireFirehoseKinesisSource connects the Firehose backend to Kinesis so that a
 // delivery stream created with KinesisStreamAsSource actually polls its source

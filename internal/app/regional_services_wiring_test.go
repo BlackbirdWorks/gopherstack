@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	wiringobservability "github.com/blackbirdworks/gopherstack/internal/wiring/observability"
 	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	asgbackend "github.com/blackbirdworks/gopherstack/services/autoscaling"
 	cfnbackend "github.com/blackbirdworks/gopherstack/services/cloudformation"
@@ -250,7 +251,7 @@ func TestInitializeServices_AlarmScalingPolicyRunsInPolicyRegion(t *testing.T) {
 	home, ok := asgH.Backend.(*asgbackend.InMemoryBackend)
 	require.True(t, ok)
 
-	adapter := &cwAutoScalingAdapter{handler: asgH, backend: home}
+	adapter := wiringobservability.NewCWAutoScaling(asgH, home)
 
 	tests := []struct {
 		name   string
