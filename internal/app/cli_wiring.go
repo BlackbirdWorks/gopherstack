@@ -9,6 +9,7 @@ import (
 	wiringcompute "github.com/blackbirdworks/gopherstack/internal/wiring/compute"
 	wiringec2net "github.com/blackbirdworks/gopherstack/internal/wiring/ec2net"
 	wiringgcp "github.com/blackbirdworks/gopherstack/internal/wiring/gcp"
+	wiringidentity "github.com/blackbirdworks/gopherstack/internal/wiring/identity"
 	wiringmessaging "github.com/blackbirdworks/gopherstack/internal/wiring/messaging"
 	wiringoci "github.com/blackbirdworks/gopherstack/internal/wiring/oci"
 	"github.com/blackbirdworks/gopherstack/internal/wiring/rgtapi"
@@ -151,13 +152,12 @@ func wireMessagingAndEventingIntegrations(byName map[string]service.Registerable
 	wireSESSNS(byName["SES"], byName["SNS"])
 	wireSESInbound(byName)
 	wireSESv2SNS(byName["SESv2"], byName["SNS"])
-	wireCognitoMessageDelivery(byName["CognitoIDP"], byName["SES"], byName["SNS"], byName["STS"])
-	wireCognitoCodeEncryption(byName["CognitoIDP"], byName["KMS"])
+	wiringidentity.WireCognitoDelivery(byName)
 	wiringstorage.WireBudgets(byName)
-	wireSignin(byName)
+	wiringidentity.WireSignin(byName)
 	wireS3VectorsKMS(byName)
 	wiringgcp.WireKeyAndIdentityLinks(byName)
-	wireAWSKeyLookups(byName)
+	wiringidentity.WireAWSKeyLookups(byName)
 
 	// Wire AWS Config's DeliverConfigSnapshot to S3 (and SNS, when a
 	// delivery channel has a topic configured) so snapshot delivery is real.
@@ -191,14 +191,7 @@ func wireStepFunctionsIntegrations(byName map[string]service.Registerable) {
 // wireParameterAndKeyIntegrations wires SSM's KMS and EventBridge
 // dependencies, and Kinesis's KMS dependency.
 func wireParameterAndKeyIntegrations(byName map[string]service.Registerable) {
-	// Wire SSM → KMS for SecureString encryption with customer-managed keys.
-	wireSSMKMS(byName["SSM"], byName["KMS"])
-
-	// Wire SSM → EventBridge so parameter-policy notifications are actually emitted.
-	wireSSMParameterPolicyNotifications(byName["SSM"], byName["EventBridge"])
-
-	// Wire Kinesis → KMS so StartStreamEncryption validates KeyId against real key state.
-	wireKinesisKMS(byName["Kinesis"], byName["KMS"])
+	wiringidentity.WireSSMAndKinesisKMS(byName)
 }
 
 // wireAPIGatewayIntegrations wires API Gateway's Lambda proxy, Cognito
@@ -453,12 +446,7 @@ func wireStorageAndSecretsIntegrations(byName map[string]service.Registerable) {
 	// invoking the Lambda transform (gopherstack-6o0r).
 	wireS3ControlObjectLambda(byName["S3Control"], byName["S3"])
 
-	// Wire Lambda invoker → SecretsManager rotation.
-	wireSecretsManagerLambda(byName["SecretsManager"], byName["Lambda"])
-
-	// Wire SecretsManager → KMS so secret values are encrypted/decrypted via
-	// the real KMS backend instead of stored opaquely.
-	wireSecretsManagerKMS(byName["SecretsManager"], byName["KMS"])
+	wiringidentity.WireSecretsManager(byName)
 
 	// Route RDS Data API calls for docker-backed Aurora clusters to their real database.
 	wireRDSIntegrations(byName)
@@ -592,12 +580,9 @@ func wireGovernanceIntegrations(byName map[string]service.Registerable, services
 	// aggregate and mutate tags across all services.
 	rgtapi.Wire(byName["ResourceGroupsTaggingAPI"], byName)
 
-	// Wire IAM → STS for ExternalId validation and MaxSessionDuration enforcement.
-	wireIAMToSTS(byName["IAM"], byName["STS"])
-	wireWorkloadIdentity(byName)
+	wiringidentity.WireIAMAndWorkloadIdentity(byName)
 	wiringcompute.WireEKSIdentity(byName)
-	wireCognitoIdentity(byName["CognitoIdentity"], byName["STS"], byName["CognitoIDP"])
-	wireVerifiedPermissionsCognito(byName["VerifiedPermissions"], byName["CognitoIDP"])
+	wiringidentity.WireCognitoIdentity(byName)
 
 	// Collect all services implementing FISActionProvider and register them with the FIS backend.
 	wireFISActionProviders(byName["FIS"], services)
