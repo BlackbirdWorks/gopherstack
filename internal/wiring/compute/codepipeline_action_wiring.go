@@ -1,4 +1,4 @@
-package app
+package compute
 
 import (
 	"context"
@@ -36,9 +36,9 @@ func wireCodePipelineActionBackends(byName map[string]service.Registerable) {
 	}
 }
 
-// wireCodePipelineCloudFormation gives CodePipeline CloudFormation for Deploy/CloudFormation actions. It runs
+// WireCodePipelineCloudFormation gives CodePipeline CloudFormation for Deploy/CloudFormation actions. It runs
 // after CloudFormation is initialised, which is later than the other action backends.
-func wireCodePipelineCloudFormation(codepipelineReg, cfnReg service.Registerable) {
+func WireCodePipelineCloudFormation(codepipelineReg, cfnReg service.Registerable) {
 	cpH, ok := codepipelineReg.(*codepipelinebackend.Handler)
 	if !ok {
 		return

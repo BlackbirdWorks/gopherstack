@@ -1,4 +1,4 @@
-package app
+package compute
 
 import (
 	"fmt"
@@ -28,8 +28,8 @@ func (a eksIdcApplications) DeleteManagedApplication(idcRegion, applicationArn s
 	return a.handler.BackendFor(idcRegion).DeleteApplication(applicationArn)
 }
 
-// wireEKSIdcApplications lets Argo CD capabilities report their Identity Center managed application ARN.
-func wireEKSIdcApplications(byName map[string]service.Registerable) {
+// WireEKSIdcApplications lets Argo CD capabilities report their Identity Center managed application ARN.
+func WireEKSIdcApplications(byName map[string]service.Registerable) {
 	sso, ok := byName["SsoAdmin"].(*ssoadminbackend.Handler)
 	if !ok {
 		return

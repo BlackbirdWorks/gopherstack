@@ -6,6 +6,7 @@ import (
 
 	"github.com/blackbirdworks/gopherstack/dashboard"
 	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
+	wiringcompute "github.com/blackbirdworks/gopherstack/internal/wiring/compute"
 	wiringec2net "github.com/blackbirdworks/gopherstack/internal/wiring/ec2net"
 	wiringgcp "github.com/blackbirdworks/gopherstack/internal/wiring/gcp"
 	wiringmessaging "github.com/blackbirdworks/gopherstack/internal/wiring/messaging"
@@ -287,27 +288,7 @@ func wireComputeAndObservabilityIntegrations(appCtx *service.AppContext, byName 
 	wiringgcp.WireServiceLinks(byName)
 	wireAzureData(byName)
 
-	// Wire Auto Scaling → EC2 so scale-out launches real (mock) EC2 instances
-	// and scale-in terminates them there too, instead of Auto Scaling
-	// fabricating instance IDs with no EC2-side record.
-	wireAutoScalingEC2(byName["Autoscaling"], byName["EC2"])
-
-	// Wire Auto Scaling → ELBv2 so TargetGroupARNs membership changes
-	// register/deregister real ELBv2 targets, instead of TargetGroupARNs
-	// being stored and echoed with no effect on DescribeTargetHealth.
-	wireAutoScalingELBv2(byName["Autoscaling"], byName["ELBv2"])
-
-	// Wire Auto Scaling → classic ELB so LoadBalancerNames membership changes
-	// register/deregister real ELB instances, instead of LoadBalancerNames
-	// being stored and echoed with no effect on DescribeInstanceHealth.
-	wireAutoScalingELB(byName["Autoscaling"], byName["ELB"])
-
-	// Wire ECS → ELBv2 so tasks belonging to a service with LoadBalancers
-	// configured register/deregister as real ELBv2 targets as they
-	// reach/leave RUNNING, instead of Service.LoadBalancers being stored and
-	// echoed with no effect on DescribeTargetHealth.
-	wireECSELBv2(byName["ECS"], byName["ELBv2"])
-	wireECSCloudMap(byName)
+	wiringcompute.WireAutoScalingAndECSTargets(byName)
 
 	// Wire CloudWatch Logs → Lambda log delivery.
 	wireLambdaCWLogs(byName["Lambda"], byName["CloudWatchLogs"])
@@ -485,11 +466,10 @@ func wireStorageAndSecretsIntegrations(byName map[string]service.Registerable) {
 	wireSubnetLookups(byName)
 	wireDirectConnectMacSecSecrets(byName)
 	wireMQResourceShares(byName)
-	wireEKSIdcApplications(byName)
+	wiringcompute.WireEKSIdcApplications(byName)
 	wireSSOAndRedshiftData(byName)
 	wireMediaStoreDataContainers(byName)
-	wireECSAutoScaling(byName)
-	wireECSDeploymentHooks(byName)
+	wiringcompute.WireECSScaling(byName)
 	wireSWFLambda(byName)
 	wireELBv2DataPlane(byName)
 	wireWorkMailDirectory(byName)
@@ -543,16 +523,8 @@ func wireStorageAndSecretsIntegrations(byName map[string]service.Registerable) {
 	// actually reach their backend, instead of every non-Approval action
 	// being marked Succeeded unconditionally with no cross-service call at
 	// all (gopherstack-cb9l).
-	wireCodePipelineBackends(byName)
+	wiringcompute.WireCodePipelineBackends(byName)
 	wireGlueBackends(byName)
-}
-
-func wireCodePipelineBackends(byName map[string]service.Registerable) {
-	wireCodePipelineCodeBuild(byName["CodePipeline"], byName["CodeBuild"])
-	wireCodePipelineLambda(byName["CodePipeline"], byName["Lambda"])
-	wireCodePipelineCodeDeploy(byName["CodePipeline"], byName["CodeDeploy"])
-	wireCodePipelineS3(byName["CodePipeline"], byName["S3"])
-	wireCodePipelineActionBackends(byName)
 }
 
 // wireAppConfigDeployments wires the AppConfigData backend as AppConfig's
@@ -623,9 +595,7 @@ func wireGovernanceIntegrations(byName map[string]service.Registerable, services
 	// Wire IAM → STS for ExternalId validation and MaxSessionDuration enforcement.
 	wireIAMToSTS(byName["IAM"], byName["STS"])
 	wireWorkloadIdentity(byName)
-	wireEKSIRSAToSTS(byName["EKS"], byName["STS"])
-	wireEKSTokenAuth(byName)
-	wireEKSPodIdentity(byName)
+	wiringcompute.WireEKSIdentity(byName)
 	wireCognitoIdentity(byName["CognitoIdentity"], byName["STS"], byName["CognitoIDP"])
 	wireVerifiedPermissionsCognito(byName["VerifiedPermissions"], byName["CognitoIDP"])
 
@@ -670,7 +640,7 @@ func registerCloudFormationAndDashboard(
 	wireLightsailCloudFormation(byName["Lightsail"], cfnSvc)
 	wireServiceCatalogEngine(byName["ServiceCatalog"], cfnSvc)
 	wireGlobalAcceleratorCloudFormation(byName["GlobalAccelerator"], cfnSvc)
-	wireCodePipelineCloudFormation(byName["CodePipeline"], cfnSvc)
+	wiringcompute.WireCodePipelineCloudFormation(byName["CodePipeline"], cfnSvc)
 	wiringstorage.WireBackupStacks(byName["Backup"], cfnSvc)
 
 	// Wire CloudFormation -> Organizations so SERVICE_MANAGED StackSets can

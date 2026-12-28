@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/labstack/echo/v5"
 
+	wiringcompute "github.com/blackbirdworks/gopherstack/internal/wiring/compute"
 	"github.com/blackbirdworks/gopherstack/pkgs/container"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	ec2backend "github.com/blackbirdworks/gopherstack/services/ec2"
@@ -186,24 +187,10 @@ func (a *ecsTaskCredentials) IssueTaskCredentials(roleArn, sessionName string) (
 	}, nil
 }
 
-func ecsBackendOf(byName map[string]service.Registerable) *ecsbackend.InMemoryBackend {
-	h, ok := byName["ECS"].(*ecsbackend.Handler)
-	if !ok {
-		return nil
-	}
-
-	bk, ok := h.Backend.(*ecsbackend.InMemoryBackend)
-	if !ok {
-		return nil
-	}
-
-	return bk
-}
-
 // wireECSRuntime gives ECS the default-bus publisher, task-role credential
 // issuer and the emulator endpoint injected into task containers.
 func wireECSRuntime(cli *CLI, byName map[string]service.Registerable) {
-	bk := ecsBackendOf(byName)
+	bk := wiringcompute.ECSBackendOf(byName)
 	if bk == nil {
 		return
 	}
