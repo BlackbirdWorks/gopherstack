@@ -392,4 +392,4 @@ PutSecretValue, UpdateSecret and UpdateSecretVersionStage reject an explicit emp
 
 ## 2026-12-28 core services pass
 
-- ListResourcePolicies lists only the default policy by design: ResourcePolicySummary carries just PolicyName ("The name of the resource policy.") and PutResourcePolicyInput has only SecretId, ResourcePolicy and BlockPublicPolicy, so the SDK offers no way to attach a named policy. Emulator choice, not an open item.
+- Resource policies: Put/Get/DeleteResourcePolicy carry PolicyName (pinned SDK v1.52.1) and only `default` can be attached. Put and Delete with another name are InvalidParameterException; Get with another name is ResourceNotFoundException (the SDK docs). Responses report PolicyName `default`. ListResourcePolicies therefore lists only the default policy: ResourcePolicySummary carries just PolicyName. Proof: TestResourcePolicyOperationsHonourPolicyName.

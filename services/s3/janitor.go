@@ -276,6 +276,13 @@ func (j *Janitor) processBucket(ctx context.Context, name string) {
 			continue
 		}
 
+		if err := b.releasePendingMetadata(ctx, bucket); err != nil {
+			logger.Load(ctx).WarnContext(ctx, "S3 janitor: metadata release failed, will retry",
+				"bucket", name, "error", err)
+
+			return
+		}
+
 		// Bucket is empty — remove it from the table and purge orphaned
 		// uploads and tags to prevent resource leaks.
 		func() {

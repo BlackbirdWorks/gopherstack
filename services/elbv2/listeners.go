@@ -117,7 +117,7 @@ func (b *InMemoryBackend) createListener(input CreateListenerInput) (*Listener, 
 		return nil, err
 	}
 
-	if err := b.validateCertificates(input.Certificates); err != nil {
+	if err := b.validateCertificates(input.LoadBalancerArn, input.Certificates); err != nil {
 		return nil, err
 	}
 
@@ -358,7 +358,7 @@ func (b *InMemoryBackend) modifyListener(input ModifyListenerInput) (*Listener, 
 	}
 
 	if len(input.Certificates) > 0 {
-		if err := b.validateCertificates(input.Certificates); err != nil {
+		if err := b.validateCertificates(input.ListenerArn, input.Certificates); err != nil {
 			return nil, err
 		}
 

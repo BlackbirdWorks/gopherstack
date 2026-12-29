@@ -44,7 +44,7 @@ func newFakeCertResolver(known ...string) *fakeCertResolver {
 	return &fakeCertResolver{certs: certs, inUse: make(map[string]map[string]bool)}
 }
 
-func (f *fakeCertResolver) ResolveCertificate(certARN string) bool { return f.certs[certARN] }
+func (f *fakeCertResolver) ResolveCertificate(_, certARN string) bool { return f.certs[certARN] }
 
 func (f *fakeCertResolver) AddInUseBy(certARN, resourceARN string) {
 	if f.inUse[certARN] == nil {

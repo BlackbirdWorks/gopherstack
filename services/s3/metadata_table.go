@@ -9,23 +9,12 @@ func (b *InMemoryBackend) CreateBucketMetadataConfiguration(
 	ctx context.Context,
 	bucketName, configXML string,
 ) error {
-	b.mu.RLock("CreateBucketMetadataConfiguration")
-	bucket, err := b.getBucket(bucketName)
-	b.mu.RUnlock()
-
-	if err != nil {
-		return err
-	}
-
-	bucket.mu.Lock("CreateBucketMetadataConfiguration")
-
-	bucket.MetadataConfig = configXML
-	bucket.MetadataInventoryTableConfig = ""
-	bucket.MetadataJournalTableConfig = ""
-	bucket.MetadataAnnotationTableConfig = ""
-	bucket.mu.Unlock()
-
-	return b.provisionMetadataTables(ctx, bucketName)
+	return b.changeMetadata(ctx, "CreateBucketMetadataConfiguration", bucketName, func(bk *StoredBucket) {
+		bk.MetadataConfig = configXML
+		bk.MetadataInventoryTableConfig = ""
+		bk.MetadataJournalTableConfig = ""
+		bk.MetadataAnnotationTableConfig = ""
+	})
 }
 
 // GetBucketMetadataConfiguration returns the metadata configuration for a bucket.
@@ -33,6 +22,9 @@ func (b *InMemoryBackend) GetBucketMetadataConfiguration(
 	ctx context.Context,
 	bucketName string,
 ) (string, error) {
+	b.metadataMu.Lock("GetBucketMetadataConfiguration")
+	defer b.metadataMu.Unlock()
+
 	b.mu.RLock("GetBucketMetadataConfiguration")
 	bucket, err := b.getBucket(bucketName)
 	b.mu.RUnlock()
@@ -46,17 +38,26 @@ func (b *InMemoryBackend) GetBucketMetadataConfiguration(
 		return "", err
 	}
 
+	tables, err := b.ensureMetadataTables(ctx, bucketName, cfg)
+	if err != nil {
+		return "", err
+	}
+
 	return buildMetadataConfigurationResult(
 		cfg.region, cfg.account, bucketName, cfg.create,
-		cfg.inventory, cfg.journal, cfg.annotation, b.ensureMetadataTables(ctx, bucketName, cfg),
+		cfg.inventory, cfg.journal, cfg.annotation, tables,
 	)
 }
 
-// DeleteBucketMetadataConfiguration clears the metadata configuration for a bucket.
+// DeleteBucketMetadataConfiguration clears the metadata configuration for a bucket; the configuration stays
+// until its tables are released so a failed release can be retried.
 func (b *InMemoryBackend) DeleteBucketMetadataConfiguration(
 	ctx context.Context,
 	bucketName string,
 ) error {
+	b.metadataMu.Lock("DeleteBucketMetadataConfiguration")
+	defer b.metadataMu.Unlock()
+
 	b.mu.RLock("DeleteBucketMetadataConfiguration")
 	bucket, err := b.getBucket(bucketName)
 	b.mu.RUnlock()
@@ -65,36 +66,63 @@ func (b *InMemoryBackend) DeleteBucketMetadataConfiguration(
 		return err
 	}
 
+	bucket.mu.RLock("DeleteBucketMetadataConfiguration")
+	region, v1 := bucket.Region, bucket.MetadataTableConfig
+	bucket.mu.RUnlock()
+
+	if err = b.releaseMetadata(ctx, region, bucketName, v1); err != nil {
+		return err
+	}
+
 	bucket.mu.Lock("DeleteBucketMetadataConfiguration")
-	region := bucket.Region
-	bucket.MetadataConfig = ""
-	bucket.MetadataInventoryTableConfig = ""
-	bucket.MetadataJournalTableConfig = ""
-	bucket.MetadataAnnotationTableConfig = ""
+	bucket.setMetadataState(metadataState{})
 	bucket.mu.Unlock()
 
-	return b.releaseMetadataTables(ctx, region, bucketName)
+	return nil
 }
 
 // CreateBucketMetadataTableConfiguration stores the metadata table configuration for a bucket.
 func (b *InMemoryBackend) CreateBucketMetadataTableConfiguration(
-	_ context.Context,
+	ctx context.Context,
 	bucketName, configXML string,
 ) error {
-	b.mu.RLock("CreateBucketMetadataTableConfiguration")
+	return b.changeMetadata(ctx, "CreateBucketMetadataTableConfiguration", bucketName, func(bk *StoredBucket) {
+		bk.MetadataTableConfig = configXML
+	})
+}
+
+// MetadataTableARN returns the ARN of the V1 destination table, or "" when none is provisioned.
+func (b *InMemoryBackend) MetadataTableARN(ctx context.Context, bucketName string) (string, error) {
+	if b.metadataTables == nil {
+		return "", nil
+	}
+
+	b.metadataMu.Lock("MetadataTableARN")
+	defer b.metadataMu.Unlock()
+
+	b.mu.RLock("MetadataTableARN")
 	bucket, err := b.getBucket(bucketName)
 	b.mu.RUnlock()
 
 	if err != nil {
-		return err
+		return "", err
 	}
 
-	bucket.mu.Lock("CreateBucketMetadataTableConfiguration")
-	defer bucket.mu.Unlock()
+	bucket.mu.RLock("MetadataTableARN")
+	v1 := bucket.MetadataTableConfig
+	bucket.mu.RUnlock()
 
-	bucket.MetadataTableConfig = configXML
+	arnStr, table, ok := metadataDestination(v1)
+	if !ok {
+		return "", nil
+	}
 
-	return nil
+	t, err := b.metadataTables.EnsureDestinationTable(ctx, arnStr, table)
+	if err != nil {
+		return "", err
+	}
+
+	return t.ARN, nil
 }
 
 // GetBucketMetadataTableConfiguration returns the metadata table configuration for a bucket.
@@ -122,9 +150,12 @@ func (b *InMemoryBackend) GetBucketMetadataTableConfiguration(
 
 // DeleteBucketMetadataTableConfiguration clears the metadata table configuration for a bucket.
 func (b *InMemoryBackend) DeleteBucketMetadataTableConfiguration(
-	_ context.Context,
+	ctx context.Context,
 	bucketName string,
 ) error {
+	b.metadataMu.Lock("DeleteBucketMetadataTableConfiguration")
+	defer b.metadataMu.Unlock()
+
 	b.mu.RLock("DeleteBucketMetadataTableConfiguration")
 	bucket, err := b.getBucket(bucketName)
 	b.mu.RUnlock()
@@ -133,10 +164,21 @@ func (b *InMemoryBackend) DeleteBucketMetadataTableConfiguration(
 		return err
 	}
 
-	bucket.mu.Lock("DeleteBucketMetadataTableConfiguration")
-	defer bucket.mu.Unlock()
+	bucket.mu.RLock("DeleteBucketMetadataTableConfiguration")
+	v1 := bucket.MetadataTableConfig
+	bucket.mu.RUnlock()
 
+	if b.metadataTables != nil {
+		if arnStr, table, ok := metadataDestination(v1); ok {
+			if err = b.metadataTables.ReleaseDestinationTable(ctx, arnStr, table); err != nil {
+				return err
+			}
+		}
+	}
+
+	bucket.mu.Lock("DeleteBucketMetadataTableConfiguration")
 	bucket.MetadataTableConfig = ""
+	bucket.mu.Unlock()
 
 	return nil
 }
@@ -147,19 +189,9 @@ func (b *InMemoryBackend) UpdateBucketMetadataInventoryTableConfig(
 	ctx context.Context,
 	bucketName, configXML string,
 ) error {
-	b.mu.RLock("UpdateBucketMetadataInventoryTableConfig")
-	bucket, err := b.getBucket(bucketName)
-	b.mu.RUnlock()
-
-	if err != nil {
-		return err
-	}
-
-	bucket.mu.Lock("UpdateBucketMetadataInventoryTableConfig")
-	bucket.MetadataInventoryTableConfig = configXML
-	bucket.mu.Unlock()
-
-	return b.provisionMetadataTables(ctx, bucketName)
+	return b.changeMetadata(ctx, "UpdateBucketMetadataInventoryTableConfig", bucketName, func(bk *StoredBucket) {
+		bk.MetadataInventoryTableConfig = configXML
+	})
 }
 
 // UpdateBucketMetadataJournalTableConfig stores the metadata journal table
@@ -168,19 +200,9 @@ func (b *InMemoryBackend) UpdateBucketMetadataJournalTableConfig(
 	ctx context.Context,
 	bucketName, configXML string,
 ) error {
-	b.mu.RLock("UpdateBucketMetadataJournalTableConfig")
-	bucket, err := b.getBucket(bucketName)
-	b.mu.RUnlock()
-
-	if err != nil {
-		return err
-	}
-
-	bucket.mu.Lock("UpdateBucketMetadataJournalTableConfig")
-	bucket.MetadataJournalTableConfig = configXML
-	bucket.mu.Unlock()
-
-	return b.provisionMetadataTables(ctx, bucketName)
+	return b.changeMetadata(ctx, "UpdateBucketMetadataJournalTableConfig", bucketName, func(bk *StoredBucket) {
+		bk.MetadataJournalTableConfig = configXML
+	})
 }
 
 // UpdateBucketMetadataAnnotationTableConfig stores the annotation table
@@ -195,17 +217,7 @@ func (b *InMemoryBackend) UpdateBucketMetadataAnnotationTableConfig(
 	ctx context.Context,
 	bucketName, configXML string,
 ) error {
-	b.mu.RLock("UpdateBucketMetadataAnnotationTableConfig")
-	bucket, err := b.getBucket(bucketName)
-	b.mu.RUnlock()
-
-	if err != nil {
-		return err
-	}
-
-	bucket.mu.Lock("UpdateBucketMetadataAnnotationTableConfig")
-	bucket.MetadataAnnotationTableConfig = configXML
-	bucket.mu.Unlock()
-
-	return b.provisionMetadataTables(ctx, bucketName)
+	return b.changeMetadata(ctx, "UpdateBucketMetadataAnnotationTableConfig", bucketName, func(bk *StoredBucket) {
+		bk.MetadataAnnotationTableConfig = configXML
+	})
 }

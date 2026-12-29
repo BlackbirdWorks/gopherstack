@@ -40,6 +40,30 @@ func (b *InMemoryBackend) EnsureManagedTable(bucketName, namespace, table string
 		return nil, err
 	}
 
+	return b.ensureTable(bucketARN, namespace, table)
+}
+
+// EnsureTableIn idempotently provisions namespace/table in an existing table bucket.
+func (b *InMemoryBackend) EnsureTableIn(bucketARN, namespace, table string) (*Table, error) {
+	if _, err := b.GetTableBucket(bucketARN); err != nil {
+		return nil, err
+	}
+
+	return b.ensureTable(bucketARN, namespace, table)
+}
+
+// ReleaseTableIn deletes one table; an absent table or table bucket is not an error.
+func (b *InMemoryBackend) ReleaseTableIn(bucketARN, namespace, table string) error {
+	err := b.DeleteTable(bucketARN, []string{namespace}, table, "")
+	if errors.Is(err, ErrTableNotFound) || errors.Is(err, ErrTableBucketNotFound) ||
+		errors.Is(err, ErrNamespaceNotFound) {
+		return nil
+	}
+
+	return err
+}
+
+func (b *InMemoryBackend) ensureTable(bucketARN, namespace, table string) (*Table, error) {
 	ns := []string{namespace}
 
 	if _, err := b.createNamespace(bucketARN, ns); err != nil && !errors.Is(err, ErrNamespaceAlreadyExists) {
@@ -71,25 +95,49 @@ func (b *InMemoryBackend) EnsureManagedTable(bucketName, namespace, table string
 func (b *InMemoryBackend) ReleaseManagedNamespace(bucketName, namespace string) error {
 	bucketARN := b.TableBucketARN(bucketName)
 
-	pg, err := b.ListTables(bucketARN, namespace, ListTablesParams{MaxTables: maxManagedTables})
-	if errors.Is(err, ErrTableBucketNotFound) {
-		return nil
-	}
+	for {
+		pg, err := b.ListTables(bucketARN, namespace, ListTablesParams{MaxTables: maxManagedTables})
+		if errors.Is(err, ErrTableBucketNotFound) {
+			return nil
+		}
 
-	if err != nil {
-		return err
-	}
-
-	for _, t := range pg.Data {
-		if err = b.DeleteTable(bucketARN, []string{namespace}, t.Name, ""); err != nil &&
-			!errors.Is(err, ErrTableNotFound) {
+		if err != nil {
 			return err
+		}
+
+		deleted, err := b.deleteTables(bucketARN, namespace, pg.Data)
+		if err != nil {
+			return err
+		}
+
+		if deleted == 0 {
+			break
 		}
 	}
 
-	if err = b.DeleteNamespace(bucketARN, []string{namespace}); err != nil && !errors.Is(err, ErrNamespaceNotFound) {
+	if err := b.DeleteNamespace(bucketARN, []string{namespace}); err != nil && !errors.Is(err, ErrNamespaceNotFound) {
 		return err
 	}
 
 	return nil
+}
+
+// deleteTables deletes tables from one namespace and reports how many were removed.
+func (b *InMemoryBackend) deleteTables(bucketARN, namespace string, tables []*Table) (int, error) {
+	deleted := 0
+
+	for _, t := range tables {
+		err := b.DeleteTable(bucketARN, []string{namespace}, t.Name, "")
+		if errors.Is(err, ErrTableNotFound) {
+			continue
+		}
+
+		if err != nil {
+			return deleted, err
+		}
+
+		deleted++
+	}
+
+	return deleted, nil
 }

@@ -32,6 +32,7 @@ const (
 	allowDenyPut    = `{"Version":"2012-10-17","Statement":[` +
 		`{"Effect":"Allow","Action":"dax:*","Resource":"*"},` +
 		`{"Effect":"Deny","Action":"dax:PutItem","Resource":"*"}]}`
+	allowS3Doc      = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:*","Resource":"*"}]}`
 	allowGetOnlyDoc = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"dax:GetItem","Resource":"*"}]}`
 	allowLoopback   = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"dax:*","Resource":"*",` +
 		`"Condition":{"IpAddress":{"aws:SourceIp":"127.0.0.0/8"}}}]}`
@@ -213,12 +214,16 @@ func TestKeyAuthorizerAssumedRoleSession(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name   string
-		policy string
-		action string
-		want   bool
+		name    string
+		policy  string
+		session string
+		action  string
+		want    bool
 	}{
 		{name: "role allows", policy: allowDAXDoc, action: "dax:GetItem", want: true},
+		{name: "session policy allows", policy: allowDAXDoc, session: allowDAXDoc, action: "dax:GetItem", want: true},
+		{name: "session policy omits action", policy: allowDAXDoc, session: allowS3Doc, action: "dax:GetItem"},
+		{name: "session policy denies action", policy: allowDAXDoc, session: allowDenyPut, action: "dax:PutItem"},
 		{name: "role explicit deny", policy: allowDenyPut, action: "dax:PutItem"},
 		{name: "role without policy", action: "dax:GetItem"},
 	}
@@ -236,7 +241,9 @@ func TestKeyAuthorizerAssumedRoleSession(t *testing.T) {
 				require.NoError(t, ib.PutRolePolicy("r", "p", tt.policy))
 			}
 
-			resp, err := sb.AssumeRole(&sts.AssumeRoleInput{RoleArn: role.Arn, RoleSessionName: "sess"})
+			resp, err := sb.AssumeRole(&sts.AssumeRoleInput{
+				RoleArn: role.Arn, RoleSessionName: "sess", Policy: tt.session,
+			})
 			require.NoError(t, err)
 			c := resp.AssumeRoleResult.Credentials
 

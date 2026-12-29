@@ -1,0 +1,276 @@
+package s3
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	sdk_s3 "github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	eventuallyWait = 10 * time.Second
+	eventuallyTick = time.Millisecond
+)
+
+var errProvisionFailed = errors.New("provisioner down")
+
+const (
+	v2ConfigXML = `<MetadataConfiguration><JournalTableConfiguration><RecordExpiration>` +
+		`<Expiration>DISABLED</Expiration></RecordExpiration></JournalTableConfiguration></MetadataConfiguration>`
+	v1ConfigXML = `<MetadataTableConfiguration><S3TablesDestination>` +
+		`<TableBucketArn>arn:aws:s3tables:us-east-1:000000000000:bucket/dest</TableBucketArn>` +
+		`<TableName>meta</TableName></S3TablesDestination></MetadataTableConfiguration>`
+)
+
+type recordingProvisioner struct {
+	ensureErr    error
+	releaseErr   error
+	tables       map[string]bool
+	gate         chan struct{}
+	entered      chan struct{}
+	mu           sync.Mutex
+	releaseCalls int
+}
+
+func newRecordingProvisioner() *recordingProvisioner {
+	return &recordingProvisioner{tables: map[string]bool{}}
+}
+
+func (p *recordingProvisioner) ensure(key, arnStr string) (MetadataTable, error) {
+	p.mu.Lock()
+	err, gate, entered := p.ensureErr, p.gate, p.entered
+	p.entered = nil
+	p.mu.Unlock()
+
+	if entered != nil {
+		close(entered)
+	}
+
+	if gate != nil {
+		<-gate
+	}
+
+	if err != nil {
+		return MetadataTable{}, err
+	}
+
+	p.mu.Lock()
+	p.tables[key] = true
+	p.mu.Unlock()
+
+	return MetadataTable{BucketARN: "arn:aws:s3tables:us-east-1:000000000000:bucket/aws-s3", ARN: arnStr}, nil
+}
+
+func (p *recordingProvisioner) release(prefix string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	p.releaseCalls++
+
+	if p.releaseErr != nil {
+		return p.releaseErr
+	}
+
+	for k := range p.tables {
+		if len(k) >= len(prefix) && k[:len(prefix)] == prefix {
+			delete(p.tables, k)
+		}
+	}
+
+	return nil
+}
+
+func (p *recordingProvisioner) EnsureMetadataTable(_ context.Context, _, bucket, table string) (MetadataTable, error) {
+	return p.ensure("v2|"+bucket+"|"+table, "arn:aws:s3tables:us-east-1:000000000000:table/"+table)
+}
+
+func (p *recordingProvisioner) ReleaseMetadataTables(_ context.Context, _, bucket string) error {
+	return p.release("v2|" + bucket + "|")
+}
+
+func (p *recordingProvisioner) EnsureDestinationTable(
+	_ context.Context, bucketARN, table string,
+) (MetadataTable, error) {
+	return p.ensure("v1|"+bucketARN+"|"+table, bucketARN+"/table/real-"+table)
+}
+
+func (p *recordingProvisioner) ReleaseDestinationTable(_ context.Context, bucketARN, table string) error {
+	return p.release("v1|" + bucketARN + "|" + table)
+}
+
+func (p *recordingProvisioner) tableCount() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	return len(p.tables)
+}
+
+func newProvisionedBackend(t *testing.T, bucket string) (*InMemoryBackend, *recordingProvisioner) {
+	t.Helper()
+
+	b := NewInMemoryBackend(&ZstdCompressor{})
+	p := newRecordingProvisioner()
+	b.SetMetadataTableProvisioner(p)
+
+	_, err := b.CreateBucket(t.Context(), &sdk_s3.CreateBucketInput{Bucket: aws.String(bucket)})
+	require.NoError(t, err)
+
+	return b, p
+}
+
+func TestMetadataTableConfigurationProvisionsDestination(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		ensureErr  error
+		releaseErr error
+		name       string
+		wantStored bool
+		wantTables int
+	}{
+		{name: "provisions the requested destination", wantStored: true, wantTables: 1},
+		{name: "provisioning failure stores nothing", ensureErr: errProvisionFailed},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b, p := newProvisionedBackend(t, "v1bucket")
+			p.ensureErr = tt.ensureErr
+
+			err := b.CreateBucketMetadataTableConfiguration(t.Context(), "v1bucket", v1ConfigXML)
+			require.ErrorIs(t, err, tt.ensureErr)
+
+			_, getErr := b.GetBucketMetadataTableConfiguration(t.Context(), "v1bucket")
+			assert.Equal(t, tt.wantStored, getErr == nil)
+			assert.Equal(t, tt.wantTables, p.tableCount())
+
+			if !tt.wantStored {
+				return
+			}
+
+			arnStr, err := b.MetadataTableARN(t.Context(), "v1bucket")
+			require.NoError(t, err)
+			assert.Equal(t, "arn:aws:s3tables:us-east-1:000000000000:bucket/dest/table/real-meta", arnStr)
+
+			p.releaseErr = errProvisionFailed
+			require.ErrorIs(t, b.DeleteBucketMetadataTableConfiguration(t.Context(), "v1bucket"), errProvisionFailed)
+
+			_, getErr = b.GetBucketMetadataTableConfiguration(t.Context(), "v1bucket")
+			require.NoError(t, getErr, "a failed release keeps the configuration")
+
+			p.releaseErr = nil
+			require.NoError(t, b.DeleteBucketMetadataTableConfiguration(t.Context(), "v1bucket"))
+			assert.Zero(t, p.tableCount())
+		})
+	}
+}
+
+func TestMetadataConfigurationReportsProvisioningFailure(t *testing.T) {
+	t.Parallel()
+
+	b, p := newProvisionedBackend(t, "v2bucket")
+	require.NoError(t, b.CreateBucketMetadataConfiguration(t.Context(), "v2bucket", v2ConfigXML))
+
+	p.mu.Lock()
+	p.ensureErr = errProvisionFailed
+	p.mu.Unlock()
+
+	_, err := b.GetBucketMetadataConfiguration(t.Context(), "v2bucket")
+	require.ErrorIs(t, err, errProvisionFailed)
+}
+
+func TestDeleteBucketRetriesFailedMetadataCleanup(t *testing.T) {
+	t.Parallel()
+
+	b, p := newProvisionedBackend(t, "retry")
+	require.NoError(t, b.CreateBucketMetadataConfiguration(t.Context(), "retry", v2ConfigXML))
+	require.Equal(t, 1, p.tableCount())
+
+	p.releaseErr = errProvisionFailed
+
+	_, err := b.DeleteBucket(t.Context(), &sdk_s3.DeleteBucketInput{Bucket: aws.String("retry")})
+	require.ErrorIs(t, err, errProvisionFailed)
+
+	NewJanitor(b, Settings{}).DrainPendingBucketsOnce(t.Context())
+
+	b.mu.RLock("test")
+	_, stillThere := b.buckets.Get("retry")
+	b.mu.RUnlock()
+
+	require.True(t, stillThere, "the janitor must not drop a bucket whose cleanup is outstanding")
+
+	p.releaseErr = nil
+
+	_, err = b.DeleteBucket(t.Context(), &sdk_s3.DeleteBucketInput{Bucket: aws.String("retry")})
+	require.NoError(t, err)
+	assert.Zero(t, p.tableCount())
+
+	NewJanitor(b, Settings{}).DrainPendingBucketsOnce(t.Context())
+
+	b.mu.RLock("test")
+	_, stillThere = b.buckets.Get("retry")
+	b.mu.RUnlock()
+
+	assert.False(t, stillThere)
+}
+
+func TestJanitorCompletesMetadataCleanup(t *testing.T) {
+	t.Parallel()
+
+	b, p := newProvisionedBackend(t, "janitor")
+	require.NoError(t, b.CreateBucketMetadataConfiguration(t.Context(), "janitor", v2ConfigXML))
+
+	p.releaseErr = errProvisionFailed
+
+	_, err := b.DeleteBucket(t.Context(), &sdk_s3.DeleteBucketInput{Bucket: aws.String("janitor")})
+	require.Error(t, err)
+
+	p.releaseErr = nil
+
+	NewJanitor(b, Settings{}).DrainPendingBucketsOnce(t.Context())
+
+	assert.Zero(t, p.tableCount(), "the janitor releases the tables before dropping the bucket")
+}
+
+func TestMetadataProvisioningSerializesWithDeletion(t *testing.T) {
+	t.Parallel()
+
+	b, p := newProvisionedBackend(t, "serial")
+	require.NoError(t, b.CreateBucketMetadataConfiguration(t.Context(), "serial", v2ConfigXML))
+	require.NoError(t, b.DeleteBucketMetadataConfiguration(t.Context(), "serial"))
+	require.NoError(t, b.CreateBucketMetadataConfiguration(t.Context(), "serial", v2ConfigXML))
+
+	p.mu.Lock()
+	p.gate = make(chan struct{})
+	p.entered = make(chan struct{})
+	entered, gate := p.entered, p.gate
+	p.mu.Unlock()
+
+	var wg sync.WaitGroup
+
+	wg.Go(func() {
+		_, _ = b.GetBucketMetadataConfiguration(t.Context(), "serial")
+	})
+
+	<-entered
+
+	wg.Go(func() {
+		_ = b.DeleteBucketMetadataConfiguration(t.Context(), "serial")
+	})
+
+	require.Eventually(t, func() bool { return b.metadataMu.WriteWaiters() == 1 }, eventuallyWait, eventuallyTick,
+		"deletion must wait for the in-flight provisioning")
+
+	close(gate)
+	wg.Wait()
+
+	assert.Zero(t, p.tableCount(), "no table survives the deletion")
+}

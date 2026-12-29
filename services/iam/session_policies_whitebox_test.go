@@ -26,6 +26,9 @@ func TestSessionPolicyLimits(t *testing.T) {
 			`"},"Action":"s3:GetObject","Resource":"` + bucket + `"}]}`
 	}
 
+	deny := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"*","Resource":"*"},` +
+		`{"Effect":"Deny","Action":"s3:GetObject","Resource":"*"}]}`
+
 	tests := []struct {
 		name     string
 		inline   []string
@@ -37,6 +40,8 @@ func TestSessionPolicyLimits(t *testing.T) {
 		{name: "session policy omits action", inline: []string{allow("sqs:*")}, want: false},
 		{name: "resource policy names session", inline: []string{allow("sqs:*")},
 			resource: []string{resource(session)}, want: true},
+		{name: "resource policy names session but session denies", inline: []string{deny},
+			resource: []string{resource(session)}, want: false},
 		{name: "resource policy names other", inline: []string{allow("sqs:*")},
 			resource: []string{resource(other)}, want: false},
 	}

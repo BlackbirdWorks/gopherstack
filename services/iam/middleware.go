@@ -467,12 +467,85 @@ func enforceIAMPolicy(c *echo.Context, next echo.HandlerFunc, backend Enforcemen
 		accountID = condCtx.PrincipalAccount
 	}
 
+	req := authRequest{
+		who:    callerIdentity{policyDocs: policyDocs, boundaryDoc: boundaryDoc, condCtx: condCtx, name: callerName},
+		action: action, accountID: accountID, region: region,
+	}
+
+	checks := requestChecksFromProviders(r, cfg.ActionExtractors, accountID, region)
+	if len(checks) == 0 {
+		_, err := cfg.authorize(c, next, backend, req, scope, true)
+
+		return err
+	}
+
+	req.multi = true
+
+	for i, check := range checks {
+		if done, err := cfg.authorize(c, next, backend, req, check, i == len(checks)-1); done {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// callerIdentity is the resolved caller's policy inputs for one request.
+type callerIdentity struct {
+	condCtx     ConditionContext
+	boundaryDoc string
+	name        string
+	policyDocs  []string
+}
+
+// authRequest is one request's authorization inputs; multi marks a request authorized in several checks.
+type authRequest struct {
+	action    string
+	accountID string
+	region    string
+	who       callerIdentity
+	multi     bool
+}
+
+type scopeDecision struct {
+	scpMsg        string
+	action        string
+	matchResource string
+	condCtx       ConditionContext
+	dec           requestDecision
+}
+
+// authorize decides one scope; done reports that the response was written (the last check, or a denial).
+func (cfg EnforcementConfig) authorize(
+	c *echo.Context, next echo.HandlerFunc, backend EnforcementBackend, req authRequest,
+	scope RequestScope, last bool,
+) (bool, error) {
+	res := cfg.decideScope(c.Request(), backend, req, scope)
+	cfg.record(c, res.dec, res.action, res.matchResource, res.condCtx.PrincipalARN, req.who.name)
+
+	if !last && res.dec.allow {
+		return false, nil
+	}
+
+	return true, cfg.finish(c, next, res.dec, scope, res.scpMsg, req.who.name, res.action, res.matchResource)
+}
+
+func (cfg EnforcementConfig) decideScope(
+	r *http.Request, backend EnforcementBackend, req authRequest, scope RequestScope,
+) scopeDecision {
+	ctx := r.Context()
+	who := req.who
+
 	resourceARN := cmp.Or(
-		extractProviderResourceARN(r, cfg.ActionExtractors, accountID, region),
-		extractResourceARN(r, accountID, region),
+		extractProviderResourceARN(r, cfg.ActionExtractors, req.accountID, req.region),
+		extractResourceARN(r, req.accountID, req.region),
 	)
-	resourceARN, action, condCtx = scope.override(resourceARN, action, condCtx)
+	resourceARN, action, condCtx := scope.override(resourceARN, req.action, who.condCtx)
 	condCtx = withExtraKeys(condCtx, extractProviderConditionKeys(r, cfg.ActionExtractors))
+
+	if req.multi {
+		condCtx = scope.apply(condCtx)
+	}
 
 	resourceDocs := canonicalDocs(collectResourcePolicies(ctx, cfg.ResourceProviders, resourceARN))
 
@@ -482,11 +555,11 @@ func enforceIAMPolicy(c *echo.Context, next echo.HandlerFunc, backend Enforcemen
 	}
 
 	var boundaryDocs []string
-	if boundaryDoc != "" {
-		boundaryDocs = []string{boundaryDoc}
+	if who.boundaryDoc != "" {
+		boundaryDocs = []string{who.boundaryDoc}
 	}
 
-	dec := decideScoped(policyDocs, boundaryDocs, resourceDocs, action, matchResource, condCtx, scope)
+	dec := decideScoped(who.policyDocs, boundaryDocs, resourceDocs, action, matchResource, condCtx, scope)
 
 	dec = applyCallerSessionPolicies(ctx, backend, dec, resourceDocs, action, matchResource, condCtx)
 
@@ -497,13 +570,12 @@ func enforceIAMPolicy(c *echo.Context, next echo.HandlerFunc, backend Enforcemen
 
 	if cfg.Recorder != nil {
 		dec = dec.attribute(backend, attribution{
-			principalArn: condCtx.PrincipalARN, resourceArn: resourceARN, identity: policyDocs, resource: resourceDocs,
+			principalArn: condCtx.PrincipalARN, resourceArn: resourceARN,
+			identity: who.policyDocs, resource: resourceDocs,
 		})
 	}
 
-	cfg.record(c, dec, action, matchResource, condCtx.PrincipalARN, callerName)
-
-	return cfg.finish(c, next, dec, scope, scpMsg, callerName, action, matchResource)
+	return scopeDecision{condCtx: condCtx, dec: dec, scpMsg: scpMsg, action: action, matchResource: matchResource}
 }
 
 // finish lets an allowed (or audited) request through and otherwise writes the denial.

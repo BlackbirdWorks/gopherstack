@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
+	"github.com/blackbirdworks/gopherstack/services/iam"
 )
 
 const (
@@ -18,6 +20,10 @@ const (
 	encCtxKeyPrefix         = "kms:encryptioncontext:"
 	encCtxKeysKey           = "kms:encryptioncontextkeys"
 	encCtxKeysSeparator     = ","
+	grantOperationsKey      = "kms:grantoperations"
+	targetPrefix            = "TrentService."
+	targetCreateGrant       = targetPrefix + opCreateGrant
+	targetReEncrypt         = targetPrefix + "ReEncrypt"
 	arnSplitParts           = 6
 )
 
@@ -45,7 +51,7 @@ func (b *InMemoryBackend) KeyPolicyWithGrants(ctx context.Context, keyID string)
 	}
 
 	for _, g := range grants {
-		if st := grantStatement(g); st != nil {
+		for _, st := range grantStatements(g) {
 			stmts = append(stmts, st)
 		}
 	}
@@ -82,28 +88,81 @@ func (b *InMemoryBackend) grantsForKey(ctx context.Context, keyID string) ([]*Gr
 	return out, nil
 }
 
-// grantStatement renders g for IAM principals only: the evaluator ignores Principal, so the grantee is
+// carriesEncryptionContext reports whether a grant operation takes an encryption context.
+func carriesEncryptionContext(op string) bool {
+	switch op {
+	case "Decrypt", "Encrypt", "GenerateDataKey", "GenerateDataKeyWithoutPlaintext",
+		"GenerateDataKeyPair", "GenerateDataKeyPairWithoutPlaintext", "ReEncryptFrom", "ReEncryptTo":
+		return true
+	default:
+		return false
+	}
+}
+
+// grantStatements renders g for IAM principals only: the evaluator ignores Principal, so the grantee is
 // pinned by an aws:PrincipalArn condition. Service-principal grants are not evaluated here because
 // service-to-service calls never pass through the enforcement middleware.
-func grantStatement(g *Grant) map[string]any {
+//
+// Encryption-context constraints bind only the operations that carry a context. CreateGrant is limited to
+// child grants whose operations and constraints stay within g, so a grant cannot delegate more than it holds.
+func grantStatements(g *Grant) []map[string]any {
 	if g.GranteePrincipal == "" {
 		return nil
 	}
 
-	actions := make([]string, 0, len(g.Operations))
+	var ctxOps, plainOps, createOps []string
+
 	for _, op := range g.Operations {
-		actions = append(actions, "kms:"+op)
+		switch {
+		case op == opCreateGrant:
+			createOps = append(createOps, "kms:"+op)
+		case carriesEncryptionContext(op):
+			ctxOps = append(ctxOps, "kms:"+op)
+		default:
+			plainOps = append(plainOps, "kms:"+op)
+		}
 	}
 
-	cond := map[string]any{"ArnLike": map[string]any{"aws:PrincipalArn": granteeArnPatterns(g.GranteePrincipal)}}
-	if eq := grantConditions(g.Constraints); len(eq) > 0 {
-		cond["StringEquals"] = eq
+	eq := grantConditions(g.Constraints)
+	pin := func() map[string]any {
+		return map[string]any{"ArnLike": map[string]any{"aws:PrincipalArn": granteeArnPatterns(g.GranteePrincipal)}}
 	}
 
-	return map[string]any{
-		"Sid": "grant-" + g.GrantID, "Effect": "Allow", "Principal": map[string]any{"AWS": g.GranteePrincipal},
-		"Action": actions, "Resource": "*", "Condition": cond,
+	build := func(suffix string, actions []string, cond map[string]any) map[string]any {
+		return map[string]any{
+			"Sid": "grant-" + g.GrantID + suffix, "Effect": "Allow",
+			"Principal": map[string]any{"AWS": g.GranteePrincipal},
+			"Action":    actions, "Resource": "*", "Condition": cond,
+		}
 	}
+
+	var out []map[string]any
+
+	if len(plainOps) > 0 {
+		out = append(out, build("", plainOps, pin()))
+	}
+
+	if len(ctxOps) > 0 {
+		cond := pin()
+		if len(eq) > 0 {
+			cond["StringEquals"] = eq
+		}
+
+		out = append(out, build("-ctx", ctxOps, cond))
+	}
+
+	if len(createOps) > 0 {
+		cond := pin()
+		cond["ForAllValues:StringEquals"] = map[string]any{grantOperationsKey: g.Operations}
+
+		if len(eq) > 0 {
+			cond["StringEquals"] = eq
+		}
+
+		out = append(out, build("-create", createOps, cond))
+	}
+
+	return out
 }
 
 // granteeArnPatterns lets a role grantee match its assumed-role sessions.
@@ -160,35 +219,106 @@ func (h *Handler) MayHaveConditionKeys(r *http.Request) bool {
 
 // IAMConditionKeys exposes the request's EncryptionContext as kms:EncryptionContext:<key> condition
 // keys (and the sorted key list as kms:EncryptionContextKeys) for IAM policy and grant evaluation.
+// CreateGrant also exposes its Operations as kms:GrantOperations and its constraint context as the
+// same encryption-context keys, so a grant that authorizes CreateGrant can bound the child grant.
 func (h *Handler) IAMConditionKeys(r *http.Request) map[string]string {
 	if !h.MayHaveConditionKeys(r) || r.Body == nil {
 		return nil
 	}
 
+	var req iamRequestBody
+	if !readIAMBody(r, &req) {
+		return nil
+	}
+
+	if r.Header.Get("X-Amz-Target") == targetCreateGrant {
+		return grantRequestKeys(&req)
+	}
+
+	return contextKeys(req.EncryptionContext)
+}
+
+// iamRequestBody is the part of a KMS request the IAM layer reads.
+type iamRequestBody struct {
+	Constraints                  *GrantConstraints `json:"Constraints"`
+	EncryptionContext            map[string]string `json:"EncryptionContext"`
+	SourceEncryptionContext      map[string]string `json:"SourceEncryptionContext"`
+	DestinationEncryptionContext map[string]string `json:"DestinationEncryptionContext"`
+	SourceKeyID                  string            `json:"SourceKeyId"`
+	DestinationKeyID             string            `json:"DestinationKeyId"`
+	Operations                   []string          `json:"Operations"`
+	CiphertextBlob               []byte            `json:"CiphertextBlob"`
+}
+
+// readIAMBody parses the request body into req and leaves the body readable for the handler.
+func readIAMBody(r *http.Request, req *iamRequestBody) bool {
 	head, err := io.ReadAll(io.LimitReader(r.Body, grantConditionBodyLimit))
 	r.Body = struct {
 		io.Reader
 		io.Closer
 	}{io.MultiReader(bytes.NewReader(head), r.Body), r.Body}
 
-	if err != nil {
-		return nil
-	}
+	return err == nil && json.Unmarshal(head, req, jsonx.V1()) == nil
+}
 
-	var req struct {
-		EncryptionContext map[string]string `json:"EncryptionContext"`
-	}
-
-	if json.Unmarshal(head, &req, jsonx.V1()) != nil {
-		return nil
-	}
-
-	keys := make(map[string]string, len(req.EncryptionContext)+1)
-	for k, v := range req.EncryptionContext {
+func contextKeys(ec map[string]string) map[string]string {
+	keys := make(map[string]string, len(ec)+1)
+	for k, v := range ec {
 		keys[encCtxKeyPrefix+strings.ToLower(k)] = v
 	}
 
-	keys[encCtxKeysKey] = joinedContextKeys(req.EncryptionContext)
+	keys[encCtxKeysKey] = joinedContextKeys(ec)
 
 	return keys
+}
+
+func grantRequestKeys(req *iamRequestBody) map[string]string {
+	var equals, subset map[string]string
+	if req.Constraints != nil {
+		equals, subset = req.Constraints.EncryptionContextEquals, req.Constraints.EncryptionContextSubset
+	}
+
+	keys := contextKeys(equals)
+	for k, v := range subset {
+		keys[encCtxKeyPrefix+strings.ToLower(k)] = v
+	}
+
+	ops := slices.Clone(req.Operations)
+	sort.Strings(ops)
+	keys[grantOperationsKey] = strings.Join(ops, encCtxKeysSeparator)
+
+	return keys
+}
+
+// IAMRequestChecks splits ReEncrypt into kms:ReEncryptFrom on the source key and kms:ReEncryptTo on
+// the destination, each with its own encryption context.
+func (h *Handler) IAMRequestChecks(r *http.Request, account, region string) []iam.RequestScope {
+	if r.Header.Get("X-Amz-Target") != targetReEncrypt || r.Body == nil {
+		return nil
+	}
+
+	var req iamRequestBody
+	if !readIAMBody(r, &req) {
+		return nil
+	}
+
+	source := req.SourceKeyID
+	if source == "" && len(req.CiphertextBlob) >= keyIDPrefixLen {
+		source = strings.TrimRight(string(req.CiphertextBlob[:keyIDPrefixLen]), "\x00")
+	}
+
+	if source == "" || req.DestinationKeyID == "" {
+		return nil
+	}
+
+	return []iam.RequestScope{
+		{
+			Action: "kms:ReEncryptFrom", ResourceARN: iam.KMSKeyARN(source, region, account),
+			Extra: contextKeys(req.SourceEncryptionContext),
+		},
+		{
+			Action: "kms:ReEncryptTo", ResourceARN: iam.KMSKeyARN(req.DestinationKeyID, region, account),
+			Extra: contextKeys(req.DestinationEncryptionContext),
+		},
+	}
 }

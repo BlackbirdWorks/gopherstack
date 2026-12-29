@@ -23,10 +23,6 @@ func applyCallerSessionPolicies(
 		return dec
 	}
 
-	if resourceNamesSession(resourceDocs, action, resource, condCtx) {
-		return dec
-	}
-
 	docs := p.SessionPolicies
 
 	for _, arn := range p.SessionPolicyArns {
@@ -36,6 +32,10 @@ func applyCallerSessionPolicies(
 		}
 
 		docs = append(slices.Clip(docs), doc)
+	}
+
+	if resourceNamesSession(resourceDocs, action, resource, condCtx) {
+		return denyOnSessionDeny(docs, dec, action, resource, condCtx)
 	}
 
 	return applySessionPolicies(docs, dec, action, resource, condCtx)
@@ -81,6 +81,19 @@ func filterExactPrincipalDoc(doc, principalArn string) string {
 
 		return false
 	})
+}
+
+// denyOnSessionDeny keeps the direct-session grant except where a session policy explicitly denies.
+func denyOnSessionDeny(
+	docs []string, dec requestDecision, action, resource string, condCtx ConditionContext,
+) requestDecision {
+	for _, doc := range docs {
+		if res, match := ExplainPolicies([]string{doc}, action, resource, condCtx); res == EvalExplicitDeny {
+			return requestDecision{reason: reasonImplicitDeny, match: match, explicit: true}
+		}
+	}
+
+	return dec
 }
 
 // applySessionPolicies denies an otherwise allowed request unless every session policy allows it;

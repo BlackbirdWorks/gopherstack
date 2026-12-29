@@ -141,6 +141,21 @@ func (h *S3Handler) getBucketMetadataTableConfiguration(
 	resp.Result.S3TablesDestinationResult.TableArn = stored.S3TablesDestination.TableBucketArn +
 		"/table/aws_s3_metadata/" + stored.S3TablesDestination.TableName
 
+	if p, ok := h.Backend.(interface {
+		MetadataTableARN(ctx context.Context, bucket string) (string, error)
+	}); ok {
+		tableARN, arnErr := p.MetadataTableARN(ctx, bucket)
+		if arnErr != nil {
+			WriteError(ctx, w, r, arnErr)
+
+			return
+		}
+
+		if tableARN != "" {
+			resp.Result.S3TablesDestinationResult.TableArn = tableARN
+		}
+	}
+
 	httputils.WriteXML(ctx, w, http.StatusOK, resp)
 }
 

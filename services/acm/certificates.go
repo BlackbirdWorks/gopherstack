@@ -935,15 +935,16 @@ func matchesAny(values []string, set map[string]struct{}) bool {
 	return false
 }
 
-// CertExists reports whether a certificate with the given ARN exists in the backend.
-// This is used by the handler to validate tag operations.
+// CertExists reports whether the caller's account owns a certificate with the given ARN.
 func (b *InMemoryBackend) CertExists(ctx context.Context, certARN string) bool {
 	region := getRegion(ctx, b.region)
 
 	b.mu.RLock("CertExists")
 	defer b.mu.RUnlock()
 
-	return b.certs.Has(regionKey(region, certARN))
+	_, ok := b.certFor(ctx, region, certARN)
+
+	return ok
 }
 
 // AddInUseBy records that a resource ARN is using the certificate. It is a no-op

@@ -134,6 +134,8 @@ type InMemoryBackend struct {
 	// SetServiceContext when the handler wires in the real service context.
 	serviceCtx     context.Context
 	metadataTables MetadataTableProvisioner
+	// metadataMu serializes metadata configuration changes with their table provisioning and release.
+	metadataMu *lockmetrics.RWMutex
 	// uploadsByBucket is a secondary index replacing the old
 	// bucket->uploadID->*StoredMultipartUpload nesting for the "all uploads in
 	// bucket X" access pattern (ListMultipartUploads, janitor cleanup,
@@ -258,6 +260,7 @@ func NewInMemoryBackend(compressor Compressor) *InMemoryBackend {
 		compressor:      compressor,
 		defaultRegion:   defaultRegionName,
 		mu:              lockmetrics.New("s3"),
+		metadataMu:      lockmetrics.New("s3.metadata"),
 		serviceCtx:      ctx,
 		serviceCancel:   cancel,
 		expressSessions: safemap.New[string, expressSession]("s3.expressSessions"),

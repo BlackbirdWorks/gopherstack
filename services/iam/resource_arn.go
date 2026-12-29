@@ -91,6 +91,16 @@ func (a *RegisterableActionExtractor) IAMConditionKeys(r *http.Request) map[stri
 	return ce.IAMConditionKeys(r)
 }
 
+// IAMRequestChecks delegates to the wrapped service when it implements RequestChecker and owns the request.
+func (a *RegisterableActionExtractor) IAMRequestChecks(r *http.Request, account, region string) []RequestScope {
+	rc, ok := a.Service.(RequestChecker)
+	if !ok || a.IAMAction(r) == "" {
+		return nil
+	}
+
+	return rc.IAMRequestChecks(r, account, region)
+}
+
 func extractProviderResourceARN(r *http.Request, extractors []ActionExtractor, account, region string) string {
 	for _, e := range extractors {
 		re, ok := e.(ResourceARNExtractor)
@@ -182,6 +192,11 @@ func extractDynamoDBResourceARN(tableName, region, accountID string) string {
 	}
 
 	return arn.Build("dynamodb", region, accountID, "table/"+tableName)
+}
+
+// KMSKeyARN is the key ARN a KMS KeyId, key ARN or alias names in region and account.
+func KMSKeyARN(keyID, region, accountID string) string {
+	return extractKMSResourceARN(keyID, region, accountID)
 }
 
 func extractKMSResourceARN(keyID, region, accountID string) string {

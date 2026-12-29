@@ -357,6 +357,14 @@ func (b *InMemoryBackend) ListAllPolicies() []Policy {
 
 // ManagedPolicyDocument returns the default-version document of a managed policy.
 func (b *InMemoryBackend) ManagedPolicyDocument(policyArn string) (string, bool) {
+	if target, remote := b.routeARN(policyArn); remote {
+		if target == nil {
+			return "", false
+		}
+
+		return target.ManagedPolicyDocument(policyArn)
+	}
+
 	b.mu.RLock("ManagedPolicyDocument")
 	defer b.mu.RUnlock()
 

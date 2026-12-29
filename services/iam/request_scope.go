@@ -36,6 +36,25 @@ type RequestScoper interface {
 	IAMRequestScope(r *http.Request) (RequestScope, bool)
 }
 
+// RequestChecker is an optional ActionExtractor capability for a request that needs several
+// authorizations, each named by a scope with a ResourceARN and Action (kms:ReEncrypt needs
+// ReEncryptFrom on the source key and ReEncryptTo on the destination); every check must allow.
+type RequestChecker interface {
+	IAMRequestChecks(r *http.Request, account, region string) []RequestScope
+}
+
+func requestChecksFromProviders(r *http.Request, extractors []ActionExtractor, account, region string) []RequestScope {
+	for _, ae := range extractors {
+		if rc, ok := ae.(RequestChecker); ok {
+			if checks := rc.IAMRequestChecks(r, account, region); len(checks) > 0 {
+				return checks
+			}
+		}
+	}
+
+	return nil
+}
+
 func requestScopeFromProviders(r *http.Request, extractors []ActionExtractor) (RequestScope, bool) {
 	for _, ae := range extractors {
 		if rs, ok := ae.(RequestScoper); ok {

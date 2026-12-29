@@ -2,6 +2,8 @@ package kms_test
 
 import (
 	"context"
+	"encoding/json/v2"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -18,6 +20,8 @@ import (
 	"github.com/blackbirdworks/gopherstack/services/kms"
 )
 
+const grantGranteeArn = "arn:aws:iam::000000000000:user/grantee"
+
 type grantPolicyProvider struct{ b *kms.InMemoryBackend }
 
 func (p grantPolicyProvider) GetResourcePolicy(ctx context.Context, keyARN string) (string, error) {
@@ -32,7 +36,7 @@ func TestGrantAsAuthorizationSource(t *testing.T) {
 	t.Parallel()
 
 	const (
-		granteeArn = "arn:aws:iam::000000000000:user/grantee"
+		granteeArn = grantGranteeArn
 		adminArn   = "arn:aws:iam::000000000000:user/admin"
 	)
 
@@ -41,12 +45,16 @@ func TestGrantAsAuthorizationSource(t *testing.T) {
 		name        string
 		action      string
 		body        string
+		wantErr     string
 		ops         []string
 		wantStatus  int
 	}{
-		{name: "no grant", action: "Encrypt", wantStatus: http.StatusBadRequest},
+		{name: "no grant", action: "Encrypt", wantStatus: http.StatusBadRequest, wantErr: "AccessDeniedException"},
 		{name: "granted op", action: "Encrypt", ops: []string{"Encrypt"}, wantStatus: http.StatusOK},
-		{name: "other op", action: "Decrypt", ops: []string{"Encrypt"}, wantStatus: http.StatusBadRequest},
+		{
+			name: "other op", action: "Decrypt", ops: []string{"Encrypt"},
+			wantStatus: http.StatusBadRequest, wantErr: "AccessDeniedException",
+		},
 		{
 			name: "subset match", action: "Encrypt", ops: []string{"Encrypt"},
 			constraints: &kms.GrantConstraints{EncryptionContextSubset: map[string]string{"a": "1"}},
@@ -55,7 +63,8 @@ func TestGrantAsAuthorizationSource(t *testing.T) {
 		{
 			name: "subset mismatch", action: "Encrypt", ops: []string{"Encrypt"},
 			constraints: &kms.GrantConstraints{EncryptionContextSubset: map[string]string{"a": "1"}},
-			body:        `"EncryptionContext":{"a":"2"},`, wantStatus: http.StatusBadRequest,
+			body:        `"EncryptionContext":{"a":"2"},`,
+			wantStatus:  http.StatusBadRequest, wantErr: "AccessDeniedException",
 		},
 		{
 			name: "equals exact", action: "Encrypt", ops: []string{"Encrypt"},
@@ -65,7 +74,8 @@ func TestGrantAsAuthorizationSource(t *testing.T) {
 		{
 			name: "equals extra key", action: "Encrypt", ops: []string{"Encrypt"},
 			constraints: &kms.GrantConstraints{EncryptionContextEquals: map[string]string{"a": "1"}},
-			body:        `"EncryptionContext":{"a":"1","b":"2"},`, wantStatus: http.StatusBadRequest,
+			body:        `"EncryptionContext":{"a":"1","b":"2"},`,
+			wantStatus:  http.StatusBadRequest, wantErr: "AccessDeniedException",
 		},
 	}
 
@@ -92,45 +102,72 @@ func TestGrantAsAuthorizationSource(t *testing.T) {
 				require.NoError(t, err)
 			}
 
-			iamBackend := newMockKMSIAMBackend()
-			iamBackend.users["grantee"] = &iam.User{UserName: "grantee", Arn: granteeArn}
-			iamBackend.keyMap["AKIAGRANTEE"] = "grantee"
-
-			e := echo.New()
-			e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
-				return func(c *echo.Context) error {
-					req := c.Request()
-					c.SetRequest(req.WithContext(awsmeta.Set(req.Context(), awsmeta.FromRequest(req, "us-east-1"))))
-
-					return next(c)
-				}
-			})
-			e.Use(iam.EnforcementMiddleware(iamBackend, iam.EnforcementConfig{
-				Global:            config.NewGlobalConfig("000000000000", "us-east-1", 0, 0, true, 0),
-				ResourceProviders: []iam.ResourcePolicyProvider{grantPolicyProvider{b}},
-				ActionExtractors:  []iam.ActionExtractor{iam.NewRegisterableActionExtractor(h)},
-			}))
-			e.POST("/", h.Handler())
-
-			srv := httptest.NewServer(e)
-			t.Cleanup(srv.Close)
+			srv := newGrantServer(t, b, h)
 
 			payload := `{` + tt.body + `"KeyId":"` + keyArn + `","Plaintext":"aGk=","CiphertextBlob":"aGk="}`
-			req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/", strings.NewReader(payload))
-			require.NoError(t, err)
-			req.Header.Set("X-Amz-Target", "TrentService."+tt.action)
-			req.Header.Set("Content-Type", "application/x-amz-json-1.1")
-			req.Header.Set(
-				"Authorization",
-				"AWS4-HMAC-SHA256 Credential=AKIAGRANTEE/20260826/us-east-1/kms/aws4_request,"+
-					" SignedHeaders=host, Signature=mock",
-			)
+			status, errType := callGrantServer(t, srv, tt.action, payload)
 
-			resp, err := testclient.New(t).Do(req)
-			require.NoError(t, err)
-			defer resp.Body.Close()
-
-			assert.Equal(t, tt.wantStatus, resp.StatusCode)
+			assert.Equal(t, tt.wantStatus, status)
+			assert.Equal(t, tt.wantErr, errType)
 		})
 	}
+}
+
+func newGrantServer(t *testing.T, b *kms.InMemoryBackend, h *kms.Handler) *httptest.Server {
+	t.Helper()
+
+	iamBackend := newMockKMSIAMBackend()
+	iamBackend.users["grantee"] = &iam.User{UserName: "grantee", Arn: grantGranteeArn}
+	iamBackend.keyMap["AKIAGRANTEE"] = "grantee"
+
+	e := echo.New()
+	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c *echo.Context) error {
+			req := c.Request()
+			c.SetRequest(req.WithContext(awsmeta.Set(req.Context(), awsmeta.FromRequest(req, "us-east-1"))))
+
+			return next(c)
+		}
+	})
+	e.Use(iam.EnforcementMiddleware(iamBackend, iam.EnforcementConfig{
+		Global:            config.NewGlobalConfig("000000000000", "us-east-1", 0, 0, true, 0),
+		ResourceProviders: []iam.ResourcePolicyProvider{grantPolicyProvider{b}},
+		ActionExtractors:  []iam.ActionExtractor{iam.NewRegisterableActionExtractor(h)},
+	}))
+	e.POST("/", h.Handler())
+
+	srv := httptest.NewServer(e)
+	t.Cleanup(srv.Close)
+
+	return srv
+}
+
+func callGrantServer(t *testing.T, srv *httptest.Server, action, payload string) (int, string) {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/", strings.NewReader(payload))
+	require.NoError(t, err)
+	req.Header.Set("X-Amz-Target", "TrentService."+action)
+	req.Header.Set("Content-Type", "application/x-amz-json-1.1")
+	req.Header.Set(
+		"Authorization",
+		"AWS4-HMAC-SHA256 Credential=AKIAGRANTEE/20260826/us-east-1/kms/aws4_request,"+
+			" SignedHeaders=host, Signature=mock",
+	)
+
+	resp, err := testclient.New(t).Do(req)
+	require.NoError(t, err)
+
+	defer resp.Body.Close()
+
+	var out struct {
+		Type string `json:"__type"`
+	}
+
+	raw, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+
+	_ = json.Unmarshal(raw, &out)
+
+	return resp.StatusCode, out.Type[strings.LastIndex(out.Type, "#")+1:]
 }
