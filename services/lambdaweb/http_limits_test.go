@@ -208,14 +208,21 @@ func TestDataPlane_RequestBodyIsBounded(t *testing.T) {
 	const over = 33 << 20
 
 	tests := []struct {
-		name   string
-		length int64
-		bytes  int64
-		status int
-		calls  int32
+		name      string
+		length    int64
+		bytes     int64
+		status    int
+		calls     int32
+		wantClose bool
 	}{
-		{name: "declared too large", length: over, bytes: 0, status: http.StatusRequestEntityTooLarge},
-		{name: "chunked too large", length: -1, bytes: over, status: http.StatusRequestEntityTooLarge},
+		{
+			name: "declared too large", length: over, bytes: 0, status: http.StatusRequestEntityTooLarge,
+			wantClose: true,
+		},
+		{
+			name: "chunked too large", length: -1, bytes: over, status: http.StatusRequestEntityTooLarge,
+			wantClose: true,
+		},
 		{name: "chunked within bound", length: -1, bytes: 10, status: http.StatusOK, calls: 1},
 	}
 
@@ -239,6 +246,8 @@ func TestDataPlane_RequestBodyIsBounded(t *testing.T) {
 			require.True(t, env.backend.ServeEndpoint(w, r))
 			assert.Equal(t, tc.status, w.Code)
 			assert.Equal(t, tc.calls, up.calls.Load())
+			assert.Equal(t, tc.wantClose, w.Header().Get("Connection") == "close",
+				"a rejected body closes the connection so the server does not wait to drain it")
 		})
 	}
 }

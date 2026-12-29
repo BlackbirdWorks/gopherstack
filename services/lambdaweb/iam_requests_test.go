@@ -1,6 +1,7 @@
 package lambdaweb_test
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -72,14 +73,34 @@ func TestHandler_IAMResourceARN(t *testing.T) {
 	esc := url.PathEscape(appARN)
 	euApp := "arn:aws:lambda:eu-west-1:" + testAccountID + ":web-function/app"
 
+	otherARN := "arn:aws:lambda:" + testRegion + ":111111111111:web-function/app"
+
 	tests := []struct {
-		name   string
-		method string
-		path   string
-		region string
-		want   string
+		name      string
+		method    string
+		path      string
+		region    string
+		principal string
+		want      string
 	}{
 		{name: "function by name", method: http.MethodGet, path: apiRoot + "app", want: appARN},
+		{
+			name: "name resolves in the backend account", method: http.MethodGet, path: apiRoot + "app",
+			principal: "222222222222", want: appARN,
+		},
+		{
+			name: "revision by name resolves in the backend account", method: http.MethodGet,
+			path: apiRoot + "app/revisions/r1", principal: "222222222222", want: appARN + "/revision/r1",
+		},
+		{
+			name: "arn keeps its own account", method: http.MethodGet, path: apiRoot + url.PathEscape(otherARN),
+			principal: "222222222222", want: otherARN,
+		},
+		{
+			name: "endpoint arn keeps its own account", method: http.MethodGet,
+			path: apiRoot + url.PathEscape(otherARN) + "/endpoints/prod", principal: "222222222222",
+			want: otherARN + "/endpoint/prod",
+		},
 		{
 			name: "revision by function arn", method: http.MethodGet, path: apiRoot + esc + "/revisions/r1",
 			want: appARN + "/revision/r1",
@@ -112,7 +133,68 @@ func TestHandler_IAMResourceARN(t *testing.T) {
 			}
 
 			require.NotEmpty(t, tc.want)
-			assert.Equal(t, tc.want, h.IAMResourceARN(req, testAccountID, testRegion))
+			principal := tc.principal
+			if principal == "" {
+				principal = testAccountID
+			}
+
+			assert.Equal(t, tc.want, h.IAMResourceARN(req, principal, testRegion))
+		})
+	}
+}
+
+const (
+	aliasRef = "alias/app-key"
+	canonKey = "arn:aws:kms:us-east-1:" + testAccountID + ":key/11111111-2222-3333-4444-555555555555"
+)
+
+type aliasKeys struct{}
+
+func (aliasKeys) CheckKey(context.Context, string, string) error { return nil }
+
+func (aliasKeys) ResolveKey(_ context.Context, _, ref string) (string, error) {
+	if ref == aliasRef {
+		return canonKey, nil
+	}
+
+	return ref, nil
+}
+
+func TestHandler_IAMRequestChecksAuthorizeCanonicalKey(t *testing.T) {
+	t.Parallel()
+
+	body := `{"functionName":"app","revisionConfig":{"kmsKeyArn":"` + aliasRef + `"}}`
+
+	tests := []struct {
+		name string
+		keys lambdaweb.KeyChecker
+		want string
+	}{
+		{name: "alias resolves to the key", keys: aliasKeys{}, want: canonKey},
+		{name: "no resolver keeps the reference", keys: okKeys{}, want: aliasRef},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := lambdaweb.NewInMemoryBackend(testAccountID)
+			b.SetKeyChecker(tc.keys)
+
+			h := lambdaweb.NewHandler(b)
+			h.AccountID, h.DefaultRegion = testAccountID, testRegion
+
+			req := httptest.NewRequest(http.MethodPut, apiRoot, strings.NewReader(body))
+
+			var got []string
+
+			for _, c := range h.IAMRequestChecks(req, testAccountID, testRegion) {
+				if strings.HasPrefix(c.Action, "kms:") {
+					got = append(got, c.ResourceARN)
+				}
+			}
+
+			assert.Equal(t, []string{tc.want, tc.want, tc.want}, got)
 		})
 	}
 }

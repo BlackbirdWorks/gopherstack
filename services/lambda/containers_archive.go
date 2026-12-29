@@ -87,7 +87,22 @@ func (b *InMemoryBackend) startArchiveContainer(
 
 	b.applyArchiveDockerFlags(ctx, &spec)
 
-	return b.docker.CreateAndStart(ctx, spec)
+	if srv == nil || fn.PackageType == PackageTypeZip {
+		return b.docker.CreateAndStart(ctx, spec)
+	}
+
+	srv.exts.holdInit()
+
+	containerID, err := b.docker.CreateAndStart(ctx, spec)
+	if err != nil {
+		srv.exts.releaseInit()
+
+		return containerID, err
+	}
+
+	b.startImageExtensions(ctx, srv, containerID)
+
+	return containerID, nil
 }
 
 // fillCode sets the image and code archive for fn's package type.

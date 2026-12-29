@@ -504,6 +504,9 @@ func (c *Client) execRun(ctx context.Context, run execRun) (int, error) {
 
 	defer attached.Close()
 
+	stop := context.AfterFunc(ctx, attached.Close)
+	defer stop()
+
 	if run.stdin != nil {
 		go relayStdin(run.stdin, &attached.HijackedResponse)
 	}

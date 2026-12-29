@@ -9,10 +9,14 @@
 | --- | --- |
 | PARITY entries audited | 37 (37 ok) |
 | Feature families | 10 (10 ok) |
-| Known gaps | none |
+| Known gaps | 1 |
 | Structural gaps (can't be emulated) | 1 |
 | Deferred items | 0 |
 | Resource leaks | clean |
+
+### Known gaps
+
+- aws-sdk integrations not served (bd gopherstack-wdw): cloudfront, cloudfrontkeyvaluestore, glacier, iotanalytics, mediastoredata, bedrockagentcore, qldb, qldbsession, s3control, s3tables, timestreamquery and timestreamwrite; each fails SDK request or response parity, uses endpoint discovery or lacks a usable schema, so SFNCallSDK returns "AWS SDK integration is not available for service".
 
 ### Structural gaps
 

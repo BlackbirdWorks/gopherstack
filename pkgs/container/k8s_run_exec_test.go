@@ -17,13 +17,20 @@ var errExecBroken = errors.New("exec broken")
 
 type scriptedExecutor struct {
 	err    error
+	ctx    context.Context //nolint:containedctx // records the call's context to check it ends with the call
 	output string
+	stderr string
 	got    container.ExecRequest
 }
 
-func (s *scriptedExecutor) StreamExec(_ context.Context, req container.ExecRequest) error {
+func (s *scriptedExecutor) StreamExec(ctx context.Context, req container.ExecRequest) error {
+	s.ctx = ctx
 	s.got = req
 	_, _ = req.Stdout.Write([]byte(s.output))
+
+	if req.Stderr != nil {
+		_, _ = req.Stderr.Write([]byte(s.stderr))
+	}
 
 	return s.err
 }
@@ -36,9 +43,10 @@ func TestKubernetesRuntime_ExecRunsInFunctionContainer(t *testing.T) {
 		wantErr  error
 		name     string
 		output   string
+		stderr   string
 		wantCode int
 	}{
-		{name: "success", output: "out"},
+		{name: "success", output: "out", stderr: "diag"},
 		{name: "exit status", output: "x", err: utilexec.CodeExitError{Err: errExecBroken, Code: 3}, wantCode: 3},
 		{name: "transport error", err: errExecBroken, wantErr: errExecBroken},
 	}
@@ -47,7 +55,7 @@ func TestKubernetesRuntime_ExecRunsInFunctionContainer(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			ex := &scriptedExecutor{output: tc.output, err: tc.err}
+			ex := &scriptedExecutor{output: tc.output, stderr: tc.stderr, err: tc.err}
 			rt, _ := newK8s(t, nil, container.KubernetesConfig{Executor: ex})
 
 			res, err := rt.Exec(t.Context(), "pod-1", []string{"ls"})
@@ -59,6 +67,8 @@ func TestKubernetesRuntime_ExecRunsInFunctionContainer(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, tc.output, res.Stdout)
+			assert.Equal(t, tc.stderr, res.Stderr, "stderr is kept apart from stdout")
+			require.Error(t, ex.ctx.Err(), "the exec context ends with the call so no resize worker lingers")
 			assert.Equal(t, tc.wantCode, res.ExitCode)
 			assert.Equal(t, "pod-1", ex.got.Pod)
 			assert.Equal(t, []string{"ls"}, ex.got.Command)

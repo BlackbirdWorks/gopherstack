@@ -35,6 +35,9 @@ func TestSDKIntegration_DocumentedServiceNamesAndPrefixes(t *testing.T) {
 			map[string]any{"ProductCode": "p"}, "marketplaceentitlement", "marketplaceentitlement", "getEntitlements",
 			"MarketplaceEntitlement.",
 		},
+		{nil, "iotwireless", "iotwireless", "listDestinations", "IotWireless."},
+		{nil, "fsx", "fsx", "describeFileSystems", "FSx."},
+		{nil, "resiliencehub", "resiliencehub", "listApps", "Resiliencehub."},
 		{nil, "module key still works", "configservice", "describeConfigurationRecorders", "Config."},
 	}
 

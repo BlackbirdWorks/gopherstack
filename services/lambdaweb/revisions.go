@@ -162,10 +162,7 @@ func (b *InMemoryBackend) ListWebFunctionRevisions(
 
 	for _, rev := range b.revisionsOfLocked(r, name) {
 		if matchesFilters(opts.Filters, map[string]string{filterState: rev.State}) {
-			cp, revealErr := b.revealForRead(rev)
-			if revealErr != nil {
-				return page.Page[*Revision]{}, revealErr
-			}
+			cp, _ := b.revealLocked(rev) // the list is metadata: an unavailable key only leaves the environment out
 
 			all = append(all, cp)
 		}

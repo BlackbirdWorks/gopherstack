@@ -42,7 +42,7 @@ func listLayerExtensions(layerDir string) []string {
 
 	for _, e := range entries {
 		info, infoErr := e.Info()
-		if infoErr == nil && info.Mode().IsRegular() && info.Mode().Perm()&executableBits != 0 {
+		if infoErr == nil && launchable(e.Name()) && info.Mode().IsRegular() && info.Mode().Perm()&executableBits != 0 {
 			out = append(out, e.Name())
 		}
 	}
@@ -64,7 +64,7 @@ func effectiveExtensions(zips [][]byte) []string {
 
 		for _, f := range zr.File {
 			name, ok := strings.CutPrefix(path.Clean(strings.ReplaceAll(f.Name, "\\", "/")), extensionsDir+"/")
-			if !ok || name == "" || strings.Contains(name, "/") || !f.Mode().IsRegular() {
+			if !ok || !launchable(name) || !f.Mode().IsRegular() {
 				continue
 			}
 
@@ -122,4 +122,9 @@ func wrapWithExtensionLauncher(spec *container.Spec, layerMount string) {
 	}
 
 	spec.Entrypoint = append([]string{shellPath, extensionLauncherPath}, inner...)
+}
+
+// launchable reports whether the launcher's /opt/extensions/* glob would pick name: one path segment, no dotfile.
+func launchable(name string) bool {
+	return name != "" && !strings.Contains(name, "/") && !strings.HasPrefix(name, ".")
 }

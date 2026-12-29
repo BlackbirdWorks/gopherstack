@@ -34,6 +34,7 @@ data:
   CONTAINER_RUNTIME: "kubernetes"
   CONTAINER_K8S_NAMESPACE: "ns"
   CONTAINER_K8S_FETCH_IMAGE: "busybox:1.37.0"
+  CONTAINER_K8S_CLUSTER_DOMAIN: "cluster.local"
   CONTAINER_K8S_CODE_PORT: "4599"
 ---
 # Source: gopherstack/templates/rbac.yaml
@@ -124,7 +125,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: 8eb27f68526bcccb7e762dbe9bfe28e93b1e893109b156d94b0ade54de8f278f
+        checksum/config: 9f11b7251509690e1c9494f01b3dec9d54669412a23df282bf7f376d6006ddbb
       labels:
         app.kubernetes.io/name: gopherstack
         app.kubernetes.io/instance: rel

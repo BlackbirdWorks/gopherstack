@@ -34,11 +34,15 @@ const (
 	// EnvK8sFetchImage is the image of the initContainer that downloads and unpacks archives.
 	EnvK8sFetchImage = "CONTAINER_K8S_FETCH_IMAGE"
 
-	defaultK8sCodePort   = 4599
-	defaultK8sFetchImage = "busybox:1.37.0"
-	defaultK8sStartWait  = 5 * time.Minute
-	k8sNamespaceFile     = "/var/run/secrets/kubernetes.io/serviceaccount/namespace"
-	k8sShutdownWait      = 5 * time.Second
+	// EnvK8sClusterDomain is the cluster's DNS domain, used for the search paths of Pods with injected DNS.
+	EnvK8sClusterDomain = "CONTAINER_K8S_CLUSTER_DOMAIN"
+
+	defaultK8sClusterDomain = "cluster.local"
+	defaultK8sCodePort      = 4599
+	defaultK8sFetchImage    = "busybox:1.37.0"
+	defaultK8sStartWait     = 5 * time.Minute
+	k8sNamespaceFile        = "/var/run/secrets/kubernetes.io/serviceaccount/namespace"
+	k8sShutdownWait         = 5 * time.Second
 )
 
 // ErrK8sUnsupported is returned for operations a Pod cannot offer.
@@ -62,6 +66,7 @@ type KubernetesConfig struct {
 	Namespace     string
 	AdvertiseHost string
 	FetchImage    string
+	ClusterDomain string
 	CodePort      int
 	StartTimeout  time.Duration
 }
@@ -76,6 +81,7 @@ type KubernetesRuntime struct {
 	restCfg    *rest.Config
 	ns         string
 	fetchImage string
+	domain     string
 	inject     *Injection
 	codeCfg    KubernetesConfig
 	start      time.Duration
@@ -86,6 +92,7 @@ func (c KubernetesConfig) withEnv() KubernetesConfig {
 	c.Namespace = firstNonEmpty(c.Namespace, os.Getenv(EnvK8sNamespace))
 	c.AdvertiseHost = firstNonEmpty(c.AdvertiseHost, os.Getenv(EnvK8sAdvertiseHost))
 	c.FetchImage = firstNonEmpty(c.FetchImage, os.Getenv(EnvK8sFetchImage), defaultK8sFetchImage)
+	c.ClusterDomain = firstNonEmpty(c.ClusterDomain, os.Getenv(EnvK8sClusterDomain), defaultK8sClusterDomain)
 
 	if c.CodePort == 0 {
 		if p, err := strconv.Atoi(os.Getenv(EnvK8sCodePort)); err == nil {
@@ -147,6 +154,7 @@ func newKubernetesRuntime(cfg Config) (*KubernetesRuntime, error) {
 		exec:       kc.Executor,
 		ns:         ns,
 		fetchImage: kc.FetchImage,
+		domain:     kc.ClusterDomain,
 		inject:     cfg.Injection,
 		start:      kc.StartTimeout,
 	}, nil

@@ -75,6 +75,28 @@ type KeyChecker interface {
 	CheckKey(ctx context.Context, region, keyARN string) error
 }
 
+// KeyResolver is implemented by a KeyChecker that can turn a key reference (key id, alias name or ARN) into the
+// canonical key ARN, so authorization is evaluated against the key rather than the alias that names it.
+type KeyResolver interface {
+	ResolveKey(ctx context.Context, region, ref string) (string, error)
+}
+
+// CanonicalKeyARN returns the key ARN ref resolves to, or ref itself when no resolver is wired or it fails; the
+// revision create path then rejects the unusable reference.
+func (b *InMemoryBackend) CanonicalKeyARN(ctx context.Context, region, ref string) string {
+	b.mu.RLock("CanonicalKeyARN")
+	keys := b.keys
+	b.mu.RUnlock()
+
+	if res, ok := keys.(KeyResolver); ok && ref != "" {
+		if resolved, err := res.ResolveKey(ctx, region, ref); err == nil && resolved != "" {
+			return resolved
+		}
+	}
+
+	return ref
+}
+
 var (
 	errCannotAssumeRole = errors.New("lambda could not assume the execution role")
 	errKMSDecryption    = errors.New("lambda could not use the KMS key")

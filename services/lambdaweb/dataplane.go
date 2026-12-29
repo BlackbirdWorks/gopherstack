@@ -615,6 +615,7 @@ func readBounded(body io.Reader, declared int64) ([]byte, error) {
 func bodyFailed(ctx context.Context, w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errBodyTooLarge):
+		w.Header().Set("Connection", "close")
 		platformError(w, http.StatusRequestEntityTooLarge, "", "The request body is too large.")
 	case ctx.Err() != nil:
 		upstreamFailed(ctx, w, err)

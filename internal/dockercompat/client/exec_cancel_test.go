@@ -34,6 +34,9 @@ func hangingExecDaemon(t *testing.T, attached chan<- struct{}) *client.Client {
 			_, _ = rw.WriteString("HTTP/1.1 101 UPGRADED\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n")
 			_ = rw.Flush()
 
+			_, _ = rw.Write([]byte{1, 0, 0, 0, 0, 0, 0, 3, 'o', 'u', 't'})
+			_ = rw.Flush()
+
 			attached <- struct{}{}
 
 			_, _ = io.Copy(io.Discard, bufio.NewReader(conn))
@@ -50,6 +53,17 @@ func hangingExecDaemon(t *testing.T, attached chan<- struct{}) *client.Client {
 	return c
 }
 
+type signalWriter struct{ got chan struct{} }
+
+func (w signalWriter) Write(p []byte) (int, error) {
+	select {
+	case w.got <- struct{}{}:
+	default:
+	}
+
+	return len(p), nil
+}
+
 func TestContainerExecStream_CancelClosesAttachment(t *testing.T) {
 	t.Parallel()
 
@@ -58,13 +72,14 @@ func TestContainerExecStream_CancelClosesAttachment(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
+	frame := signalWriter{got: make(chan struct{}, 1)}
 
 	go func() {
-		_, err := c.ContainerExecStream(ctx, "cid", []string{"x"}, io.Discard, io.Discard)
+		_, err := c.ContainerExecStream(ctx, "cid", []string{"x"}, frame, io.Discard)
 		done <- err
 	}()
 
-	<-attached
+	<-frame.got
 	cancel()
 
 	require.Error(t, <-done, "a cancelled exec stops reading instead of waiting for the process")

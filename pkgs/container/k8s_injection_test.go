@@ -23,6 +23,7 @@ func TestKubernetesRuntime_Injection(t *testing.T) {
 	tests := []struct {
 		check   func(*testing.T, corev1.Pod)
 		inject  *container.Injection
+		domain  string
 		name    string
 		spec    container.Spec
 		wantErr bool
@@ -62,6 +63,27 @@ func TestKubernetesRuntime_Injection(t *testing.T) {
 				assert.Equal(t, container.InjectedCAPath, main.VolumeMounts[0].MountPath)
 				assert.Equal(t, "ca.pem", main.VolumeMounts[0].SubPath, "only the CA file is mounted")
 				assert.True(t, main.VolumeMounts[0].ReadOnly)
+			},
+		},
+		{
+			name:   "dns capped at the api limit with injected first",
+			inject: &container.Injection{DNS: []string{"10.0.0.2"}},
+			spec:   container.Spec{Image: "i", DNS: []string{"1.1.1.1", "8.8.8.8", "9.9.9.9"}},
+			check: func(t *testing.T, p corev1.Pod) {
+				t.Helper()
+				assert.Equal(t, []string{"10.0.0.2", "1.1.1.1", "8.8.8.8"}, p.Spec.DNSConfig.Nameservers)
+			},
+		},
+		{
+			name:   "search domains follow the cluster domain",
+			inject: &container.Injection{DNS: []string{"10.0.0.2"}},
+			spec:   container.Spec{Image: "i"},
+			domain: "cluster.internal",
+			check: func(t *testing.T, p corev1.Pod) {
+				t.Helper()
+				assert.Equal(t, []string{
+					testNS + ".svc.cluster.internal", "svc.cluster.internal", "cluster.internal",
+				}, p.Spec.DNSConfig.Searches)
 			},
 		},
 		{
@@ -113,7 +135,7 @@ func TestKubernetesRuntime_Injection(t *testing.T) {
 			cs := fake.NewClientset()
 			rt, err := container.NewRuntime(container.Config{
 				Runtime: container.RuntimeKubernetes, Injection: tt.inject,
-				Kubernetes: &container.KubernetesConfig{Client: cs, Namespace: testNS},
+				Kubernetes: &container.KubernetesConfig{Client: cs, Namespace: testNS, ClusterDomain: tt.domain},
 			})
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = rt.Close() })

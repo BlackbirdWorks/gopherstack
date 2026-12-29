@@ -332,7 +332,7 @@ func (r *KubernetesRuntime) addInjection(pod *corev1.Pod) error {
 	}
 
 	if len(inj.DNS) > 0 {
-		injectDNS(pod, r.ns, inj.DNS)
+		injectDNS(pod, r.ns, r.domain, inj.DNS)
 	}
 
 	if inj.CAFile == "" {
@@ -376,10 +376,14 @@ func (r *KubernetesRuntime) addInjection(pod *corev1.Pod) error {
 	return nil
 }
 
-// injectDNS makes the injected resolvers the Pod's only ones. ClusterFirst would consult cluster DNS before
+// maxPodNameservers is the Kubernetes API limit on dnsConfig.nameservers.
+const maxPodNameservers = 3
+
+// injectDNS makes the injected resolvers the Pod's first ones. ClusterFirst would consult cluster DNS before
 // nameservers added through dnsConfig, so AWS names could resolve around the emulator; DNSPolicy None lets the
-// listed order decide. The cluster search domains are kept so short in-cluster names still expand.
-func injectDNS(pod *corev1.Pod, ns string, servers []string) {
+// listed order decide. The list is capped at the API limit, injected servers first, and the cluster search domains
+// are kept so short in-cluster names still expand.
+func injectDNS(pod *corev1.Pod, ns, domain string, servers []string) {
 	cfg := pod.Spec.DNSConfig
 	if cfg == nil {
 		cfg = &corev1.PodDNSConfig{}
@@ -393,11 +397,11 @@ func injectDNS(pod *corev1.Pod, ns string, servers []string) {
 		}
 	}
 
-	cfg.Nameservers = merged
+	cfg.Nameservers = merged[:min(len(merged), maxPodNameservers)]
 	pod.Spec.DNSConfig = cfg
 	pod.Spec.DNSPolicy = corev1.DNSNone
 
 	if len(cfg.Searches) == 0 {
-		cfg.Searches = []string{ns + ".svc.cluster.local", "svc.cluster.local", "cluster.local"}
+		cfg.Searches = []string{ns + ".svc." + domain, "svc." + domain, domain}
 	}
 }

@@ -209,7 +209,7 @@ Each service links to a page with its audited operations and known gaps, generat
 | [SNS](services/sns/README.md) | A | 34 | 1 structural gap; 1 deferred |
 | [SQS](services/sqs/README.md) | A | 20 | 1 structural gap |
 | [SWF](services/swf/README.md) | A | 39 | clean |
-| [Step Functions](services/stepfunctions/README.md) | A | 37 | 1 structural gap |
+| [Step Functions](services/stepfunctions/README.md) | A | 37 | 1 gap; 1 structural gap |
 | [WorkMail](services/workmail/README.md) | A | 92 | 3 structural gaps |
 
 </details>

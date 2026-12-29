@@ -1,6 +1,7 @@
 package lambdaweb
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -37,18 +38,27 @@ func (h *Handler) requestRegion(r *http.Request) string {
 	return httputils.ExtractRegionFromRequest(r, h.DefaultRegion)
 }
 
-// resolveFunction normalizes a function name or ARN to its Region and name, as the backend does.
-func resolveFunction(ref, region string) (string, string, bool) {
+// owner is the account that holds the web functions: the backend's, which is not the caller's.
+func (h *Handler) owner(principal string) string {
+	if h.AccountID != "" {
+		return h.AccountID
+	}
+
+	return principal
+}
+
+// resolveFunction normalizes a function name or ARN to its Region, owning account and name, as the backend does.
+func resolveFunction(ref, region, owner string) (string, string, string, bool) {
 	if !strings.HasPrefix(ref, "arn:") {
-		return region, ref, true
+		return region, owner, ref, true
 	}
 
 	p, ok := parseWebARN(ref)
 	if !ok || p.kind != "" {
-		return "", "", false
+		return "", "", "", false
 	}
 
-	return p.region, p.function, true
+	return p.region, p.account, p.function, true
 }
 
 // childID normalizes a revision or endpoint reference to its id or name.
@@ -81,12 +91,12 @@ func (h *Handler) IAMResourceARN(r *http.Request, account, _ string) string {
 
 		_ = decode(h.bodyBytes(r), &q)
 
-		return functionARN(region, account, q.FunctionName)
+		return functionARN(region, h.owner(account), q.FunctionName)
 	case opTagResource, opUntagResource, opListTags, opPutResourcePolicy, opGetResourcePolicy, opDeleteResourcePolicy:
 		return t.resource
 	}
 
-	fnRegion, fn, ok := resolveFunction(t.function, region)
+	fnRegion, fnAccount, fn, ok := resolveFunction(t.function, region, h.owner(account))
 	if !ok {
 		return t.function
 	}
@@ -96,19 +106,19 @@ func (h *Handler) IAMResourceARN(r *http.Request, account, _ string) string {
 		return arn.Build(
 			serviceName,
 			fnRegion,
-			account,
+			fnAccount,
 			resFunction+"/"+fn+"/"+resRevision+"/"+childID(t.child, resRevision),
 		)
 	case opGetWebFunctionEndpoint, opUpdateWebFunctionEndpoint, opDeleteWebFunctionEndpoint:
 		return arn.Build(
 			serviceName,
 			fnRegion,
-			account,
+			fnAccount,
 			resFunction+"/"+fn+"/"+resEndpoint+"/"+childID(t.child, resEndpoint),
 		)
 	}
 
-	return functionARN(fnRegion, account, fn)
+	return functionARN(fnRegion, fnAccount, fn)
 }
 
 func (h *Handler) bodyBytes(r *http.Request) []byte {
@@ -168,16 +178,17 @@ func (h *Handler) IAMRequestChecks(r *http.Request, account, _ string) []iamsvc.
 		}
 
 		if rev != nil {
-			extra = revisionChecks(rev)
+			extra = revisionChecks(rev, h.canonicalKey(r.Context(), region))
 		}
 	case opGetWebFunctionRevision:
-		fnRegion, fn, ok := resolveFunction(t.function, region)
+		fnRegion, fnAccount, fn, ok := resolveFunction(t.function, region, h.owner(account))
 		if !ok {
 			return nil
 		}
 
 		if res, found := h.Backend.(revisionKeyResolver); found {
-			if key := res.RevisionKeyARN(fnRegion, account, fn, childID(t.child, resRevision)); key != "" {
+			if key := res.RevisionKeyARN(fnRegion, fnAccount, fn, childID(t.child, resRevision)); key != "" {
+				key = h.canonicalKey(r.Context(), fnRegion)(key)
 				extra = []iamsvc.RequestScope{{Action: "kms:Decrypt", ResourceARN: key}}
 			}
 		}
@@ -209,7 +220,22 @@ func denyAs(action, resource string) func(*echo.Context) error {
 	}
 }
 
-func revisionChecks(rev *revisionConfigDTO) []iamsvc.RequestScope {
+type keyCanonicalizer interface {
+	CanonicalKeyARN(ctx context.Context, region, ref string) string
+}
+
+// canonicalKey returns a function mapping a key reference to its canonical ARN, the identity when the backend
+// cannot resolve keys.
+func (h *Handler) canonicalKey(ctx context.Context, region string) func(string) string {
+	res, ok := h.Backend.(keyCanonicalizer)
+	if !ok {
+		return func(ref string) string { return ref }
+	}
+
+	return func(ref string) string { return res.CanonicalKeyARN(ctx, region, ref) }
+}
+
+func revisionChecks(rev *revisionConfigDTO, canon func(string) string) []iamsvc.RequestScope {
 	var out []iamsvc.RequestScope
 
 	if sc := rev.ServiceConfig; sc != nil {
@@ -235,10 +261,11 @@ func revisionChecks(rev *revisionConfigDTO) []iamsvc.RequestScope {
 	}
 
 	if rev.KmsKeyArn != "" {
+		key := canon(rev.KmsKeyArn)
 		out = append(out,
-			iamsvc.RequestScope{Action: "kms:DescribeKey", ResourceARN: rev.KmsKeyArn},
-			iamsvc.RequestScope{Action: "kms:GenerateDataKey", ResourceARN: rev.KmsKeyArn},
-			iamsvc.RequestScope{Action: "kms:Decrypt", ResourceARN: rev.KmsKeyArn})
+			iamsvc.RequestScope{Action: "kms:DescribeKey", ResourceARN: key},
+			iamsvc.RequestScope{Action: "kms:GenerateDataKey", ResourceARN: key},
+			iamsvc.RequestScope{Action: "kms:Decrypt", ResourceARN: key})
 	}
 
 	return out

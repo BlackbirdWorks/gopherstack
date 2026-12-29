@@ -162,11 +162,8 @@ func startGopherstackForAzureCrossSDK(t *testing.T) []string {
 	out, buildErr := buildCmd.CombinedOutput()
 	require.NoErrorf(t, buildErr, "build gopherstack binary\n--- output ---\n%s", out)
 
-	mainPort := mustFreePort(t)
-	blobPort := mustFreePort(t)
-	queuePort := mustFreePort(t)
-	tablePort := mustFreePort(t)
-	cosmosPort := mustFreePort(t)
+	ports := mustDistinctFreePorts(t, 5)
+	mainPort, blobPort, queuePort, tablePort, cosmosPort := ports[0], ports[1], ports[2], ports[3], ports[4]
 
 	cmd := exec.CommandContext(t.Context(), binPath,
 		"--port", strconv.Itoa(mainPort),
@@ -212,19 +209,29 @@ func mustGoEnvGOMOD(t *testing.T) string {
 	return trimNewline(string(out))
 }
 
-// mustFreePort asks the OS for a free TCP port by binding to :0, then
-// immediately closes the listener so gopherstack can bind it instead. This
-// has an inherent (small) race -- another process could grab the port in
-// between -- but is the standard pattern already used elsewhere in this repo
-// (e.g. pkgs/portalloc's own tests) for ephemeral-port allocation in tests.
-func mustFreePort(t *testing.T) int {
+// mustDistinctFreePorts reserves n ports at once, so no two of them can be the same, and releases them together
+// for gopherstack to bind. A port handed out twice would let one Azure listener answer another's requests.
+func mustDistinctFreePorts(t *testing.T, n int) []int {
 	t.Helper()
 
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err, "allocate ephemeral port")
-	defer ln.Close()
+	ports := make([]int, 0, n)
+	listeners := make([]net.Listener, 0, n)
 
-	return ln.Addr().(*net.TCPAddr).Port
+	defer func() {
+		for _, ln := range listeners {
+			_ = ln.Close()
+		}
+	}()
+
+	for range n {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		require.NoError(t, err, "allocate ephemeral port")
+
+		listeners = append(listeners, ln)
+		ports = append(ports, ln.Addr().(*net.TCPAddr).Port)
+	}
+
+	return ports
 }
 
 // waitForPort polls port on localhost until a TCP connection succeeds, the server exits, or 60

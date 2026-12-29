@@ -54,8 +54,12 @@ func (b *InMemoryBackend) sealEnvironment(ctx context.Context, region, fn, accou
 	b.mu.RUnlock()
 
 	vars := in.ServiceConfig.EnvironmentVariables
-	if c == nil || in.KmsKeyArn == "" || len(vars) == 0 {
+	if in.KmsKeyArn == "" || len(vars) == 0 {
 		return nil
+	}
+
+	if c == nil {
+		return validationError("The environment cannot be encrypted under %s: no KMS is available", in.KmsKeyArn)
 	}
 
 	in.id = newRevisionID()

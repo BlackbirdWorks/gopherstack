@@ -44,7 +44,7 @@ func (b *InMemoryBackend) pollKinesisStream(
 
 	for _, shardID := range shards {
 		sid := shardID
-		go b.pollKinesisShard(ctx, region, firehoseStream, kinesisStreamARN, sid)
+		go b.pollKinesisShard(ctx, region, firehoseStream, kinesisStreamARN, roleARN, sid)
 	}
 }
 
@@ -79,10 +79,10 @@ func (b *InMemoryBackend) awaitKinesisShards(
 	}
 }
 
-// pollKinesisShard reads records from a single Kinesis shard and injects them into the Firehose stream.
+// pollKinesisShard reads one shard into the Firehose stream, rechecking the source role before every read.
 func (b *InMemoryBackend) pollKinesisShard(
 	ctx context.Context,
-	region, firehoseStream, kinesisStream, shardID string,
+	region, firehoseStream, kinesisStream, roleARN, shardID string,
 ) {
 	iter, err := b.kinesisBackend.GetShardIterator(kinesisStream, shardID)
 	if err != nil {
@@ -97,6 +97,14 @@ func (b *InMemoryBackend) pollKinesisShard(
 			return
 		}
 
+		if denied, stop := b.readDenied(ctx, roleARN, kinesisStream); denied {
+			if stop {
+				return
+			}
+
+			continue
+		}
+
 		records, nextIter, getErr := b.kinesisBackend.GetRecords(iter, kinesisPollerBatchLimit)
 		if getErr != nil {
 			logger.Load(ctx).WarnContext(ctx, "firehose kinesis poller: GetRecords failed",
@@ -109,12 +117,7 @@ func (b *InMemoryBackend) pollKinesisShard(
 			continue
 		}
 
-		for _, rec := range records {
-			if injectErr := b.injectKinesisRecord(region, firehoseStream, rec); injectErr != nil {
-				logger.Load(ctx).WarnContext(ctx, "firehose kinesis poller: inject failed",
-					"region", region, "stream", firehoseStream, "error", injectErr)
-			}
-		}
+		b.injectBatch(ctx, region, firehoseStream, records)
 
 		if nextIter == "" {
 			return
@@ -124,6 +127,24 @@ func (b *InMemoryBackend) pollKinesisShard(
 
 		if len(records) == 0 && waitOrDone(ctx, kinesisPollerInterval) {
 			return
+		}
+	}
+}
+
+// readDenied reports whether the source role may not read now (denied) and, after waiting, whether ctx ended (stop).
+func (b *InMemoryBackend) readDenied(ctx context.Context, roleARN, kinesisStream string) (bool, bool) {
+	if b.authorizeKinesisRead(roleARN, kinesisStream) == "" {
+		return false, false
+	}
+
+	return true, waitOrDone(ctx, kinesisSourceRetryInterval)
+}
+
+func (b *InMemoryBackend) injectBatch(ctx context.Context, region, firehoseStream string, records [][]byte) {
+	for _, rec := range records {
+		if err := b.injectKinesisRecord(region, firehoseStream, rec); err != nil {
+			logger.Load(ctx).WarnContext(ctx, "firehose kinesis poller: inject failed",
+				"region", region, "stream", firehoseStream, "error", err)
 		}
 	}
 }

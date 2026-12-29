@@ -116,6 +116,15 @@ func (k lambdaWebKeys) CheckKey(ctx context.Context, region, keyARN string) erro
 	return nil
 }
 
+func (k lambdaWebKeys) ResolveKey(ctx context.Context, region, ref string) (string, error) {
+	out, err := k.backend.DescribeKey(kmsbackend.WithRegion(ctx, region), &kmsbackend.DescribeKeyInput{KeyID: ref})
+	if err != nil {
+		return "", err
+	}
+
+	return out.KeyMetadata.Arn, nil
+}
+
 func (k lambdaWebKeys) GenerateDataKey(
 	ctx context.Context, region, keyARN string, encContext map[string]string,
 ) ([]byte, []byte, error) {

@@ -18,6 +18,7 @@ func TestCreateWebFunctionRevision_Config(t *testing.T) {
 	t.Parallel()
 
 	env := newTestEnv(t)
+	env.backend.SetKeyCrypter(&fakeCrypter{})
 	env.createFunction(t, "app")
 
 	rc := revisionConfig()

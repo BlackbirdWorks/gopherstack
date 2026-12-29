@@ -129,6 +129,8 @@ func (l *lineSplitter) flush() {
 func (l *lineSplitter) emitBytes(line []byte, partial bool) {
 	if cut, _, ok := cutSyncToken(line); ok {
 		if cut == 0 {
+			l.ext = false
+
 			return
 		}
 

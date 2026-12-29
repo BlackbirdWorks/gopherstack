@@ -4,7 +4,10 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
+	"maps"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -335,6 +338,11 @@ func TestEffectiveExtensions(t *testing.T) {
 		{name: "dot segments", layers: []map[string]os.FileMode{
 			{"./extensions/a": 0o755, "extensions/./b": 0o755},
 		}, want: []string{"a", "b"}},
+		{
+			name:   "dotfile stays out",
+			layers: []map[string]os.FileMode{{"extensions/.agent": 0o755, "extensions/agent": 0o755}},
+			want:   []string{"agent"},
+		},
 		{name: "nested stays out", layers: []map[string]os.FileMode{{"extensions/sub/a": 0o755}}},
 	}
 
@@ -348,6 +356,79 @@ func TestEffectiveExtensions(t *testing.T) {
 			}
 
 			assert.Equal(t, tt.want, effectiveExtensions(zips))
+		})
+	}
+}
+
+type execArchiveRuntime struct {
+	createErr error
+	listing   string
+
+	archiveRuntime
+}
+
+var errCreateBoom = errors.New("boom")
+
+func (r *execArchiveRuntime) CreateAndStart(ctx context.Context, spec container.Spec) (string, error) {
+	if r.createErr != nil {
+		return "", r.createErr
+	}
+
+	return r.archiveRuntime.CreateAndStart(ctx, spec)
+}
+
+func (r *execArchiveRuntime) Exec(_ context.Context, _ string, cmd []string) (container.ExecResult, error) {
+	if len(cmd) == 3 && cmd[2] == imageExtensionListScript {
+		return container.ExecResult{Stdout: r.listing}, nil
+	}
+
+	return container.ExecResult{}, nil
+}
+
+func TestStartContainer_ArchiveRuntimeImageExtensions(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		createErr error
+		name      string
+		listing   string
+		want      []string
+	}{
+		{name: "extensions listed", listing: "ext-a\next-b\n", want: []string{"ext-a", "ext-b"}},
+		{name: "none", listing: ""},
+		{name: "create fails", listing: "ext-a\n", createErr: errCreateBoom},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rt := &execArchiveRuntime{
+				listing: tt.listing, createErr: tt.createErr, delivers: true,
+			}
+			b := NewInMemoryBackend(rt, nil, DefaultSettings(), "000000000000", "us-east-1")
+			t.Cleanup(func() { b.Close(context.Background()) })
+
+			fn := &FunctionConfiguration{
+				FunctionName: "img", PackageType: PackageTypeImage, ImageURI: "repo/img:1", MemorySize: 128,
+			}
+
+			srv := newRuntimeServer(0)
+			t.Cleanup(func() { srv.stop(context.Background()) })
+
+			_, _, _, err := b.startContainer(t.Context(), fn, nil, srv)
+			if tt.createErr != nil {
+				require.ErrorIs(t, err, tt.createErr)
+			} else {
+				require.NoError(t, err)
+			}
+
+			srv.exts.mu.RLock("test")
+			names, holding := slices.Sorted(maps.Keys(srv.exts.externalNames)), srv.exts.holding
+			srv.exts.mu.RUnlock()
+
+			assert.Equal(t, tt.want, names)
+			assert.False(t, holding, "init is never left held")
 		})
 	}
 }

@@ -422,3 +422,47 @@ func TestFirehose_KinesisSource_ReadStartsOnceRoleAllowed(t *testing.T) {
 		assert.Equal(t, int64(1), totalRecords(t, b, "late-role"), "the poller picks up after the denial clears")
 	})
 }
+
+func TestFirehose_KinesisSource_RevokedRoleStopsReads(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		b := newFirehoseBackend(t)
+		kinesis := &mockKinesisReader{}
+		kinesis.addRecords([]byte("record-1"))
+
+		open := &atomic.Bool{}
+		open.Store(true)
+
+		b.SetKinesisBackend(kinesis)
+		b.SetRoleAuthorizer(switchAuthorizer{open: open})
+
+		_, err := b.CreateDeliveryStream(context.TODO(), firehose.CreateDeliveryStreamInput{
+			Name:               "revoked",
+			DeliveryStreamType: "KinesisStreamAsSource",
+			Source: &firehose.SourceDescription{
+				KinesisStreamSourceDescription: &firehose.KinesisStreamSourceDescription{
+					KinesisStreamARN: "arn:aws:kinesis:us-east-1:123456789012:stream/s",
+					RoleARN:          "arn:aws:iam::123456789012:role/src",
+				},
+			},
+		})
+		require.NoError(t, err)
+
+		synctest.Wait()
+		assert.Equal(t, int64(1), totalRecords(t, b, "revoked"))
+
+		open.Store(false)
+		kinesis.addRecords([]byte("record-2"))
+		time.Sleep(10 * time.Second)
+		synctest.Wait()
+
+		assert.Equal(t, int64(1), totalRecords(t, b, "revoked"), "a revoked role reads nothing more")
+
+		open.Store(true)
+		time.Sleep(10 * time.Second)
+		synctest.Wait()
+
+		assert.Equal(t, int64(2), totalRecords(t, b, "revoked"), "reads resume once access is restored")
+	})
+}

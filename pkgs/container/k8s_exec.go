@@ -23,10 +23,12 @@ var ErrExecNoConfig = errors.New("pods/exec needs a cluster connection or a PodE
 // TermSize is a terminal size in character cells.
 type TermSize struct{ Cols, Rows uint }
 
-// ExecRequest is one pods/exec stream with a TTY: stdout and stderr share Stdout.
+// ExecRequest is one pods/exec stream. With a nil Stderr it has a TTY and stderr shares Stdout; with a Stderr
+// writer it has no TTY and the two streams stay separate.
 type ExecRequest struct {
 	Stdin     io.Reader
 	Stdout    io.Writer
+	Stderr    io.Writer
 	Resize    <-chan TermSize
 	Pod       string
 	Container string
@@ -49,9 +51,11 @@ type spdyExecutor struct{ r *KubernetesRuntime }
 func (e spdyExecutor) StreamExec(ctx context.Context, req ExecRequest) error {
 	r := e.r
 
+	tty := req.Stderr == nil
+
 	u := r.cs.CoreV1().RESTClient().Post().Resource("pods").Namespace(r.ns).Name(req.Pod).SubResource("exec").
 		VersionedParams(&corev1.PodExecOptions{
-			Container: req.Container, Command: req.Command, Stdin: true, Stdout: true, TTY: true,
+			Container: req.Container, Command: req.Command, Stdin: true, Stdout: true, Stderr: !tty, TTY: tty,
 		}, scheme.ParameterCodec).URL()
 
 	ex, err := remotecommand.NewSPDYExecutor(r.restCfg, "POST", u)
@@ -59,9 +63,12 @@ func (e spdyExecutor) StreamExec(ctx context.Context, req ExecRequest) error {
 		return fmt.Errorf("pods/exec executor: %w", err)
 	}
 
-	err = ex.StreamWithContext(ctx, remotecommand.StreamOptions{
-		Stdin: req.Stdin, Stdout: req.Stdout, Tty: true, TerminalSizeQueue: sizeQueue{done: ctx.Done(), ch: req.Resize},
-	})
+	opts := remotecommand.StreamOptions{Stdin: req.Stdin, Stdout: req.Stdout, Stderr: req.Stderr, Tty: tty}
+	if tty {
+		opts.TerminalSizeQueue = sizeQueue{done: ctx.Done(), ch: req.Resize}
+	}
+
+	err = ex.StreamWithContext(ctx, opts)
 	if err != nil {
 		return fmt.Errorf("pods/exec %s/%s: %w", req.Pod, req.Container, err)
 	}
@@ -97,32 +104,43 @@ func (r *KubernetesRuntime) executor() (PodExecutor, error) {
 	return spdyExecutor{r: r}, nil
 }
 
-// Exec runs cmd in the Pod's function container and returns its output; a TTY merges stderr into Stdout. It needs
+// Exec runs cmd in the Pod's function container and returns its output with stdout and stderr kept apart. It needs
 // pods/exec, which the chart grants only when enabled.
 func (r *KubernetesRuntime) Exec(ctx context.Context, containerID string, cmd []string) (ExecResult, error) {
-	var out bytes.Buffer
+	var stdout, stderr bytes.Buffer
 
-	code, err := r.ExecStream(ctx, containerID, cmd, &out)
+	code, err := r.runExec(ctx, ExecRequest{
+		Pod: containerID, Container: podMainContainer, Command: cmd, Stdin: strings.NewReader(""),
+		Stdout: &stdout, Stderr: &stderr,
+	})
 	if err != nil {
 		return ExecResult{}, err
 	}
 
-	return ExecResult{Stdout: out.String(), ExitCode: code}, nil
+	return ExecResult{Stdout: stdout.String(), Stderr: stderr.String(), ExitCode: code}, nil
 }
 
-// ExecStream runs cmd in the Pod's function container, writing its output to out as produced, and returns the
-// exit status.
+// ExecStream runs cmd in the Pod's function container, writing its combined output to out as produced, and returns
+// the exit status.
 func (r *KubernetesRuntime) ExecStream(
 	ctx context.Context, containerID string, cmd []string, out io.Writer,
 ) (int, error) {
+	return r.runExec(ctx, ExecRequest{
+		Pod: containerID, Container: podMainContainer, Command: cmd, Stdin: strings.NewReader(""), Stdout: out,
+	})
+}
+
+// runExec scopes ctx to the call so a resize worker started by the stream cannot outlive it.
+func (r *KubernetesRuntime) runExec(ctx context.Context, req ExecRequest) (int, error) {
 	ex, err := r.executor()
 	if err != nil {
 		return 0, err
 	}
 
-	err = ex.StreamExec(ctx, ExecRequest{
-		Pod: containerID, Container: podMainContainer, Command: cmd, Stdin: strings.NewReader(""), Stdout: out,
-	})
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	err = ex.StreamExec(ctx, req)
 	if exit, ok := errors.AsType[utilexec.ExitError](err); ok {
 		return exit.ExitStatus(), nil
 	}
