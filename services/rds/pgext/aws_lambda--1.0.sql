@@ -36,21 +36,21 @@ CREATE FUNCTION @extschema@.invoke(function_name text, payload json, region text
                                    invocation_type text DEFAULT 'RequestResponse', log_type text DEFAULT 'None',
                                    context json DEFAULT NULL, qualifier varchar(128) DEFAULT NULL)
 RETURNS TABLE (status_code int, payload json, executed_version text, log_result text)
-LANGUAGE sql AS
+LANGUAGE sql SECURITY DEFINER AS
 $$ SELECT * FROM @extschema@._invoke(function_name, payload::text, invocation_type, log_type, context::text, qualifier) $$;
 
 CREATE FUNCTION @extschema@.invoke(function_name text, payload jsonb, region text DEFAULT NULL,
                                    invocation_type text DEFAULT 'RequestResponse', log_type text DEFAULT 'None',
                                    context jsonb DEFAULT NULL, qualifier varchar(128) DEFAULT NULL)
 RETURNS TABLE (status_code int, payload json, executed_version text, log_result text)
-LANGUAGE sql AS
+LANGUAGE sql SECURITY DEFINER AS
 $$ SELECT * FROM @extschema@._invoke(function_name, payload::text, invocation_type, log_type, context::text, qualifier) $$;
 
 CREATE FUNCTION @extschema@.invoke(function_name aws_commons._lambda_function_arn_1, payload json,
                                    invocation_type text DEFAULT 'RequestResponse', log_type text DEFAULT 'None',
                                    context json DEFAULT NULL, qualifier varchar(128) DEFAULT NULL)
 RETURNS TABLE (status_code int, payload json, executed_version text, log_result text)
-LANGUAGE sql AS
+LANGUAGE sql SECURITY DEFINER AS
 $$ SELECT * FROM @extschema@._invoke((function_name).function_name, payload::text, invocation_type, log_type,
                                      context::text, qualifier) $$;
 
@@ -58,7 +58,7 @@ CREATE FUNCTION @extschema@.invoke(function_name aws_commons._lambda_function_ar
                                    invocation_type text DEFAULT 'RequestResponse', log_type text DEFAULT 'None',
                                    context jsonb DEFAULT NULL, qualifier varchar(128) DEFAULT NULL)
 RETURNS TABLE (status_code int, payload json, executed_version text, log_result text)
-LANGUAGE sql AS
+LANGUAGE sql SECURITY DEFINER AS
 $$ SELECT * FROM @extschema@._invoke((function_name).function_name, payload::text, invocation_type, log_type,
                                      context::text, qualifier) $$;
 

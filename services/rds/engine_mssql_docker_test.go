@@ -99,6 +99,20 @@ func TestEngineDockerSQLServerSnapshotRestore(t *testing.T) {
 	assert.Zero(t, sysadmin, "the RDS master user is not a sysadmin")
 	assert.Equal(t, 1, canCreate)
 
+	var canBulk int
+	require.NoError(t, db.QueryRowContext(dbCtx(t),
+		"SELECT HAS_PERMS_BY_NAME(NULL, NULL, 'ADMINISTER BULK OPERATIONS')").Scan(&canBulk))
+	assert.Equal(t, 1, canBulk)
+
+	for _, stmt := range []string{
+		"CREATE LOGIN delegate WITH PASSWORD = 'Dl3gate-pw-9', CHECK_POLICY = OFF",
+		"GRANT CREATE ANY DATABASE TO delegate",
+		"USE msdb; CREATE USER delegate FOR LOGIN delegate",
+	} {
+		_, err = db.ExecContext(dbCtx(t), stmt)
+		require.NoError(t, err, stmt)
+	}
+
 	for _, stmt := range []string{
 		"CREATE DATABASE appdb",
 		"CREATE TABLE appdb.dbo.items (id int primary key, name nvarchar(50))",

@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	"github.com/blackbirdworks/gopherstack/pkgs/lockmetrics"
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
+	"github.com/blackbirdworks/gopherstack/pkgs/registryauth"
 )
 
 const (
@@ -549,6 +550,8 @@ func (r *k8sRunner) pullAuthFor(ctx context.Context, defs []ContainerDefinition)
 	r.mu.RUnlock()
 
 	auths := map[string]k8sRegistryAuth{}
+	hostAuth := map[string]k8sRegistryAuth{}
+	conflicted := map[string]bool{}
 
 	for _, cd := range defs {
 		if cd.RepositoryCredentials == nil {
@@ -573,7 +576,19 @@ func (r *k8sRunner) pullAuthFor(ctx context.Context, defs []ContainerDefinition)
 			return nil, secretLaunchError(sourceASM, cd.RepositoryCredentials.CredentialsParameter, err)
 		}
 
-		auths[host] = entry
+		auths[registryauth.RepositoryOf(cd.Image)] = entry
+
+		if prev, seen := hostAuth[host]; seen && prev != entry {
+			conflicted[host] = true
+		}
+
+		hostAuth[host] = entry
+	}
+
+	for host, entry := range hostAuth {
+		if !conflicted[host] {
+			auths[host] = entry
+		}
 	}
 
 	if len(auths) == 0 {

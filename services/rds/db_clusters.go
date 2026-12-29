@@ -162,6 +162,7 @@ func (b *InMemoryBackend) newDBCluster(
 	}
 
 	cluster := &DBCluster{
+		OwnerAccountID:                     opts.CallerAccount,
 		ClusterCreateTime:                  time.Now().UTC(),
 		DBClusterIdentifier:                id,
 		DBClusterArn:                       b.rdsARN("cluster", id),
@@ -1283,6 +1284,7 @@ func (b *InMemoryBackend) RestoreDBClusterFromS3(
 	}
 	cluster := &DBCluster{
 		MasterSecret:                     secret,
+		OwnerAccountID:                   opts.CallerAccount,
 		DBClusterIdentifier:              id,
 		DBClusterArn:                     b.rdsARN("cluster", id),
 		Engine:                           engine,

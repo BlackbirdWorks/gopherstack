@@ -229,6 +229,15 @@ GRANT USAGE ON SCHEMA aws_s3, aws_commons, aws_lambda TO app_user`)
 				_, qerr = conn.ExecContext(ctx, q)
 				require.ErrorContains(t, qerr, "permission denied for function", q)
 			}
+
+			_, qerr = env.db.ExecContext(ctx,
+				"GRANT EXECUTE ON FUNCTION aws_lambda.invoke(text, json, text, text, text, json, varchar) TO app_user")
+			require.NoError(t, qerr)
+
+			_, qerr = conn.ExecContext(ctx, "SELECT aws_lambda.invoke('f', '{}'::json)")
+			if qerr != nil {
+				assert.NotContains(t, qerr.Error(), "permission denied", "a wrapper grant alone must delegate")
+			}
 		}},
 		{name: "s3_import", run: func(ctx context.Context, t *testing.T) {
 			t.Helper()

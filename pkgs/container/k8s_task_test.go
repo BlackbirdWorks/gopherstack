@@ -12,7 +12,9 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/container"
 )
@@ -371,6 +373,58 @@ func TestSplitContainerRef(t *testing.T) {
 			assert.Equal(t, tt.ok, ok)
 			assert.Equal(t, tt.pod, pod)
 			assert.Equal(t, tt.name, name)
+		})
+	}
+}
+
+func TestKubernetesRuntime_LaunchPodPullSecretFailure(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		preexisting  bool
+		wantPullKept bool
+	}{
+		{name: "create fails removes env secret"},
+		{name: "already exists keeps foreign pull secret", preexisting: true, wantPullKept: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rt, cs := newK8s(t, nil, container.KubernetesConfig{})
+			pullName := container.PullSecretName("ecs-abc")
+
+			if tt.preexisting {
+				existing := &corev1.Secret{Name: pullName, Namespace: testNS}
+				_, err := cs.CoreV1().Secrets(testNS).Create(t.Context(), existing, metav1.CreateOptions{})
+				require.NoError(t, err)
+			} else {
+				cs.PrependReactor("create", "secrets",
+					func(action k8stesting.Action) (bool, runtime.Object, error) {
+						ca, ok := action.(k8stesting.CreateAction)
+						if ok {
+							if sec, isSec := ca.GetObject().(*corev1.Secret); isSec && sec.Name == pullName {
+								return true, nil, errList
+							}
+						}
+
+						return false, nil, nil
+					})
+			}
+
+			_, err := rt.LaunchPod(t.Context(), container.PodLaunch{
+				Name: "ecs-abc", Spec: twoContainerSpec(),
+				Secret: map[string][]byte{"k": []byte("v")}, PullSecret: []byte(`{"auths":{}}`),
+			})
+			require.Error(t, err)
+
+			_, envErr := cs.CoreV1().Secrets(testNS).Get(t.Context(), "ecs-abc", metav1.GetOptions{})
+			assert.True(t, apierrors.IsNotFound(envErr), "env secret must not be orphaned")
+
+			_, pullErr := cs.CoreV1().Secrets(testNS).Get(t.Context(), pullName, metav1.GetOptions{})
+			assert.Equal(t, tt.wantPullKept, pullErr == nil)
 		})
 	}
 }

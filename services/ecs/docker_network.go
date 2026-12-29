@@ -33,7 +33,8 @@ type taskNet struct {
 	ip        string
 }
 
-const pauseResourceName = "pause"
+// pauseResourceName holds "|", which container names cannot, so no application container can share its key.
+const pauseResourceName = "infra|pause"
 
 // pauseResourceKey is the adoption key of a task's pause container; one behind a security-group relay has none,
 // because the relay dies with the process.

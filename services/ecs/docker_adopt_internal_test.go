@@ -309,7 +309,12 @@ func TestAdoptTask_Awsvpc(t *testing.T) {
 	held := func(names ...string) map[string]container.ManagedContainer {
 		out := map[string]container.ManagedContainer{}
 		for _, n := range names {
-			out[ecsResourceKey(adoptTaskArn, n)] = container.ManagedContainer{ID: "id-" + n, Running: true}
+			key := ecsResourceKey(adoptTaskArn, n)
+			if n == "pause" {
+				key = pauseResourceKey(adoptTaskArn, false)
+			}
+
+			out[key] = container.ManagedContainer{ID: "id-" + n, Running: true}
 		}
 
 		return out
@@ -366,4 +371,30 @@ func TestAdoptTask_Awsvpc(t *testing.T) {
 			assert.Equal(t, []string{"id-pause", "id-web", "id-side"}, r.stopOrder[adoptTaskArn])
 		})
 	}
+}
+
+func TestAdoptTask_AwsvpcAppContainerNamedPause(t *testing.T) {
+	t.Parallel()
+
+	fake := &networkInspectingFake{
+		inspectingFake: &inspectingFake{
+			fakeDockerClient: &fakeDockerClient{},
+			images:           map[string]string{"id-app": "nginx", "id-infra": "pause"},
+		},
+		ip: "10.1.2.3",
+	}
+	r := newDockerRunnerWithClient(t.Context(), fake)
+	r.claim = claimsFrom(map[string]container.ManagedContainer{
+		pauseResourceKey(adoptTaskArn, false): {ID: "id-infra", Running: true},
+		ecsResourceKey(adoptTaskArn, "pause"): {ID: "id-app", Running: true},
+	})
+
+	td := &TaskDefinition{
+		NetworkMode:          networkModeAwsvpc,
+		ContainerDefinitions: []ContainerDefinition{{Name: "pause", Image: "nginx", Essential: true}},
+	}
+
+	require.True(t, r.AdoptTask(t.Context(), &Task{TaskArn: adoptTaskArn}, td))
+	assert.Equal(t, "id-infra", r.taskNets[adoptTaskArn].pauseID)
+	assert.Empty(t, fake.removed)
 }

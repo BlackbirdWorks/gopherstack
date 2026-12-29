@@ -28,24 +28,24 @@ $fn$;
 
 CREATE FUNCTION @extschema@.table_import_from_s3(table_name text, column_list text, options text,
                                                  bucket text, file_path text, region text)
-RETURNS text LANGUAGE sql AS
+RETURNS text LANGUAGE sql SECURITY DEFINER AS
 $$ SELECT @extschema@._import(table_name, column_list, options, bucket, file_path, false) $$;
 
 CREATE FUNCTION @extschema@.table_import_from_s3(table_name text, column_list text, options text,
                                                  bucket text, file_path text, region text,
                                                  access_key text, secret_key text, session_token text)
-RETURNS text LANGUAGE sql AS
+RETURNS text LANGUAGE sql SECURITY DEFINER AS
 $$ SELECT @extschema@._import(table_name, column_list, options, bucket, file_path, true) $$;
 
 CREATE FUNCTION @extschema@.table_import_from_s3(table_name text, column_list text, options text,
                                                  s3_info aws_commons._s3_uri_1)
-RETURNS text LANGUAGE sql AS
+RETURNS text LANGUAGE sql SECURITY DEFINER AS
 $$ SELECT @extschema@._import(table_name, column_list, options, s3_info.bucket, s3_info.file_path, false) $$;
 
 CREATE FUNCTION @extschema@.table_import_from_s3(table_name text, column_list text, options text,
                                                  s3_info aws_commons._s3_uri_1,
                                                  credentials aws_commons._aws_credentials_1)
-RETURNS text LANGUAGE sql AS
+RETURNS text LANGUAGE sql SECURITY DEFINER AS
 $$ SELECT @extschema@._import(table_name, column_list, options, s3_info.bucket, s3_info.file_path, true) $$;
 
 CREATE FUNCTION @extschema@._export(query text, bucket text, file_path text, options text, has_credentials boolean)
@@ -73,13 +73,13 @@ CREATE FUNCTION @extschema@.query_export_to_s3(query text, bucket text, file_pat
                                                region text DEFAULT NULL, options text DEFAULT NULL,
                                                kms_key text DEFAULT NULL)
 RETURNS TABLE (rows_uploaded bigint, files_uploaded bigint, bytes_uploaded bigint)
-LANGUAGE sql AS
+LANGUAGE sql SECURITY DEFINER AS
 $$ SELECT * FROM @extschema@._export(query, bucket, file_path, options, false) $$;
 
 CREATE FUNCTION @extschema@.query_export_to_s3(query text, s3_info aws_commons._s3_uri_1,
                                                options text DEFAULT NULL, kms_key text DEFAULT NULL)
 RETURNS TABLE (rows_uploaded bigint, files_uploaded bigint, bytes_uploaded bigint)
-LANGUAGE sql AS
+LANGUAGE sql SECURITY DEFINER AS
 $$ SELECT * FROM @extschema@._export(query, s3_info.bucket, s3_info.file_path, options, false) $$;
 
 DO $gs$

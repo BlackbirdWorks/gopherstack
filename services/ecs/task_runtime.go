@@ -3,6 +3,9 @@ package ecs
 import (
 	"context"
 	"errors"
+	"net"
+	"net/netip"
+	"net/url"
 	"strings"
 	"time"
 
@@ -159,11 +162,51 @@ func (b *InMemoryBackend) containerRuntimeEnv(task *Task, containerName string) 
 		if linkLocal {
 			env = append(env, "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI="+credentialsPathPrefix+taskID)
 		} else {
-			env = append(env, "AWS_CONTAINER_CREDENTIALS_FULL_URI="+base+credentialsPathPrefix+taskID)
+			credBase := base
+			if mode == networkModeHost {
+				credBase = sdkCredentialsBase(base)
+			}
+
+			env = append(env, "AWS_CONTAINER_CREDENTIALS_FULL_URI="+credBase+credentialsPathPrefix+taskID)
 		}
 	}
 
 	return env
+}
+
+func sdkAllowedCredentialHost(host string) bool {
+	switch host {
+	case LinkLocalHost, "169.254.170.23", "fd00:ec2::23":
+		return true
+	default:
+		return false
+	}
+}
+
+// sdkCredentialsBase rewrites a plain-HTTP endpoint host the AWS SDKs refuse for FULL_URI to loopback, which a
+// host-network container shares with the emulator's host; other hosts and schemes pass through.
+func sdkCredentialsBase(base string) string {
+	u, err := url.Parse(base)
+	if err != nil || u.Scheme != "http" || u.Hostname() == "" {
+		return base
+	}
+
+	host := u.Hostname()
+	if ip, perr := netip.ParseAddr(host); perr == nil {
+		if ip.IsLoopback() || sdkAllowedCredentialHost(ip.String()) {
+			return base
+		}
+	} else if host == "localhost" {
+		return base
+	}
+
+	if port := u.Port(); port != "" {
+		u.Host = net.JoinHostPort("127.0.0.1", port)
+	} else {
+		u.Host = "127.0.0.1"
+	}
+
+	return u.String()
 }
 
 // taskNetworkModeOf is the networkMode of the task's definition; unknown definitions count as bridge.

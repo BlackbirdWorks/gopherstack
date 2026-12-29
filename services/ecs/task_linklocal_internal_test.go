@@ -136,6 +136,7 @@ func TestRuntimeEnvByNetworkMode(t *testing.T) {
 		wantKeys   map[string]string
 		name       string
 		mode       string
+		endpoint   string
 		wantAbsent []string
 	}{
 		{
@@ -149,10 +150,22 @@ func TestRuntimeEnvByNetworkMode(t *testing.T) {
 		{
 			name: "host", mode: "host",
 			wantKeys: map[string]string{
-				"AWS_CONTAINER_CREDENTIALS_FULL_URI": "http://172.17.0.1:8123/_gopherstack/ecs/credentials/0123abcd",
+				"AWS_CONTAINER_CREDENTIALS_FULL_URI": "http://127.0.0.1:8123/_gopherstack/ecs/credentials/0123abcd",
 				"ECS_CONTAINER_METADATA_URI_V4":      "http://172.17.0.1:8123/_gopherstack/ecs/metadata/0123abcd/app",
 			},
 			wantAbsent: []string{"AWS_CONTAINER_CREDENTIALS_RELATIVE_URI"},
+		},
+		{
+			name: "host-loopback-endpoint-kept", mode: "host", endpoint: "http://localhost:8123",
+			wantKeys: map[string]string{
+				"AWS_CONTAINER_CREDENTIALS_FULL_URI": "http://localhost:8123/_gopherstack/ecs/credentials/0123abcd",
+			},
+		},
+		{
+			name: "host-https-endpoint-kept", mode: "host", endpoint: "https://emu.example:8443",
+			wantKeys: map[string]string{
+				"AWS_CONTAINER_CREDENTIALS_FULL_URI": "https://emu.example:8443/_gopherstack/ecs/credentials/0123abcd",
+			},
 		},
 		{
 			name: "none", mode: "none",
@@ -168,7 +181,12 @@ func TestRuntimeEnvByNetworkMode(t *testing.T) {
 			t.Parallel()
 
 			b := NewInMemoryBackend("123456789012", "us-west-2", NewNoopRunner())
-			b.SetEndpointURL("http://172.17.0.1:8123")
+			endpoint := tt.endpoint
+			if endpoint == "" {
+				endpoint = "http://172.17.0.1:8123"
+			}
+
+			b.SetEndpointURL(endpoint)
 			b.SetRoleCredentialIssuer(&stubIssuer{})
 			b.SetLinkLocal(&fakeLinkLocal{active: true})
 

@@ -293,6 +293,7 @@ func (b *InMemoryBackend) failLaunchLocked(task *Task, clusterName string, runEr
 	}
 
 	b.releaseTaskVolumesLocked(task)
+	b.releaseTaskHostPortsLocked(clusterName, task)
 
 	exitCode := 1
 	syncContainerStatuses(task, &exitCode)

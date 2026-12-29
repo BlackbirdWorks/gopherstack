@@ -149,6 +149,10 @@ func (r *KubernetesRuntime) LaunchPod(ctx context.Context, l PodLaunch) (*corev1
 		}
 
 		if _, err := secrets.Create(ctx, sec, metav1.CreateOptions{}); err != nil {
+			if hasSecret {
+				_ = secrets.Delete(context.WithoutCancel(ctx), l.Name, metav1.DeleteOptions{})
+			}
+
 			return nil, fmt.Errorf("create pull secret %q: %w", sec.Name, err)
 		}
 	}

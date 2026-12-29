@@ -132,10 +132,10 @@ func openSQLServer(addr, user, password string) (*sql.DB, error) {
 
 // sqlServerMasterPermissions is the server-level grant set of the RDS master user (rds-sqlserver master-user
 // permissions); it is not a sysadmin.
-const sqlServerMasterPermissions = "ALTER ANY CONNECTION, ALTER ANY CREDENTIAL, ALTER ANY EVENT SESSION, " +
-	"ALTER ANY LINKED SERVER, ALTER ANY LOGIN, ALTER ANY SERVER AUDIT, ALTER ANY SERVER ROLE, " +
-	"ALTER SERVER STATE, ALTER TRACE, CREATE ANY DATABASE, VIEW ANY DATABASE, VIEW ANY DEFINITION, " +
-	"VIEW SERVER STATE"
+const sqlServerMasterPermissions = "ADMINISTER BULK OPERATIONS, ALTER ANY CONNECTION, ALTER ANY CREDENTIAL, " +
+	"ALTER ANY EVENT SESSION, ALTER ANY LINKED SERVER, ALTER ANY LOGIN, ALTER ANY SERVER AUDIT, " +
+	"ALTER ANY SERVER ROLE, ALTER SERVER STATE, ALTER TRACE, CREATE ANY DATABASE, VIEW ANY DATABASE, " +
+	"VIEW ANY DEFINITION, VIEW SERVER STATE"
 
 const ensureMasterLoginSQL = `
 DECLARE @s nvarchar(max);
@@ -149,7 +149,13 @@ BEGIN
   SET @s = N'ALTER SERVER ROLE sysadmin DROP MEMBER ' + QUOTENAME(@p1);
   EXEC (@s);
 END
-SET @s = N'GRANT ` + sqlServerMasterPermissions + ` TO ' + QUOTENAME(@p1);
+SET @s = N'GRANT ` + sqlServerMasterPermissions + ` TO ' + QUOTENAME(@p1) + N' WITH GRANT OPTION';
+EXEC (@s);
+SET @s = N'USE msdb; IF USER_ID(' + QUOTENAME(@p1, '''') + N') IS NULL CREATE USER ' + QUOTENAME(@p1) +
+  N' FOR LOGIN ' + QUOTENAME(@p1) + N'; GRANT ALTER ANY USER TO ' + QUOTENAME(@p1) + N' WITH GRANT OPTION; ' +
+  N'ALTER ROLE SQLAgentUserRole ADD MEMBER ' + QUOTENAME(@p1) + N'; ' +
+  N'ALTER ROLE SQLAgentReaderRole ADD MEMBER ' + QUOTENAME(@p1) + N'; ' +
+  N'ALTER ROLE SQLAgentOperatorRole ADD MEMBER ' + QUOTENAME(@p1);
 EXEC (@s);`
 
 // probeSQLServer provisions the master login through sa (idempotent), then proves it by logging in as it.

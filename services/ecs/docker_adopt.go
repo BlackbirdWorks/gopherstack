@@ -134,7 +134,7 @@ func (r *realDockerRunner) adoptTask(ctx context.Context, claim claimFunc, task 
 // adoptPause claims an awsvpc task's pause container and rebuilds its network record. A claimed but unusable
 // pause container is returned by ID so the caller can discard it.
 func (r *realDockerRunner) adoptPause(ctx context.Context, claim claimFunc, task *Task) (*taskNet, string) {
-	oc, hit := claim("ecs", ecsResourceKey(task.TaskArn, pauseResourceName))
+	oc, hit := claim("ecs", pauseResourceKey(task.TaskArn, false))
 	if !hit {
 		return nil, ""
 	}

@@ -3,103 +3,115 @@ package rds
 import (
 	"fmt"
 	"net/url"
+	"strings"
 )
 
-// InstanceOwner returns the owning account of an instance, "" when unrecorded or unknown.
-func (b *InMemoryBackend) InstanceOwner(id string) string {
-	b.mu.RLock("InstanceOwner")
-	defer b.mu.RUnlock()
+const (
+	arnTypeInstance        = "db"
+	arnTypeCluster         = "cluster"
+	arnTypeSnapshot        = "snapshot"
+	arnTypeClusterSnapshot = "cluster-snapshot"
+)
 
-	if inst, ok := b.instances.Get(normalizeID(rdsIDFromARN(id))); ok {
-		return inst.OwnerAccountID
+const paramDBInstanceID = "DBInstanceIdentifier"
+
+// rdsARNRef splits an RDS ARN into its resource type and identifier; ok is false for a bare identifier.
+func rdsARNRef(ref string) (string, string, bool) {
+	parts := strings.SplitN(ref, ":", 7) //nolint:mnd // arn:partition:service:region:account:type:id
+	if len(parts) < 7 || parts[0] != "arn" || parts[2] != "rds" {
+		return "", "", false
 	}
 
-	return ""
+	return parts[5], parts[6], true
 }
 
-// ClusterOwner returns the owning account of a cluster, "" when unrecorded or unknown.
-func (b *InMemoryBackend) ClusterOwner(id string) string {
-	b.mu.RLock("ClusterOwner")
-	defer b.mu.RUnlock()
-
-	if c, ok := b.clusters.Get(normalizeID(rdsIDFromARN(id))); ok {
-		return c.OwnerAccountID
+// refInvisibleLocked returns the not-found error for a referenced instance, cluster or snapshot the caller may
+// not address; unknown or unowned resources pass so the backend reports its own errors. Caller holds b.mu.
+func (b *InMemoryBackend) refInvisibleLocked(caller, ref, defaultType string, mutating bool) error {
+	typ, id, isARN := rdsARNRef(ref)
+	if !isARN {
+		typ, id = defaultType, ref
 	}
 
-	return ""
-}
+	id = normalizeID(id)
 
-// SetInstanceOwner records the account that owns an existing instance.
-func (b *InMemoryBackend) SetInstanceOwner(id, account string) {
-	b.mu.Lock("SetInstanceOwner")
-	defer b.mu.Unlock()
-
-	if inst, ok := b.instances.Get(normalizeID(id)); ok {
-		inst.OwnerAccountID = account
-	}
-}
-
-// SetClusterOwner records the account that owns an existing cluster.
-func (b *InMemoryBackend) SetClusterOwner(id, account string) {
-	b.mu.Lock("SetClusterOwner")
-	defer b.mu.Unlock()
-
-	if c, ok := b.clusters.Get(normalizeID(id)); ok {
-		c.OwnerAccountID = account
-	}
-}
-
-// checkResourceScope hides an instance or cluster owned by another account behind its not-found error.
-func (h *Handler) checkResourceScope(vals url.Values) error {
-	caller := vals.Get(callerAccountParam)
-	sc := h.Backend
-
-	if caller == "" {
-		return nil
-	}
-
-	if id := vals.Get("DBInstanceIdentifier"); id != "" && !ownsSnapshot(caller, sc.InstanceOwner(id)) {
-		return fmt.Errorf("%w: DBInstance %s not found", ErrInstanceNotFound, id)
-	}
-
-	if id := vals.Get("DBClusterIdentifier"); id != "" && !ownsSnapshot(caller, sc.ClusterOwner(id)) {
-		return fmt.Errorf("%w: DBCluster %s not found", ErrClusterNotFound, id)
+	switch typ {
+	case arnTypeInstance:
+		if inst, ok := b.instances.Get(id); ok && !ownsSnapshot(caller, inst.OwnerAccountID) {
+			return fmt.Errorf("%w: DBInstance %s not found", ErrInstanceNotFound, ref)
+		}
+	case arnTypeCluster:
+		if c, ok := b.clusters.Get(id); ok && !ownsSnapshot(caller, c.OwnerAccountID) {
+			return fmt.Errorf("%w: DBCluster %s not found", ErrClusterNotFound, ref)
+		}
+	case arnTypeSnapshot:
+		snap, ok := b.snapshots.Get(id)
+		if ok && !b.snapshotRefVisibleLocked(
+			caller, snap.OwnerAccountID, snapKindInstance, snap.DBSnapshotIdentifier, mutating,
+		) {
+			return fmt.Errorf("%w: DBSnapshot %s not found", ErrSnapshotNotFound, ref)
+		}
+	case arnTypeClusterSnapshot:
+		snap, ok := b.clusterSnapshots.Get(id)
+		if ok && !b.snapshotRefVisibleLocked(
+			caller, snap.OwnerAccountID, snapKindCluster, snap.DBClusterSnapshotIdentifier, mutating,
+		) {
+			return fmt.Errorf("%w: DBClusterSnapshot %s not found", ErrClusterSnapshotNotFound, ref)
+		}
 	}
 
 	return nil
 }
 
-// claimInstance makes the caller the owner of the instance a create or restore action made.
-func (h *Handler) claimInstance(vals url.Values) func(any, error) (any, error) {
-	return func(resp any, err error) (any, error) {
-		if caller := vals.Get(callerAccountParam); err == nil && caller != "" {
-			h.Backend.SetInstanceOwner(vals.Get("DBInstanceIdentifier"), caller)
-		}
-
-		return resp, err
+func (b *InMemoryBackend) snapshotRefVisibleLocked(caller, owner, kind, id string, mutating bool) bool {
+	if mutating {
+		return ownsSnapshot(caller, owner)
 	}
+
+	return b.snapshotReachableLocked(caller, owner, kind, id, true)
 }
 
-// claimInstancePITR is claimInstance for point-in-time restore, which names the new instance as its target.
-func (h *Handler) claimInstancePITR(vals url.Values) func(any, error) (any, error) {
-	return func(resp any, err error) (any, error) {
-		if caller := vals.Get(callerAccountParam); err == nil && caller != "" {
-			h.Backend.SetInstanceOwner(vals.Get("TargetDBInstanceIdentifier"), caller)
-		}
+// checkRefs reports the first referenced resource the caller may not address.
+func (b *InMemoryBackend) checkRefs(caller string, refs []scopedRef, mutating bool) error {
+	b.mu.RLock("checkRefs")
+	defer b.mu.RUnlock()
 
-		return resp, err
+	for _, r := range refs {
+		if err := b.refInvisibleLocked(caller, r.ref, r.defaultType, mutating); err != nil {
+			return err
+		}
 	}
+
+	return nil
 }
 
-// claimCluster makes the caller the owner of the cluster a create or restore action made.
-func (h *Handler) claimCluster(vals url.Values) func(any, error) (any, error) {
-	return func(resp any, err error) (any, error) {
-		if caller := vals.Get(callerAccountParam); err == nil && caller != "" {
-			h.Backend.SetClusterOwner(vals.Get("DBClusterIdentifier"), caller)
-		}
+type scopedRef struct{ ref, defaultType string }
 
-		return resp, err
+// checkResourceScope hides every instance, cluster or snapshot another account owns, whether named by
+// identifier, by ARN or as the source of a copy, restore or replica.
+func (h *Handler) checkResourceScope(action string, vals url.Values) error {
+	caller := vals.Get(callerAccountParam)
+	if caller == "" {
+		return nil
 	}
+
+	var refs []scopedRef
+
+	collect := func(defaultType string, params ...string) {
+		for _, p := range params {
+			if v := vals.Get(p); v != "" {
+				refs = append(refs, scopedRef{ref: v, defaultType: defaultType})
+			}
+		}
+	}
+
+	collect(arnTypeInstance, paramDBInstanceID, "SourceDBInstanceIdentifier", "SourceDBInstanceArn")
+	collect(arnTypeCluster, "DBClusterIdentifier", "SourceDBClusterIdentifier")
+	collect(arnTypeCluster, "ResourceArn", "ResourceName", "SourceArn", "ReplicationSourceIdentifier")
+
+	mutating := action == actionAddTagsToResource || action == actionRemoveTagsFromResource
+
+	return h.Backend.checkRefs(caller, refs, mutating)
 }
 
 // visibleTo reports whether an instance or cluster owner is visible to caller.

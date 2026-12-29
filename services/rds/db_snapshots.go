@@ -399,6 +399,7 @@ func restoredInstanceFromSnapshot(
 ) *DBInstance {
 	return &DBInstance{
 		MasterSecret:                     secret,
+		OwnerAccountID:                   opts.CallerAccount,
 		DBInstanceIdentifier:             id,
 		DBInstanceArn:                    arn,
 		DbiResourceID:                    id,

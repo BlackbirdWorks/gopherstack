@@ -901,6 +901,7 @@ func (b *InMemoryBackend) pitrInstance(
 ) *DBInstance {
 	return &DBInstance{
 		MasterSecret:                     secret,
+		OwnerAccountID:                   opts.CallerAccount,
 		DBInstanceIdentifier:             id,
 		DBInstanceArn:                    b.rdsARN("db", id),
 		DbiResourceID:                    id,
@@ -1414,6 +1415,7 @@ func (b *InMemoryBackend) RestoreDBInstanceFromS3(
 	}
 	inst := &DBInstance{
 		MasterSecret:                       secret,
+		OwnerAccountID:                     opts.CallerAccount,
 		DBInstanceIdentifier:               id,
 		DBInstanceArn:                      b.rdsARN("db", id),
 		DBInstanceClass:                    dbInstanceClass,
@@ -1474,6 +1476,7 @@ func (b *InMemoryBackend) applyInstanceNetworkOpts(inst *DBInstance, opts DBInst
 
 // applyReplicaOverrides sets the replica members that default to the source (inherited) unless the request overrides.
 func applyReplicaOverrides(replica, inherited *DBInstance, opts DBInstanceOptions) {
+	replica.OwnerAccountID = opts.CallerAccount
 	replica.DBSubnetGroupName = cmp.Or(opts.DBSubnetGroupName, inherited.DBSubnetGroupName)
 	replica.StorageType = cmp.Or(opts.StorageType, inherited.StorageType)
 	replica.Iops = cmp.Or(opts.Iops, inherited.Iops)
@@ -1495,6 +1498,7 @@ func applyReplicaOverrides(replica, inherited *DBInstance, opts DBInstanceOption
 
 // applyCreateNetworkOpts sets the network type (default IPV4) and storage ceiling on a new instance.
 func applyCreateNetworkOpts(inst *DBInstance, opts DBInstanceOptions) {
+	inst.OwnerAccountID = opts.CallerAccount
 	inst.NetworkType = cmp.Or(opts.NetworkType, networkTypeIPv4)
 	inst.MaxAllocatedStorage = opts.MaxAllocatedStorage
 }

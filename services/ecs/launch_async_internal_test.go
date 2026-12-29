@@ -238,3 +238,164 @@ func TestAsyncLaunch_ServiceDoesNotDoubleLaunch(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, arns, 1, "a PROVISIONING task already satisfies the desired count")
 }
+
+func TestAsyncLaunch_FailureReleasesHostPorts(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		pm   PortMapping
+	}{
+		{name: "static", pm: PortMapping{ContainerPort: 8080, HostPort: 18080}},
+		{name: "dynamic", pm: PortMapping{ContainerPort: 8080}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			g := newGateRunner(&taskLaunchError{Reason: "Task failed to start"})
+			g.open()
+
+			b := NewInMemoryBackend("123456789012", "us-west-2", g)
+			t.Cleanup(b.Close)
+
+			ci, err := b.RegisterContainerInstance("default", "i-fail0001")
+			require.NoError(t, err)
+
+			td, err := b.RegisterTaskDefinition(RegisterTaskDefinitionInput{
+				Family:      "bridge-fail-" + tt.name,
+				NetworkMode: networkModeBridge,
+				ContainerDefinitions: []ContainerDefinition{
+					{Name: "app", Image: "nginx", PortMappings: []PortMapping{tt.pm}},
+				},
+			})
+			require.NoError(t, err)
+
+			tasks, failures, err := b.RunTask(RunTaskInput{TaskDefinition: td.TaskDefinitionArn, LaunchType: "EC2"})
+			require.NoError(t, err)
+			require.Empty(t, failures)
+			require.Len(t, tasks, 1)
+
+			b.awaitLaunches()
+
+			stored, found := b.containerInstances.Get(scopedKey("default", ci.ContainerInstanceArn))
+			require.True(t, found)
+
+			got, _, err := b.DescribeTasks("default", []string{tasks[0].TaskArn})
+			require.NoError(t, err)
+			require.Len(t, got, 1)
+			require.Equal(t, statusStopped, got[0].LastStatus)
+
+			b.mu.RLock("test")
+			defer b.mu.RUnlock()
+
+			assert.Empty(t, stored.AllocatedPorts, "a failed launch must release its host ports")
+		})
+	}
+}
+
+func TestStartTask_PinsResolvedRevision(t *testing.T) {
+	t.Parallel()
+
+	b := newTestBackend()
+	t.Cleanup(b.Close)
+
+	for range 2 {
+		_, err := b.RegisterTaskDefinition(RegisterTaskDefinitionInput{
+			Family:               "pin",
+			ContainerDefinitions: []ContainerDefinition{{Name: "app", Image: "nginx"}},
+		})
+		require.NoError(t, err)
+	}
+
+	instances := make([]string, 0, 2)
+
+	for _, id := range []string{"i-pin00001", "i-pin00002"} {
+		ci, err := b.RegisterContainerInstance("default", id)
+		require.NoError(t, err)
+
+		instances = append(instances, ci.ContainerInstanceArn)
+	}
+
+	tasks, failures, err := b.StartTask(StartTaskInput{TaskDefinition: "pin", ContainerInstances: instances})
+	require.NoError(t, err)
+	require.Empty(t, failures)
+	require.Len(t, tasks, 2)
+
+	for _, task := range tasks {
+		assert.Contains(t, task.TaskDefinitionArn, ":2")
+	}
+}
+
+type tdCapturingRunner struct {
+	td *TaskDefinition
+	mu sync.Mutex
+}
+
+func (r *tdCapturingRunner) RunTask(task *Task, td *TaskDefinition) error {
+	return r.RunTaskContext(context.Background(), task, td)
+}
+
+func (r *tdCapturingRunner) RunTaskContext(_ context.Context, _ *Task, td *TaskDefinition) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.td = td
+
+	return nil
+}
+
+func (r *tdCapturingRunner) StopTask(*Task) error { return nil }
+
+func TestRunTask_ContainerOverridesReachLaunch(t *testing.T) {
+	t.Parallel()
+
+	r := &tdCapturingRunner{}
+	b := NewInMemoryBackend("123456789012", "us-west-2", r)
+	t.Cleanup(b.Close)
+
+	_, err := b.RegisterContainerInstance("default", "i-ovr00001")
+	require.NoError(t, err)
+
+	td, err := b.RegisterTaskDefinition(RegisterTaskDefinitionInput{
+		Family: "ovr", Memory: "512",
+		ContainerDefinitions: []ContainerDefinition{{
+			Name: "app", Image: "nginx", Memory: 256, Command: []string{"old"},
+			Environment: []KeyValuePair{{Name: "A", Value: "1"}, {Name: "B", Value: "2"}},
+		}},
+	})
+	require.NoError(t, err)
+
+	mem, cpu := 64, 32
+
+	tasks, failures, err := b.RunTask(RunTaskInput{
+		TaskDefinition: td.TaskDefinitionArn, LaunchType: "EC2",
+		Overrides: &TaskOverride{Memory: "128", ContainerOverrides: []ContainerOverride{{
+			Name: "app", Memory: &mem, CPU: &cpu, Command: []string{"new"},
+			Environment: []KeyValuePair{{Name: "B", Value: "3"}, {Name: "C", Value: "4"}},
+		}}},
+	})
+	require.NoError(t, err)
+	require.Empty(t, failures)
+	require.Len(t, tasks, 1)
+	assert.Equal(t, "64", tasks[0].Containers[0].Memory)
+
+	b.awaitLaunches()
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	got := r.td.ContainerDefinitions[0]
+	assert.Equal(t, 64, got.Memory)
+	assert.Equal(t, 32, got.CPU)
+	assert.Equal(t, []string{"new"}, got.Command)
+	assert.Equal(t,
+		[]KeyValuePair{{Name: "A", Value: "1"}, {Name: "B", Value: "3"}, {Name: "C", Value: "4"}},
+		got.Environment)
+
+	stored, err := b.DescribeTaskDefinition(td.TaskDefinitionArn)
+	require.NoError(t, err)
+	assert.Equal(t, 256, stored.ContainerDefinitions[0].Memory)
+	assert.Equal(t, []string{"old"}, stored.ContainerDefinitions[0].Command)
+}

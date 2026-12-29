@@ -2,6 +2,8 @@ package ecs
 
 import (
 	"context"
+	"encoding/json/v2"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -15,6 +17,8 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/container"
+	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
+	"github.com/blackbirdworks/gopherstack/pkgs/lockmetrics"
 	"github.com/blackbirdworks/gopherstack/pkgs/registryauth"
 )
 
@@ -582,4 +586,73 @@ func TestK8sRunner_RepositoryCredentials(t *testing.T) {
 
 	_, err = env.cs.CoreV1().Secrets(k8sTestNS).Get(t.Context(), pullName, metav1.GetOptions{})
 	assert.True(t, apierrors.IsNotFound(err), "stopping the task removes the pull Secret")
+}
+
+func TestK8sRunner_PullAuthForSameHost(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		users     map[string]string
+		wantUsers map[string]string
+		name      string
+		wantKeys  []string
+	}{
+		{
+			name:      "distinct credentials stay per repository",
+			users:     map[string]string{"reg.example/team-a/app": "alice", "reg.example/team-b/app": "bob"},
+			wantKeys:  []string{"reg.example/team-a/app", "reg.example/team-b/app"},
+			wantUsers: map[string]string{"reg.example/team-a/app": "alice", "reg.example/team-b/app": "bob"},
+		},
+		{
+			name:  "identical credentials also cover the host",
+			users: map[string]string{"reg.example/team-a/app": "alice", "reg.example/team-b/app": "alice"},
+			wantKeys: []string{
+				"reg.example", "reg.example/team-a/app", "reg.example/team-b/app",
+			},
+			wantUsers: map[string]string{"reg.example": "alice"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			r := &k8sRunner{mu: lockmetrics.New("ecs.k8s")}
+			var defs []ContainerDefinition
+			for img := range tt.users {
+				defs = append(defs, ContainerDefinition{
+					Name: strings.ReplaceAll(img, "/", "-"), Image: img + ":1",
+					RepositoryCredentials: &RepositoryCredentials{CredentialsParameter: "arn"},
+				})
+			}
+
+			r.registryAuth = func(_ context.Context, cd ContainerDefinition) (string, error) {
+				user := tt.users[strings.TrimSuffix(cd.Image, ":1")]
+
+				return registryauth.EncodeCredential("reg.example", user, "pw"), nil
+			}
+
+			raw, err := r.pullAuthFor(t.Context(), defs)
+			require.NoError(t, err)
+
+			var doc struct {
+				Auths map[string]struct {
+					Username string `json:"username"`
+				} `json:"auths"`
+			}
+
+			require.NoError(t, json.Unmarshal(raw, &doc, jsonx.V1()))
+
+			keys := make([]string, 0, len(doc.Auths))
+			for k := range doc.Auths {
+				keys = append(keys, k)
+			}
+
+			assert.ElementsMatch(t, tt.wantKeys, keys)
+
+			for k, u := range tt.wantUsers {
+				assert.Equal(t, u, doc.Auths[k].Username)
+			}
+		})
+	}
 }

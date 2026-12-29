@@ -123,6 +123,8 @@ func (b *InMemoryBackend) RunTask(input RunTaskInput) ([]Task, []Failure, error)
 			return
 		}
 
+		td = effectiveTaskDefinition(td, input.Overrides)
+
 		if err = b.validatePinnedTaskIDLocked(clusterName, input.PinnedTaskID, count); err != nil {
 			ferr = err
 
@@ -949,10 +951,17 @@ func (b *InMemoryBackend) StartTask(input StartTaskInput) ([]Task, []Failure, er
 
 	var startErr error
 
+	resolvedTD := input.TaskDefinition
+
 	if !b.clusters.Has(clusterName) {
 		startErr = fmt.Errorf("%w: %s", ErrClusterNotFound, input.Cluster)
 	} else {
-		_, startErr = b.findTaskDefinitionLocked(input.TaskDefinition)
+		var td *TaskDefinition
+
+		td, startErr = b.findTaskDefinitionLocked(input.TaskDefinition)
+		if startErr == nil {
+			resolvedTD = td.TaskDefinitionArn
+		}
 	}
 
 	b.mu.Unlock()
@@ -977,7 +986,7 @@ func (b *InMemoryBackend) StartTask(input StartTaskInput) ([]Task, []Failure, er
 
 		started, placeFailures, err := b.RunTask(RunTaskInput{
 			Cluster:              input.Cluster,
-			TaskDefinition:       input.TaskDefinition,
+			TaskDefinition:       resolvedTD,
 			LaunchType:           launchTypeEC2,
 			Group:                input.Group,
 			StartedBy:            input.StartedBy,
@@ -1254,6 +1263,53 @@ func applyContainerSizeOverrides(defs []ContainerDefinition, ovs []ContainerOver
 	}
 
 	return out, changed
+}
+
+// effectiveTaskDefinition is a per-launch copy of td with the run's container overrides applied; td is untouched.
+func effectiveTaskDefinition(td *TaskDefinition, ov *TaskOverride) *TaskDefinition {
+	if ov == nil || len(ov.ContainerOverrides) == 0 {
+		return td
+	}
+
+	cp := *td
+	cp.ContainerDefinitions, _ = applyContainerSizeOverrides(td.ContainerDefinitions, ov.ContainerOverrides)
+
+	for _, o := range ov.ContainerOverrides {
+		for i := range cp.ContainerDefinitions {
+			cd := &cp.ContainerDefinitions[i]
+			if cd.Name != o.Name {
+				continue
+			}
+
+			if len(o.Command) > 0 {
+				cd.Command = slices.Clone(o.Command)
+			}
+
+			cd.Environment = mergeNamed(cd.Environment, o.Environment, func(e KeyValuePair) string { return e.Name })
+			cd.Secrets = mergeNamed(cd.Secrets, o.Secrets, func(s SecretReference) string { return s.Name })
+		}
+	}
+
+	return &cp
+}
+
+// mergeNamed returns base with over's entries replacing same-named ones and the rest appended.
+func mergeNamed[T any](base, over []T, name func(T) string) []T {
+	if len(over) == 0 {
+		return base
+	}
+
+	out := slices.Clone(base)
+
+	for _, o := range over {
+		if i := slices.IndexFunc(out, func(e T) bool { return name(e) == name(o) }); i >= 0 {
+			out[i] = o
+		} else {
+			out = append(out, o)
+		}
+	}
+
+	return out
 }
 
 // checkVolumeConfigurations validates volumeConfigurations and requires the EC2 service when any are given.
