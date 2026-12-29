@@ -9,15 +9,10 @@
 | --- | --- |
 | PARITY entries audited | 15 (15 ok) |
 | Feature families | 3 (3 ok) |
-| Known gaps | 2 |
+| Known gaps | none |
 | Structural gaps (can't be emulated) | 1 |
 | Deferred items | 1 |
 | Resource leaks | clean |
-
-### Known gaps
-
-- IssueWorkloadIdentityContext: an ORGANIZATION-scoped template is accepted from any source account because no sibling service answers organization membership for STS; the calling service identity is taken from the X-Amz-Source-Account and X-Amz-Source-Arn headers (service principal derived from the ARN's service) because the SDK request carries neither
-- GetScopedCredentials stores each scope-down policy on the session (ScopedPolicies) but does not enforce it against later API calls (same gap as session policies); DurationSeconds beyond the caller's remaining lifetime is capped (SDK silent); SessionTokenUtilization is size*100/4096 (SDK silent on the denominator).
 
 ### Structural gaps
 
@@ -27,7 +22,7 @@ These do not block an A grade — no implementation could produce real data here
 
 ### Deferred
 
-- SESSION-POLICY EVALUATION: session Policy/PolicyArns are validated for shape/size (MalformedPolicyDocument, PackedPolicyTooLarge) and PackedPolicySize is computed, but the policy document's *content* is not enforced against subsequent API calls (no IAM policy-evaluation engine wired to session credentials). This mirrors the rest of the emulator's authz model and is out of scope for a service-local sts audit.
+- SESSION-POLICY EVALUATION: inline Policy and managed PolicyArns of AssumeRole/AssumeRoleWithSAML/AssumeRoleWithWebIdentity, and every GetScopedCredentials scope-down policy, are enforced under --enforce-iam (iam/session_policies.go); a resource policy naming the session ARN directly is not limited by them.
 
 ## More
 

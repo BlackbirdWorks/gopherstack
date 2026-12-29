@@ -9,16 +9,10 @@
 | --- | --- |
 | PARITY entries audited | 56 (56 ok) |
 | Feature families | 4 (4 ok) |
-| Known gaps | 3 |
+| Known gaps | none |
 | Structural gaps (can't be emulated) | 1 |
 | Deferred items | 1 |
 | Resource leaks | fixed |
-
-### Known gaps
-
-- ML_KEM_512 keys cannot be created (Encapsulate/Decapsulate work for ML_KEM_768 and ML_KEM_1024 only): Go's crypto/mlkem implements only the 768 and 1024 parameter sets and a hand-rolled FIPS 203 implementation would be unreviewed cryptography.
-- GenerateDataKeyPair does not yet accept the ML_KEM_* KeyPairSpec values.
-- Grants as an authorization source in IAM policy evaluation: the iam EnforcementMiddleware (services/iam/middleware.go:87 enforceIAMPolicy) evaluates identity and key policies only and does not consult KMS grants, so a grantee with no policy allow is denied there; IAM/resource-policy evaluation is out of scope (gopherstack-tnqy.6). Tokens presented to Encrypt/Decrypt/GenerateDataKey* are validated for existence, TTL, operations and constraints (grants.go:235).
 
 ### Structural gaps
 

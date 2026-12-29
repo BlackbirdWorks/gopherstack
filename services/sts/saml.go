@@ -224,6 +224,8 @@ func (b *InMemoryBackend) buildSAMLResponse(
 		Tags:              data.Tags,
 		TransitiveTagKeys: data.TransitiveTagKeys,
 		IsAssumedRole:     true,
+		SessionPolicies:   inlineSessionPolicies(input.Policy),
+		SessionPolicyArns: append([]string(nil), input.PolicyArns...),
 	}
 
 	b.storeSession(session)

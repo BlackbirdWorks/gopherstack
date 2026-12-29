@@ -493,7 +493,8 @@ type CancelRotateSecretOutput struct {
 // GetResourcePolicyInput is the request payload for GetResourcePolicy.
 type GetResourcePolicyInput struct {
 	// SecretId is the name or ARN of the secret.
-	SecretID string `json:"SecretId"`
+	PolicyName *string `json:"PolicyName,omitempty"`
+	SecretID   string  `json:"SecretId"`
 }
 
 // ListResourcePoliciesInput is the request payload for ListResourcePolicies.
@@ -522,13 +523,15 @@ type GetResourcePolicyOutput struct {
 	Name string `json:"Name"`
 	// ResourcePolicy is the resource-based policy document.
 	ResourcePolicy string `json:"ResourcePolicy,omitempty"`
+	PolicyName     string `json:"PolicyName,omitempty"`
 }
 
 // PutResourcePolicyInput is the request payload for PutResourcePolicy.
 type PutResourcePolicyInput struct {
-	BlockPublicPolicy *bool  `json:"BlockPublicPolicy,omitempty"`
-	SecretID          string `json:"SecretId"`
-	ResourcePolicy    string `json:"ResourcePolicy"`
+	BlockPublicPolicy *bool   `json:"BlockPublicPolicy,omitempty"`
+	PolicyName        *string `json:"PolicyName,omitempty"`
+	SecretID          string  `json:"SecretId"`
+	ResourcePolicy    string  `json:"ResourcePolicy"`
 }
 
 // PutResourcePolicyOutput is the response payload for PutResourcePolicy.
@@ -536,13 +539,15 @@ type PutResourcePolicyOutput struct {
 	// ARN is the full ARN of the secret.
 	ARN string `json:"ARN"`
 	// Name is the name of the secret.
-	Name string `json:"Name"`
+	Name       string `json:"Name"`
+	PolicyName string `json:"PolicyName,omitempty"`
 }
 
 // DeleteResourcePolicyInput is the request payload for DeleteResourcePolicy.
 type DeleteResourcePolicyInput struct {
 	// SecretId is the name or ARN of the secret.
-	SecretID string `json:"SecretId"`
+	PolicyName *string `json:"PolicyName,omitempty"`
+	SecretID   string  `json:"SecretId"`
 }
 
 // DeleteResourcePolicyOutput is the response payload for DeleteResourcePolicy.
@@ -550,7 +555,8 @@ type DeleteResourcePolicyOutput struct {
 	// ARN is the full ARN of the secret.
 	ARN string `json:"ARN"`
 	// Name is the name of the secret.
-	Name string `json:"Name"`
+	Name       string `json:"Name"`
+	PolicyName string `json:"PolicyName,omitempty"`
 }
 
 // ReplicaRegion specifies a target region and optional KMS key for secret replication.

@@ -15,9 +15,10 @@ type EC2Resolver interface {
 // and report attach/detach so ACM's InUseBy tracking -- and therefore
 // DeleteCertificate's ResourceInUseException guard -- becomes reachable.
 // Wired in by cli.go's wireELBv2CrossService. A nil resolver (the default)
-// accepts every CertificateArn unvalidated and reports no usage.
+// accepts every CertificateArn unvalidated and reports no usage. ownerARN is the
+// load balancer or listener whose account is the certificate caller.
 type CertificateResolver interface {
-	ResolveCertificate(certARN string) bool
+	ResolveCertificate(ownerARN, certARN string) bool
 	AddInUseBy(certARN, resourceARN string)
 	RemoveInUseBy(certARN, resourceARN string)
 }

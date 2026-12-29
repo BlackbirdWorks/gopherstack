@@ -70,7 +70,7 @@ func (b *InMemoryBackend) ResendValidationEmail(ctx context.Context, certARN, do
 	b.mu.Lock("ResendValidationEmail")
 	defer b.mu.Unlock()
 
-	cert, ok := b.certs.Get(regionKey(region, certARN))
+	cert, ok := b.certFor(ctx, region, certARN)
 	if !ok {
 		return fmt.Errorf("%w: Could not find certificate %s", ErrCertNotFound, certARN)
 	}
@@ -143,7 +143,7 @@ func (b *InMemoryBackend) RevokeCertificate(ctx context.Context, certARN, revoca
 	b.mu.Lock("RevokeCertificate")
 	defer b.mu.Unlock()
 
-	cert, ok := b.certs.Get(regionKey(region, certARN))
+	cert, ok := b.certFor(ctx, region, certARN)
 	if !ok {
 		return fmt.Errorf("%w: Could not find certificate %s", ErrCertNotFound, certARN)
 	}
@@ -215,7 +215,7 @@ func (b *InMemoryBackend) UpdateCertificateOptions(ctx context.Context, certARN,
 	b.mu.Lock("UpdateCertificateOptions")
 	defer b.mu.Unlock()
 
-	cert, ok := b.certs.Get(regionKey(region, certARN))
+	cert, ok := b.certFor(ctx, region, certARN)
 	if !ok {
 		return fmt.Errorf("%w: Could not find certificate %s", ErrCertNotFound, certARN)
 	}
@@ -238,7 +238,7 @@ func (b *InMemoryBackend) ExpireCertificate(ctx context.Context, certARN string)
 	b.mu.Lock("ExpireCertificate")
 	defer b.mu.Unlock()
 
-	cert, ok := b.certs.Get(regionKey(region, certARN))
+	cert, ok := b.certFor(ctx, region, certARN)
 	if !ok {
 		return fmt.Errorf("%w: Could not find certificate %s", ErrCertNotFound, certARN)
 	}
@@ -261,7 +261,7 @@ func (b *InMemoryBackend) InactivateCertificate(ctx context.Context, certARN str
 	b.mu.Lock("InactivateCertificate")
 	defer b.mu.Unlock()
 
-	cert, ok := b.certs.Get(regionKey(region, certARN))
+	cert, ok := b.certFor(ctx, region, certARN)
 	if !ok {
 		return fmt.Errorf("%w: Could not find certificate %s", ErrCertNotFound, certARN)
 	}
@@ -284,7 +284,7 @@ func (b *InMemoryBackend) TimeoutPendingValidation(ctx context.Context, certARN 
 	b.mu.Lock("TimeoutPendingValidation")
 	defer b.mu.Unlock()
 
-	cert, ok := b.certs.Get(regionKey(region, certARN))
+	cert, ok := b.certFor(ctx, region, certARN)
 	if !ok {
 		return fmt.Errorf("%w: Could not find certificate %s", ErrCertNotFound, certARN)
 	}
@@ -318,7 +318,7 @@ func (b *InMemoryBackend) FailCertificate(ctx context.Context, certARN, reason s
 	b.mu.Lock("FailCertificate")
 	defer b.mu.Unlock()
 
-	cert, ok := b.certs.Get(regionKey(region, certARN))
+	cert, ok := b.certFor(ctx, region, certARN)
 	if !ok {
 		return fmt.Errorf("%w: Could not find certificate %s", ErrCertNotFound, certARN)
 	}

@@ -101,12 +101,32 @@ func metadataTableArn(tableBucketArn, bucket, table string) string {
 	return tableBucketArn + "/table/" + id.String()
 }
 
+// metadataTables holds the tables the S3 Tables backend actually provisioned for a bucket.
+type metadataTables struct {
+	byName    map[string]MetadataTable
+	bucketARN string
+}
+
+// metadataNamespace is the S3 Tables namespace holding a general purpose bucket's metadata tables.
+func metadataNamespace(bucket string) string { return "b_" + bucket }
+
+func (m *metadataTables) tableArn(tableBucketArn, bucket, table string) string {
+	if m != nil {
+		if t, ok := m.byName[table]; ok {
+			return t.ARN
+		}
+	}
+
+	return metadataTableArn(tableBucketArn, bucket, table)
+}
+
 // buildMetadataConfigurationResult renders the server-computed
 // MetadataConfigurationResult (s3 types.MetadataConfigurationResult) from the
 // stored create body plus any table updates. V2 configurations live in the AWS
 // managed "aws-s3" table bucket under namespace "b_<bucket>".
 func buildMetadataConfigurationResult(
 	region, account, bucket, createXML, inventoryUpd, journalUpd, annotationUpd string,
+	provisioned *metadataTables,
 ) (string, error) {
 	var body metadataConfigBodyXML
 	if err := xml.Unmarshal([]byte(createXML), &body); err != nil {
@@ -118,19 +138,22 @@ func buildMetadataConfigurationResult(
 	}
 
 	tableBucketArn := arn.Build("s3tables", region, account, "bucket/"+metadataTableBucketName)
+	if provisioned != nil {
+		tableBucketArn = provisioned.bucketARN
+	}
 
 	resp := getBucketMetadataConfigurationResponse{Xmlns: xmlNamespaceS3}
 	resp.Result.Destination = metadataDestinationResultXML{
 		TableBucketArn:  tableBucketArn,
 		TableBucketType: "aws",
-		TableNamespace:  "b_" + bucket,
+		TableNamespace:  metadataNamespace(bucket),
 	}
 
 	if j := overlayMetadataTableCfg(body.Journal, parseMetadataTableCfg(journalUpd)); j != nil {
 		resp.Result.Journal = &metadataTableResultXML{
 			RecordExpiration: j.RecordExpiration,
 			TableName:        "journal",
-			TableArn:         metadataTableArn(tableBucketArn, bucket, "journal"),
+			TableArn:         provisioned.tableArn(tableBucketArn, bucket, "journal"),
 			TableStatus:      metadataTableActive,
 		}
 	}
@@ -139,7 +162,7 @@ func buildMetadataConfigurationResult(
 		res := &metadataTableResultXML{ConfigurationState: i.ConfigurationState}
 		if strings.EqualFold(i.ConfigurationState, metadataStateEnabled) {
 			res.TableName = "inventory"
-			res.TableArn = metadataTableArn(tableBucketArn, bucket, "inventory")
+			res.TableArn = provisioned.tableArn(tableBucketArn, bucket, "inventory")
 			res.TableStatus = metadataTableActive
 		}
 
@@ -149,6 +172,8 @@ func buildMetadataConfigurationResult(
 	if a := overlayMetadataTableCfg(body.Annotation, parseMetadataTableCfg(annotationUpd)); a != nil {
 		res := &metadataTableResultXML{ConfigurationState: a.ConfigurationState, Role: a.Role}
 		if strings.EqualFold(a.ConfigurationState, metadataStateEnabled) {
+			res.TableName = "annotation"
+			res.TableArn = provisioned.tableArn(tableBucketArn, bucket, "annotation")
 			res.TableStatus = metadataTableActive
 		}
 

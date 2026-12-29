@@ -3,10 +3,12 @@ package kms
 import (
 	"context"
 	"crypto/mlkem"
+	"crypto/rand"
 	"crypto/x509/pkix"
 	"encoding/asn1"
-	"errors"
 	"fmt"
+
+	"github.com/cloudflare/circl/kem/mlkem/mlkem512"
 )
 
 const (
@@ -27,7 +29,95 @@ const (
 	mlkem1024CiphertextLen = 1568
 )
 
-var errMLKEMNotAvailable = errors.New("ML_KEM_512 is not implemented")
+// mlkem512Key is an ML-KEM-512 key from circl (Go's crypto/mlkem has no 512 set), kept with its seed.
+type mlkem512Key struct {
+	priv *mlkem512.PrivateKey
+	pub  *mlkem512.PublicKey
+	seed []byte
+}
+
+func newMLKEM512Key(seed []byte) (*mlkem512Key, error) {
+	if len(seed) != mlkem512.KeySeedSize {
+		return nil, fmt.Errorf("%w: ML-KEM-512 seed must be %d bytes", errUnsupportedKeyType, mlkem512.KeySeedSize)
+	}
+
+	pub, priv := mlkem512.NewKeyFromSeed(seed)
+
+	return &mlkem512Key{priv: priv, pub: pub, seed: append([]byte(nil), seed...)}, nil
+}
+
+func (k *mlkem512Key) encapsulate() ([]byte, []byte, error) {
+	seed := make([]byte, mlkem512.EncapsulationSeedSize)
+	if _, err := rand.Read(seed); err != nil {
+		return nil, nil, fmt.Errorf("ML-KEM-512 encapsulation seed: %w", err)
+	}
+
+	ciphertext := make([]byte, mlkem512.CiphertextSize)
+	secret := make([]byte, mlkem512.SharedKeySize)
+	k.pub.EncapsulateTo(ciphertext, secret, seed)
+
+	return secret, ciphertext, nil
+}
+
+func (k *mlkem512Key) decapsulate(ciphertext []byte) []byte {
+	secret := make([]byte, mlkem512.SharedKeySize)
+	k.priv.DecapsulateTo(secret, ciphertext)
+
+	return secret
+}
+
+func oidMLKEM512() asn1.ObjectIdentifier {
+	return asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 4, 1}
+}
+
+// mlkemPrivateKeyPKCS8DER encodes the seed form of the ML-KEM PrivateKeyInfo (draft-ietf-lamps-kyber-certificates).
+func mlkemPrivateKeyPKCS8DER(km *keyMaterial) ([]byte, bool, error) {
+	var (
+		oid  asn1.ObjectIdentifier
+		seed []byte
+	)
+
+	switch {
+	case km.mlkem512 != nil:
+		oid, seed = oidMLKEM512(), km.mlkem512.seed
+	case km.mlkem768 != nil:
+		oid, seed = oidMLKEM768(), km.mlkem768.Bytes()
+	case km.mlkem1024 != nil:
+		oid, seed = oidMLKEM1024(), km.mlkem1024.Bytes()
+	default:
+		return nil, false, nil
+	}
+
+	return marshalMLKEMPrivateKeyInfo(oid, seed)
+}
+
+// marshalMLKEMPrivateKeyInfo encodes version 0, the algorithm and the OCTET STRING holding [0] seed.
+func marshalMLKEMPrivateKeyInfo(oid asn1.ObjectIdentifier, seed []byte) ([]byte, bool, error) {
+	choice, err := asn1.Marshal(asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 0, Bytes: seed})
+	if err != nil {
+		return nil, true, fmt.Errorf("marshaling ML-KEM seed: %w", err)
+	}
+
+	var body []byte
+
+	for _, v := range []any{0, pkix.AlgorithmIdentifier{Algorithm: oid}, choice} {
+		part, merr := asn1.Marshal(v)
+		if merr != nil {
+			return nil, true, fmt.Errorf("marshaling ML-KEM private key: %w", merr)
+		}
+
+		body = append(body, part...)
+	}
+
+	der, err := asn1.Marshal(
+		asn1.RawValue{Class: asn1.ClassUniversal, Tag: asn1.TagSequence, IsCompound: true, Bytes: body},
+	)
+	if err != nil {
+		return nil, true, fmt.Errorf("marshaling ML-KEM private key: %w", err)
+	}
+
+	return der, true, nil
+}
 
 func oidMLKEM768() asn1.ObjectIdentifier {
 	return asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 4, 2}
@@ -38,6 +128,18 @@ func oidMLKEM1024() asn1.ObjectIdentifier {
 
 func generateMLKEMKeyMaterial(spec string) (*keyMaterial, error) {
 	switch spec {
+	case keySpecMLKEM512:
+		seed := make([]byte, mlkem512.KeySeedSize)
+		if _, err := rand.Read(seed); err != nil {
+			return nil, fmt.Errorf("generating ML-KEM-512 seed: %w", err)
+		}
+
+		k, err := newMLKEM512Key(seed)
+		if err != nil {
+			return nil, err
+		}
+
+		return &keyMaterial{mlkem512: k}, nil
 	case keySpecMLKEM768:
 		dk, err := mlkem.GenerateKey768()
 		if err != nil {
@@ -53,12 +155,14 @@ func generateMLKEMKeyMaterial(spec string) (*keyMaterial, error) {
 
 		return &keyMaterial{mlkem1024: dk}, nil
 	default:
-		return nil, fmt.Errorf("%w: %w: %s", ErrUnsupportedParameter, errMLKEMNotAvailable, spec)
+		return nil, fmt.Errorf("%w: %s", ErrUnsupportedParameter, spec)
 	}
 }
 
 func mlkemSeed(km *keyMaterial) (string, []byte, bool) {
 	switch {
+	case km.mlkem512 != nil:
+		return keySpecMLKEM512, km.mlkem512.seed, true
 	case km.mlkem768 != nil:
 		return keySpecMLKEM768, km.mlkem768.Bytes(), true
 	case km.mlkem1024 != nil:
@@ -70,6 +174,13 @@ func mlkemSeed(km *keyMaterial) (string, []byte, bool) {
 
 func mlkemFromSeed(spec string, seed []byte) (*keyMaterial, error) {
 	switch spec {
+	case keySpecMLKEM512:
+		k, err := newMLKEM512Key(seed)
+		if err != nil {
+			return nil, fmt.Errorf("restoring ML-KEM-512 key: %w", err)
+		}
+
+		return &keyMaterial{mlkem512: k}, nil
 	case keySpecMLKEM768:
 		dk, err := mlkem.NewDecapsulationKey768(seed)
 		if err != nil {
@@ -101,6 +212,9 @@ func mlkemPublicKeyDER(km *keyMaterial) ([]byte, bool, error) {
 	)
 
 	switch {
+	case km.mlkem512 != nil:
+		oid, raw = oidMLKEM512(), make([]byte, mlkem512.PublicKeySize)
+		km.mlkem512.pub.Pack(raw)
 	case km.mlkem768 != nil:
 		oid, raw = oidMLKEM768(), km.mlkem768.EncapsulationKey().Bytes()
 	case km.mlkem1024 != nil:
@@ -182,6 +296,11 @@ func (b *InMemoryBackend) Encapsulate(ctx context.Context, input *EncapsulateInp
 	var secret, ciphertext []byte
 
 	switch {
+	case km.mlkem512 != nil:
+		secret, ciphertext, err = km.mlkem512.encapsulate()
+		if err != nil {
+			return nil, err
+		}
 	case km.mlkem768 != nil:
 		secret, ciphertext = km.mlkem768.EncapsulationKey().Encapsulate()
 	case km.mlkem1024 != nil:
@@ -222,6 +341,9 @@ func (b *InMemoryBackend) Decapsulate(ctx context.Context, input *DecapsulateInp
 	var secret []byte
 
 	switch {
+	case km.mlkem512 != nil:
+		secret, err = decapsulate(len(input.SharedSecretCiphertextBlob), mlkem512.CiphertextSize, key.KeyID,
+			func() ([]byte, error) { return km.mlkem512.decapsulate(input.SharedSecretCiphertextBlob), nil })
 	case km.mlkem768 != nil:
 		secret, err = decapsulate(len(input.SharedSecretCiphertextBlob), mlkem768CiphertextLen, key.KeyID,
 			func() ([]byte, error) { return km.mlkem768.Decapsulate(input.SharedSecretCiphertextBlob) })
