@@ -66,11 +66,7 @@ func (b *InMemoryBackend) DeleteBucketMetadataConfiguration(
 		return err
 	}
 
-	bucket.mu.RLock("DeleteBucketMetadataConfiguration")
-	region, v1 := bucket.Region, bucket.MetadataTableConfig
-	bucket.mu.RUnlock()
-
-	if err = b.releaseMetadata(ctx, region, bucketName, v1); err != nil {
+	if err = b.releaseMetadata(ctx, bucket); err != nil {
 		return err
 	}
 
@@ -157,15 +153,15 @@ func (b *InMemoryBackend) DeleteBucketMetadataTableConfiguration(
 	}
 
 	bucket.mu.RLock("DeleteBucketMetadataTableConfiguration")
-	v1 := bucket.MetadataTableConfig
+	current := destinationOf(bucket.MetadataTableConfig)
 	bucket.mu.RUnlock()
 
-	if b.metadataTables != nil {
-		if arnStr, table, ok := metadataDestination(v1); ok {
-			if err = b.metadataTables.ReleaseDestinationTable(ctx, arnStr, table); err != nil {
-				return err
-			}
-		}
+	if err = b.releaseDestinationIfUnreferenced(ctx, bucket, current); err != nil {
+		return err
+	}
+
+	if err = b.drainStaleDestinations(ctx, bucket); err != nil {
+		return err
 	}
 
 	bucket.mu.Lock("DeleteBucketMetadataTableConfiguration")

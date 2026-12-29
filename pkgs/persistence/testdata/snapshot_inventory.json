@@ -35387,6 +35387,7 @@
       "StoredBucket.MetadataInventoryTableConfig string `json:\"metadataInventoryTableConfig,omitempty\"`",
       "StoredBucket.MetadataJournalTableConfig string `json:\"metadataJournalTableConfig,omitempty\"`",
       "StoredBucket.MetadataReleasePending bool `json:\"metadataReleasePending,omitempty\"`",
+      "StoredBucket.MetadataStaleDestinations []string `json:\"metadataStaleDestinations,omitempty\"`",
       "StoredBucket.MetadataTableConfig string `json:\"metadataTableConfig,omitempty\"`",
       "StoredBucket.MetricsConfigs map[string]string `json:\"metricsConfigs,omitempty\"`",
       "StoredBucket.Name string `json:\"name\"`",

@@ -146,3 +146,53 @@ func TestSessionPoliciesReportExplicitDenyFromAnyDocument(t *testing.T) {
 		})
 	}
 }
+
+func TestUnresolvedManagedSessionPolicyKeepsInlineExplicitDeny(t *testing.T) {
+	t.Parallel()
+
+	const (
+		session = "arn:aws:sts::000000000000:assumed-role/R/s"
+		bucket  = "arn:aws:s3:::b/*"
+	)
+
+	inlineDeny := `{"Version":"2012-10-17","Statement":[{"Sid":"DenyRead","Effect":"Deny","Action":"s3:GetObject",` +
+		`"Resource":"*"}]}`
+	inlineAllow := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"*","Resource":"*"}]}`
+	resource := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"` + session +
+		`"},"Action":"s3:GetObject","Resource":"` + bucket + `"}]}`
+
+	tests := []struct {
+		name         string
+		inline       string
+		wantSid      string
+		resource     []string
+		wantExplicit bool
+	}{
+		{name: "inline deny wins over unresolved arn", inline: inlineDeny, wantExplicit: true, wantSid: "DenyRead"},
+		{name: "inline deny wins with direct session grant", inline: inlineDeny, resource: []string{resource},
+			wantExplicit: true, wantSid: "DenyRead"},
+		{name: "unresolved arn alone is implicit", inline: inlineAllow},
+		{name: "unresolved arn with direct session grant is implicit", inline: inlineAllow,
+			resource: []string{resource}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := awsmeta.Set(context.Background(), &awsmeta.Metadata{
+				Principal: &awsmeta.Principal{
+					SessionPolicies:   []string{tt.inline},
+					SessionPolicyArns: []string{"arn:aws:iam::000000000000:policy/gone"},
+				},
+			})
+
+			got := applyCallerSessionPolicies(ctx, lookupBackend{}, requestDecision{allow: true}, tt.resource,
+				"s3:GetObject", bucket, ConditionContext{PrincipalARN: session})
+
+			assert.False(t, got.allow)
+			assert.Equal(t, tt.wantExplicit, got.explicit)
+			assert.Equal(t, tt.wantSid, got.match.Sid)
+		})
+	}
+}

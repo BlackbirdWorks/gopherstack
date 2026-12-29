@@ -129,6 +129,29 @@ func TestGrantCreateGrantStaysWithinParent(t *testing.T) {
 			want: http.StatusBadRequest, wantErr: "AccessDeniedException",
 		},
 		{
+			name: "ignored field of the wrong type", ops: []string{"CreateGrant", "Encrypt"},
+			child: `"Operations":["Decrypt"],"CiphertextBlob":0`,
+			want:  http.StatusBadRequest, wantErr: "AccessDeniedException",
+		},
+		{
+			name: "ignored encryption context of the wrong type", ops: []string{"CreateGrant", "Encrypt"},
+			child: `"Operations":["Decrypt"],"EncryptionContext":7`,
+			want:  http.StatusBadRequest, wantErr: "AccessDeniedException",
+		},
+		{
+			name: "child constraint differs only in key case", ops: []string{"CreateGrant", "Encrypt"},
+			parent: &kms.GrantConstraints{EncryptionContextSubset: map[string]string{"tenant": "1"}},
+			child:  `"Operations":["Encrypt"],"Constraints":{"EncryptionContextSubset":{"TENANT":"1"}}`,
+			want:   http.StatusBadRequest, wantErr: "AccessDeniedException",
+		},
+		{
+			name: "child keeps both case variants", ops: []string{"CreateGrant", "Encrypt"},
+			parent: &kms.GrantConstraints{EncryptionContextSubset: map[string]string{"tenant": "1"}},
+			child: `"Operations":["Encrypt"],"Constraints":{"EncryptionContextSubset":` +
+				`{"TENANT":"2","tenant":"1"}}`,
+			want: http.StatusOK,
+		},
+		{
 			name: "child loosens the constraint value", ops: []string{"CreateGrant", "Encrypt"},
 			parent: &kms.GrantConstraints{EncryptionContextSubset: map[string]string{"a": "1"}},
 			child:  `"Operations":["Encrypt"],"Constraints":{"EncryptionContextSubset":{"a":"2"}}`,
@@ -221,6 +244,79 @@ func TestGrantReEncryptIgnoresTopLevelEncryptionContext(t *testing.T) {
 
 			assert.Equal(t, tt.want, status)
 			assert.Equal(t, tt.wantErr, errType)
+		})
+	}
+}
+
+func TestGrantEncryptionContextKeysAreCaseSensitive(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		ctx     string
+		wantErr string
+		equals  bool
+		want    int
+	}{
+		{name: "exact key", ctx: `{"tenant":"1"}`, want: http.StatusOK},
+		{name: "key in another case", ctx: `{"TENANT":"1"}`, want: http.StatusBadRequest,
+			wantErr: "AccessDeniedException"},
+		{name: "equals exact key", ctx: `{"tenant":"1"}`, equals: true, want: http.StatusOK},
+		{name: "equals key in another case", ctx: `{"TENANT":"1"}`, equals: true, want: http.StatusBadRequest,
+			wantErr: "AccessDeniedException"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := kms.NewInMemoryBackend()
+			h := kms.NewHandler(b)
+			keyArn := newGrantKey(t, b)
+
+			c := &kms.GrantConstraints{EncryptionContextSubset: map[string]string{"tenant": "1"}}
+			if tt.equals {
+				c = &kms.GrantConstraints{EncryptionContextEquals: map[string]string{"tenant": "1"}}
+			}
+
+			_, err := b.CreateGrant(t.Context(), &kms.CreateGrantInput{
+				KeyID: keyArn, GranteePrincipal: grantGranteeArn, Operations: []string{"Encrypt"}, Constraints: c,
+			})
+			require.NoError(t, err)
+
+			payload := `{"KeyId":"` + keyArn + `","Plaintext":"aGk=","EncryptionContext":` + tt.ctx + `}`
+			status, errType := callGrantServer(t, newGrantServer(t, b, h), "Encrypt", payload)
+
+			assert.Equal(t, tt.want, status)
+			assert.Equal(t, tt.wantErr, errType)
+		})
+	}
+}
+
+func TestGrantRejectsWildcardGrantee(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		grantee string
+		wantErr bool
+	}{
+		{name: "concrete", grantee: grantGranteeArn},
+		{name: "star", grantee: "*", wantErr: true},
+		{name: "arn wildcard", grantee: "arn:aws:iam::000000000000:user/*", wantErr: true},
+		{name: "question mark", grantee: "arn:aws:iam::000000000000:user/a?", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := kms.NewInMemoryBackend()
+			_, err := b.CreateGrant(t.Context(), &kms.CreateGrantInput{
+				KeyID: newGrantKey(t, b), GranteePrincipal: tt.grantee, Operations: []string{"Encrypt"},
+			})
+
+			assert.Equal(t, tt.wantErr, err != nil)
 		})
 	}
 }

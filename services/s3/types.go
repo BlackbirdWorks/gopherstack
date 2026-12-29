@@ -70,7 +70,9 @@ type StoredBucket struct {
 	// the x-amz-request-payer header requirement (services/s3/requester_pays.go).
 	OwnerAccountID string      `json:"ownerAccountID,omitempty"`
 	Tags           []types.Tag `json:"tags,omitempty"`
-	DeletePending  bool        `json:"deletePending,omitempty"`
+	// MetadataStaleDestinations lists V1 destination tables ("arn|table") whose release failed and is retried.
+	MetadataStaleDestinations []string `json:"metadataStaleDestinations,omitempty"`
+	DeletePending             bool     `json:"deletePending,omitempty"`
 	// MetadataReleasePending marks a deleted bucket whose metadata tables are not yet released.
 	MetadataReleasePending bool `json:"metadataReleasePending,omitempty"`
 	IsDirectoryBucket      bool `json:"isDirectoryBucket,omitempty"`

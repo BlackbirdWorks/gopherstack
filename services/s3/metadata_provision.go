@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/xml"
 	"errors"
+	"slices"
 	"strings"
 )
 
@@ -114,7 +115,7 @@ func (b *InMemoryBackend) ensureMetadataTables(
 // metadataDestination parses a V1 configuration's destination; ok is false when it names no table.
 func metadataDestination(configXML string) (string, string, bool) {
 	var cfg metadataTableConfigXML
-	if configXML == "" || xml.Unmarshal([]byte(configXML), &cfg) != nil {
+	if configXML == "" || xml.Unmarshal([]byte(configXML), &cfg) != nil { // #nosec G709 -- validated at Put
 		return "", "", false
 	}
 
@@ -190,8 +191,8 @@ func (bk *StoredBucket) setMetadataState(s metadataState) {
 }
 
 // changeMetadata applies mutate to the bucket's metadata configuration and provisions its tables as one
-// step. A replaced V1 destination is released first, and a provisioning failure restores the previous
-// configuration, releasing tables a first-time configuration left behind.
+// step. Provisioning happens before the superseded V1 destination is released, so a rejected replacement
+// keeps the old table; a failed release is recorded as stale and retried.
 func (b *InMemoryBackend) changeMetadata(
 	ctx context.Context, op, bucketName string, mutate func(*StoredBucket),
 ) error {
@@ -212,51 +213,148 @@ func (b *InMemoryBackend) changeMetadata(
 	next := bucket.metadataState()
 	bucket.mu.Unlock()
 
-	if err = b.releaseSupersededDestination(ctx, prev, next); err != nil {
-		bucket.mu.Lock(op)
-		bucket.setMetadataState(prev)
-		bucket.mu.Unlock()
+	if err = b.provisionChange(ctx, bucketName, next); err != nil {
+		b.rollbackMetadata(ctx, op, bucket, prev, next)
 
 		return err
 	}
 
-	if err = b.provisionMetadataTables(ctx, bucketName); err != nil {
-		b.rollbackMetadata(ctx, op, bucket, prev)
-
-		return err
-	}
+	b.releaseSuperseded(ctx, bucket, prev, next)
 
 	return nil
 }
 
-// releaseSupersededDestination releases the V1 destination a change replaces.
-func (b *InMemoryBackend) releaseSupersededDestination(ctx context.Context, prev, next metadataState) error {
-	if b.metadataTables == nil || prev.table == "" || prev.table == next.table {
+func (b *InMemoryBackend) provisionChange(ctx context.Context, bucketName string, next metadataState) error {
+	if b.metadataTables == nil {
 		return nil
 	}
 
-	oldARN, oldTable, ok := metadataDestination(prev.table)
-	if !ok {
-		return nil
+	if next.table != "" {
+		if _, _, ok := metadataDestination(next.table); !ok {
+			return ErrMalformedXML
+		}
 	}
 
-	if newARN, newTable, newOK := metadataDestination(next.table); newOK && newARN == oldARN && newTable == oldTable {
-		return nil
-	}
-
-	return b.metadataTables.ReleaseDestinationTable(ctx, oldARN, oldTable)
+	return b.provisionMetadataTables(ctx, bucketName)
 }
 
-// rollbackMetadata restores prev after a failed change. A bucket that had no configuration has nothing
-// legitimate to keep, so its partially provisioned tables are released; if that fails the new configuration
-// stays so deletion can retry the release.
-func (b *InMemoryBackend) rollbackMetadata(ctx context.Context, op string, bucket *StoredBucket, prev metadataState) {
-	if b.metadataTables != nil && prev.config == "" && prev.table == "" {
+func destinationKey(arnStr, table string) string { return arnStr + "|" + table }
+
+func splitDestinationKey(key string) (string, string) {
+	arnStr, table, _ := strings.Cut(key, "|")
+
+	return arnStr, table
+}
+
+// destinationOf returns the V1 destination of a stored configuration, or "" when it names none.
+func destinationOf(configXML string) string {
+	if arnStr, table, ok := metadataDestination(configXML); ok {
+		return destinationKey(arnStr, table)
+	}
+
+	return ""
+}
+
+// destinationReferenced reports whether a bucket other than self still stores the destination.
+// A deleted bucket whose tables are already released no longer holds a reference.
+func (b *InMemoryBackend) destinationReferenced(self *StoredBucket, key string) bool {
+	b.mu.RLock("destinationReferenced")
+	defer b.mu.RUnlock()
+
+	for _, o := range b.buckets.All() {
+		if o == self {
+			continue
+		}
+
+		o.mu.RLock("destinationReferenced")
+		holds := destinationOf(o.MetadataTableConfig) == key && (!o.DeletePending || o.MetadataReleasePending)
+		o.mu.RUnlock()
+
+		if holds {
+			return true
+		}
+	}
+
+	return false
+}
+
+// releaseDestinationIfUnreferenced deletes the destination table once no other bucket stores it.
+func (b *InMemoryBackend) releaseDestinationIfUnreferenced(
+	ctx context.Context, self *StoredBucket, key string,
+) error {
+	if b.metadataTables == nil || key == "" || b.destinationReferenced(self, key) {
+		return nil
+	}
+
+	arnStr, table := splitDestinationKey(key)
+
+	return b.metadataTables.ReleaseDestinationTable(ctx, arnStr, table)
+}
+
+// markStaleDestination records a destination whose release failed so a later change or delete retries it.
+func (b *InMemoryBackend) markStaleDestination(bucket *StoredBucket, key string) {
+	bucket.mu.Lock("markStaleDestination")
+	defer bucket.mu.Unlock()
+
+	if !slices.Contains(bucket.MetadataStaleDestinations, key) {
+		bucket.MetadataStaleDestinations = append(slices.Clip(bucket.MetadataStaleDestinations), key)
+	}
+}
+
+// drainStaleDestinations retries recorded releases, dropping entries the bucket references again.
+func (b *InMemoryBackend) drainStaleDestinations(ctx context.Context, bucket *StoredBucket) error {
+	bucket.mu.RLock("drainStaleDestinations")
+	stale := slices.Clone(bucket.MetadataStaleDestinations)
+	current := destinationOf(bucket.MetadataTableConfig)
+	bucket.mu.RUnlock()
+
+	var errs []error
+
+	for _, key := range stale {
+		if key != current {
+			if err := b.releaseDestinationIfUnreferenced(ctx, bucket, key); err != nil {
+				errs = append(errs, err)
+
+				continue
+			}
+		}
+
+		bucket.mu.Lock("drainStaleDestinations")
+		bucket.MetadataStaleDestinations = slices.DeleteFunc(
+			slices.Clone(bucket.MetadataStaleDestinations), func(k string) bool { return k == key })
+		bucket.mu.Unlock()
+	}
+
+	return errors.Join(errs...)
+}
+
+// releaseSuperseded releases the V1 destination a successful change replaced; a failure leaves it stale.
+func (b *InMemoryBackend) releaseSuperseded(ctx context.Context, bucket *StoredBucket, prev, next metadataState) {
+	if b.metadataTables == nil {
+		return
+	}
+
+	if old := destinationOf(prev.table); old != "" && old != destinationOf(next.table) {
+		if err := b.releaseDestinationIfUnreferenced(ctx, bucket, old); err != nil {
+			b.markStaleDestination(bucket, old)
+		}
+	}
+
+	_ = b.drainStaleDestinations(ctx, bucket)
+}
+
+// rollbackMetadata restores prev after a failed change and releases what the attempt provisioned. A first-time
+// V2 configuration whose tables cannot be released stays stored so deletion can retry; a V1 destination that
+// cannot be released is recorded as stale.
+func (b *InMemoryBackend) rollbackMetadata(
+	ctx context.Context, op string, bucket *StoredBucket, prev, next metadataState,
+) {
+	if b.metadataTables != nil && prev.config == "" && next.config != "" {
 		bucket.mu.RLock(op)
-		region, name, v1 := bucket.Region, bucket.Name, bucket.MetadataTableConfig
+		region, name := bucket.Region, bucket.Name
 		bucket.mu.RUnlock()
 
-		if err := b.releaseMetadata(ctx, region, name, v1); err != nil {
+		if err := b.metadataTables.ReleaseMetadataTables(ctx, region, name); err != nil {
 			return
 		}
 	}
@@ -264,23 +362,35 @@ func (b *InMemoryBackend) rollbackMetadata(ctx context.Context, op string, bucke
 	bucket.mu.Lock(op)
 	bucket.setMetadataState(prev)
 	bucket.mu.Unlock()
+
+	added := destinationOf(next.table)
+	if b.metadataTables != nil && added != "" && added != destinationOf(prev.table) {
+		if err := b.releaseDestinationIfUnreferenced(ctx, bucket, added); err != nil {
+			b.markStaleDestination(bucket, added)
+		}
+	}
 }
 
-// releaseMetadata removes the V2 tables and, when v1 names one, its destination table. Callers hold metadataMu.
-func (b *InMemoryBackend) releaseMetadata(ctx context.Context, region, bucketName, v1 string) error {
+// releaseMetadata removes the V2 tables, the V1 destination once no other bucket stores it, and any stale
+// destinations. Callers hold metadataMu.
+func (b *InMemoryBackend) releaseMetadata(ctx context.Context, bucket *StoredBucket) error {
 	if b.metadataTables == nil {
 		return nil
 	}
 
-	if err := b.metadataTables.ReleaseMetadataTables(ctx, region, bucketName); err != nil {
+	bucket.mu.RLock("releaseMetadata")
+	region, name, current := bucket.Region, bucket.Name, destinationOf(bucket.MetadataTableConfig)
+	bucket.mu.RUnlock()
+
+	if err := b.metadataTables.ReleaseMetadataTables(ctx, region, name); err != nil {
 		return err
 	}
 
-	if arnStr, table, ok := metadataDestination(v1); ok {
-		return b.metadataTables.ReleaseDestinationTable(ctx, arnStr, table)
+	if err := b.releaseDestinationIfUnreferenced(ctx, bucket, current); err != nil {
+		return err
 	}
 
-	return nil
+	return b.drainStaleDestinations(ctx, bucket)
 }
 
 // releasePendingMetadata finishes the metadata cleanup of a deleted bucket, clearing its marker only once the
@@ -290,14 +400,14 @@ func (b *InMemoryBackend) releasePendingMetadata(ctx context.Context, bucket *St
 	defer b.metadataMu.Unlock()
 
 	bucket.mu.RLock("releasePendingMetadata")
-	pending, region, name, v1 := bucket.MetadataReleasePending, bucket.Region, bucket.Name, bucket.MetadataTableConfig
+	pending := bucket.MetadataReleasePending
 	bucket.mu.RUnlock()
 
 	if !pending {
 		return nil
 	}
 
-	if err := b.releaseMetadata(ctx, region, name, v1); err != nil {
+	if err := b.releaseMetadata(ctx, bucket); err != nil {
 		return err
 	}
 

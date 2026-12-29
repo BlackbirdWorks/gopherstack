@@ -109,7 +109,22 @@ func (p *recordingProvisioner) EnsureDestinationTable(
 }
 
 func (p *recordingProvisioner) ReleaseDestinationTable(_ context.Context, bucketARN, table string) error {
-	return p.release("v1|" + bucketARN + "|" + table)
+	return p.releaseExact("v1|" + bucketARN + "|" + table)
+}
+
+func (p *recordingProvisioner) releaseExact(key string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	p.releaseCalls++
+
+	if p.releaseErr != nil {
+		return p.releaseErr
+	}
+
+	delete(p.tables, key)
+
+	return nil
 }
 
 func (p *recordingProvisioner) tableCount() int {
@@ -341,12 +356,10 @@ func TestReplacingV1DestinationReleasesTheOldOne(t *testing.T) {
 		name       string
 		second     string
 		wantTables int
-		wantErr    bool
 	}{
 		{name: "same destination", second: v1ConfigXML, wantTables: 1},
 		{name: "new destination", second: other, wantTables: 1},
-		{name: "release failure keeps the old destination", second: other, releaseErr: errProvisionFailed,
-			wantTables: 1, wantErr: true},
+		{name: "release failure is retried later", second: other, releaseErr: errProvisionFailed, wantTables: 2},
 	}
 
 	for _, tt := range tests {
@@ -358,7 +371,7 @@ func TestReplacingV1DestinationReleasesTheOldOne(t *testing.T) {
 
 			p.releaseErr = tt.releaseErr
 			err := b.CreateBucketMetadataTableConfiguration(t.Context(), "swap", tt.second)
-			assert.Equal(t, tt.wantErr, err != nil)
+			require.NoError(t, err)
 			assert.Equal(t, tt.wantTables, p.tableCount())
 
 			p.releaseErr = nil
@@ -408,4 +421,114 @@ func TestMetadataTableConfigurationIsOneSnapshot(t *testing.T) {
 	require.NoError(t, getErr)
 	assert.Equal(t, v1ConfigXML, gotXML)
 	assert.Contains(t, gotTA, "/dest/", "the ARN describes the configuration that was returned")
+}
+
+const v1OtherXML = `<MetadataTableConfiguration><S3TablesDestination>` +
+	`<TableBucketArn>arn:aws:s3tables:us-east-1:000000000000:bucket/dest2</TableBucketArn>` +
+	`<TableName>meta2</TableName></S3TablesDestination></MetadataTableConfiguration>`
+
+func TestRejectedV1ReplacementKeepsTheExistingTable(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		second  string
+		failOn  string
+		wantErr bool
+	}{
+		{name: "malformed replacement", second: `<MetadataTableConfiguration/>`, wantErr: true},
+		{name: "unparseable replacement", second: `<`, wantErr: true},
+		{name: "valid replacement", second: v1OtherXML},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b, p := newProvisionedBackend(t, "keep")
+			require.NoError(t, b.CreateBucketMetadataTableConfiguration(t.Context(), "keep", v1ConfigXML))
+
+			err := b.CreateBucketMetadataTableConfiguration(t.Context(), "keep", tt.second)
+			assert.Equal(t, tt.wantErr, err != nil)
+			assert.Equal(t, 1, p.tableCount())
+
+			got, err := b.GetBucketMetadataTableConfiguration(t.Context(), "keep")
+			require.NoError(t, err)
+
+			if tt.wantErr {
+				assert.Equal(t, v1ConfigXML, got)
+				assert.True(t, p.tables["v1|arn:aws:s3tables:us-east-1:000000000000:bucket/dest|meta"])
+			}
+		})
+	}
+}
+
+func TestV1DestinationIsReleasedWithItsLastReference(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		release func(*testing.T, *InMemoryBackend, string)
+		name    string
+	}{
+		{name: "delete configuration", release: func(t *testing.T, b *InMemoryBackend, name string) {
+			t.Helper()
+			require.NoError(t, b.DeleteBucketMetadataTableConfiguration(t.Context(), name))
+		}},
+		{name: "replace configuration", release: func(t *testing.T, b *InMemoryBackend, name string) {
+			t.Helper()
+			require.NoError(t, b.CreateBucketMetadataTableConfiguration(t.Context(), name, v1OtherXML))
+		}},
+		{name: "delete bucket", release: func(t *testing.T, b *InMemoryBackend, name string) {
+			t.Helper()
+			_, err := b.DeleteBucket(t.Context(), &sdk_s3.DeleteBucketInput{Bucket: aws.String(name)})
+			require.NoError(t, err)
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b, p := newProvisionedBackend(t, "x")
+			_, err := b.CreateBucket(t.Context(), &sdk_s3.CreateBucketInput{Bucket: aws.String("y")})
+			require.NoError(t, err)
+
+			require.NoError(t, b.CreateBucketMetadataTableConfiguration(t.Context(), "x", v1ConfigXML))
+			require.NoError(t, b.CreateBucketMetadataTableConfiguration(t.Context(), "y", v1ConfigXML))
+
+			tt.release(t, b, "x")
+			assert.True(t, p.tables["v1|arn:aws:s3tables:us-east-1:000000000000:bucket/dest|meta"],
+				"y still references the destination")
+
+			require.NoError(t, b.DeleteBucketMetadataTableConfiguration(t.Context(), "y"))
+			assert.False(t, p.tables["v1|arn:aws:s3tables:us-east-1:000000000000:bucket/dest|meta"],
+				"the last reference releases it")
+		})
+	}
+}
+
+func TestStaleV1DestinationSurvivesAFailedRelease(t *testing.T) {
+	t.Parallel()
+
+	b, p := newProvisionedBackend(t, "stale")
+	require.NoError(t, b.CreateBucketMetadataTableConfiguration(t.Context(), "stale", v1ConfigXML))
+
+	p.mu.Lock()
+	p.releaseErr = errProvisionFailed
+	p.mu.Unlock()
+
+	require.NoError(t, b.CreateBucketMetadataTableConfiguration(t.Context(), "stale", v1OtherXML))
+
+	bk, _ := b.buckets.Get("stale")
+	assert.Len(t, bk.MetadataStaleDestinations, 1)
+
+	require.Error(t, b.DeleteBucketMetadataTableConfiguration(t.Context(), "stale"))
+
+	p.mu.Lock()
+	p.releaseErr = nil
+	p.mu.Unlock()
+
+	require.NoError(t, b.DeleteBucketMetadataTableConfiguration(t.Context(), "stale"))
+	assert.Zero(t, p.tableCount())
+	assert.Empty(t, bk.MetadataStaleDestinations)
 }

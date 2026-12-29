@@ -3,6 +3,7 @@ package kms
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json/v2"
 	"fmt"
 	"io"
@@ -21,6 +22,8 @@ const (
 	encCtxKeysKey           = "kms:encryptioncontextkeys"
 	encCtxKeysSeparator     = ","
 	grantOperationsKey      = "kms:grantoperations"
+	exactCtxPrefix          = "kms:ctxexact:"
+	exactCtxKeysKey         = "kms:ctxexactkeys"
 	targetPrefix            = "TrentService."
 	targetCreateGrant       = targetPrefix + opCreateGrant
 	targetReEncrypt         = targetPrefix + "ReEncrypt"
@@ -154,6 +157,7 @@ func grantStatements(g *Grant) []map[string]any {
 	if len(createOps) > 0 {
 		cond := pin()
 		cond["ForAllValues:StringEquals"] = map[string]any{grantOperationsKey: g.Operations}
+		cond["Null"] = map[string]any{grantOperationsKey: "false"}
 
 		if len(eq) > 0 {
 			cond["StringEquals"] = eq
@@ -177,8 +181,8 @@ func granteeArnPatterns(grantee string) []string {
 	return []string{grantee}
 }
 
-// grantConditions renders encryption-context constraints as StringEquals pairs; an
-// EncryptionContextEquals constraint also pins the exact key set.
+// grantConditions renders encryption-context constraints as exact-spelling pairs, because grant
+// constraints compare keys case-sensitively; an EncryptionContextEquals constraint also pins the exact key set.
 func grantConditions(c *GrantConstraints) map[string]any {
 	if c == nil {
 		return nil
@@ -187,18 +191,29 @@ func grantConditions(c *GrantConstraints) map[string]any {
 	cond := map[string]any{}
 
 	for k, v := range c.EncryptionContextSubset {
-		cond[encCtxKeyPrefix+strings.ToLower(k)] = v
+		cond[exactCtxPrefix+hex.EncodeToString([]byte(k))] = v
 	}
 
 	for k, v := range c.EncryptionContextEquals {
-		cond[encCtxKeyPrefix+strings.ToLower(k)] = v
+		cond[exactCtxPrefix+hex.EncodeToString([]byte(k))] = v
 	}
 
 	if len(c.EncryptionContextEquals) > 0 {
-		cond[encCtxKeysKey] = joinedContextKeys(c.EncryptionContextEquals)
+		cond[exactCtxKeysKey] = joinedExactKeys(c.EncryptionContextEquals)
 	}
 
 	return cond
+}
+
+func joinedExactKeys(m map[string]string) string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, hex.EncodeToString([]byte(k)))
+	}
+
+	sort.Strings(keys)
+
+	return strings.Join(keys, encCtxKeysSeparator)
 }
 
 func joinedContextKeys(m map[string]string) string {
@@ -226,35 +241,48 @@ func (h *Handler) IAMConditionKeys(r *http.Request) map[string]string {
 		return nil
 	}
 
-	var req iamRequestBody
-	if !readIAMBody(r, &req) {
-		return nil
-	}
-
 	switch r.Header.Get("X-Amz-Target") {
 	case targetCreateGrant:
+		var req createGrantBody
+		if !readIAMBody(r, &req) {
+			return nil
+		}
+
 		return grantRequestKeys(&req)
 	case targetReEncrypt:
 		return nil
 	default:
+		var req contextBody
+		if !readIAMBody(r, &req) {
+			return nil
+		}
+
 		return contextKeys(req.EncryptionContext)
 	}
 }
 
-// iamRequestBody is the part of a KMS request the IAM layer reads.
-type iamRequestBody struct {
-	Constraints                  *GrantConstraints `json:"Constraints"`
-	EncryptionContext            map[string]string `json:"EncryptionContext"`
+// Each body type holds only what its target's handler also reads, so a field the handler ignores can
+// never fail the IAM-side parse. A parse failure leaves the keys absent, which the grant statements
+// treat as a deny (Null check on kms:grantoperations, StringEquals on the exact context keys).
+type contextBody struct {
+	EncryptionContext map[string]string `json:"EncryptionContext"`
+}
+
+type createGrantBody struct {
+	Constraints *GrantConstraints `json:"Constraints"`
+	Operations  []string          `json:"Operations"`
+}
+
+type reEncryptBody struct {
 	SourceEncryptionContext      map[string]string `json:"SourceEncryptionContext"`
 	DestinationEncryptionContext map[string]string `json:"DestinationEncryptionContext"`
 	SourceKeyID                  string            `json:"SourceKeyId"`
 	DestinationKeyID             string            `json:"DestinationKeyId"`
-	Operations                   []string          `json:"Operations"`
 	CiphertextBlob               []byte            `json:"CiphertextBlob"`
 }
 
 // readIAMBody parses the request body into req and leaves the body readable for the handler.
-func readIAMBody(r *http.Request, req *iamRequestBody) bool {
+func readIAMBody[T any](r *http.Request, req *T) bool {
 	head, err := io.ReadAll(io.LimitReader(r.Body, grantConditionBodyLimit))
 	r.Body = struct {
 		io.Reader
@@ -272,10 +300,16 @@ func contextKeys(ec map[string]string) map[string]string {
 
 	keys[encCtxKeysKey] = joinedContextKeys(ec)
 
+	for k, v := range ec {
+		keys[exactCtxPrefix+hex.EncodeToString([]byte(k))] = v
+	}
+
+	keys[exactCtxKeysKey] = joinedExactKeys(ec)
+
 	return keys
 }
 
-func grantRequestKeys(req *iamRequestBody) map[string]string {
+func grantRequestKeys(req *createGrantBody) map[string]string {
 	var equals, subset map[string]string
 	if req.Constraints != nil {
 		equals, subset = req.Constraints.EncryptionContextEquals, req.Constraints.EncryptionContextSubset
@@ -286,6 +320,11 @@ func grantRequestKeys(req *iamRequestBody) map[string]string {
 		name := encCtxKeyPrefix + strings.ToLower(k)
 		if _, pinned := keys[name]; !pinned {
 			keys[name] = v
+		}
+
+		exact := exactCtxPrefix + hex.EncodeToString([]byte(k))
+		if _, pinned := equals[k]; !pinned {
+			keys[exact] = v
 		}
 	}
 
@@ -303,7 +342,7 @@ func (h *Handler) IAMRequestChecks(r *http.Request, account, region string) []ia
 		return nil
 	}
 
-	var req iamRequestBody
+	var req reEncryptBody
 	if !readIAMBody(r, &req) {
 		return nil
 	}

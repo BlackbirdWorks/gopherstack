@@ -24,6 +24,7 @@ func applyCallerSessionPolicies(
 	}
 
 	docs := p.SessionPolicies
+	unresolved := false
 
 	for _, arn := range p.SessionPolicyArns {
 		doc, resolved := "", false
@@ -32,10 +33,20 @@ func applyCallerSessionPolicies(
 		}
 
 		if !resolved {
-			return requestDecision{reason: reasonImplicitDeny}
+			unresolved = true
+
+			continue
 		}
 
 		docs = append(slices.Clip(docs), doc)
+	}
+
+	if unresolved {
+		if denied := denyOnSessionDeny(docs, dec, action, resource, condCtx); !denied.allow {
+			return denied
+		}
+
+		return requestDecision{reason: reasonImplicitDeny}
 	}
 
 	if resourceNamesSession(resourceDocs, action, resource, condCtx) {
