@@ -135,11 +135,11 @@ func (b *InMemoryBackend) checkUnzippedSize(ctx context.Context, cs CodeStore, s
 	var total uint64
 
 	for _, f := range zr.File {
-		total += f.UncompressedSize64
-	}
+		if f.UncompressedSize64 > maxUnzippedBytes-total {
+			return validationError("The unzipped size of s3://%s/%s exceeds the 512 MB limit.", s3.Bucket, s3.Key)
+		}
 
-	if total > maxUnzippedBytes {
-		return validationError("The unzipped size of s3://%s/%s exceeds the 512 MB limit.", s3.Bucket, s3.Key)
+		total += f.UncompressedSize64
 	}
 
 	return nil

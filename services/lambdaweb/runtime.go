@@ -746,6 +746,10 @@ func teardownSampled(env Environment, sample bool) (bool, time.Duration) {
 	close(stop)
 	<-done
 
+	if st, ok := sampleEnv(env); ok {
+		cpu = max(cpu, st.CPUTime)
+	}
+
 	return exited, cpu
 }
 

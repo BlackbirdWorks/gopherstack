@@ -6,6 +6,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net"
@@ -404,9 +405,9 @@ func (b *InMemoryBackend) proxy(
 	env := lease.inst.env
 	host, port := env.Addr()
 
-	payload, err := bufferBody(r)
+	payload, err := bufferBody(ctx, w, r)
 	if err != nil {
-		platformError(w, http.StatusBadRequest, errMalformedRequest, "")
+		bodyFailed(ctx, w, err)
 
 		return
 	}
@@ -429,12 +430,13 @@ func (b *InMemoryBackend) proxy(
 	copyResponse(w, resp, reqID, lease.inst.stream)
 }
 
-// revisionForLaunch returns a copy of the revision with its environment in the clear, or nil when it is gone.
+// revisionForLaunch returns a copy of the revision with its environment in the clear, or nil when it is gone. A
+// revision whose environment cannot be decrypted carries the error for the launch preflight; the next launch retries.
 func (b *InMemoryBackend) revisionForLaunch(key string) *Revision {
 	b.mu.RLock("proxyRevision")
 	rev, found := b.revisions.Get(key)
 
-	if found && (len(rev.EnvCiphertext) == 0 || rev.plainEnv != nil || rev.envErr != nil) {
+	if found && (len(rev.EnvCiphertext) == 0 || rev.plainEnv != nil) {
 		cp := rev.clone()
 		if len(rev.EnvCiphertext) > 0 {
 			cp.ServiceConfig.EnvironmentVariables = maps.Clone(rev.plainEnv)
@@ -458,7 +460,10 @@ func (b *InMemoryBackend) revisionForLaunch(key string) *Revision {
 		return nil
 	}
 
-	return b.revealLocked(rev)
+	cp, err := b.revealLocked(rev)
+	cp.envErr = err
+
+	return cp
 }
 
 func scopeOf(ep *Endpoint, serve string) []string {
@@ -544,22 +549,78 @@ func (b *InMemoryBackend) httpClient() *http.Client {
 // maxPresizedBody caps the allocation made from a client-declared Content-Length.
 const maxPresizedBody = 8 << 20
 
-// bufferBody reads the whole request body: Lambda delivers it in full before the application responds.
-func bufferBody(r *http.Request) ([]byte, error) {
+// maxRequestBody bounds the memory a buffered request body may take; the Web Functions documentation states no
+// request payload limit, so this is an emulator safety bound.
+const maxRequestBody = 32 << 20
+
+var errBodyTooLarge = errors.New("request body exceeds the buffering limit")
+
+type bodyResult struct {
+	err  error
+	data []byte
+}
+
+// bufferBody reads the whole request body: Lambda delivers it in full before the application responds. The read
+// stops at the invocation deadline and never holds more than maxRequestBody bytes.
+func bufferBody(ctx context.Context, w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	if r.Body == nil || r.Body == http.NoBody {
 		return nil, nil
 	}
 
-	if n := r.ContentLength; n > 0 && n <= maxPresizedBody {
-		buf := make([]byte, n)
-		if _, err := io.ReadFull(r.Body, buf); err != nil {
+	if r.ContentLength > maxRequestBody {
+		return nil, errBodyTooLarge
+	}
+
+	if dl, ok := ctx.Deadline(); ok {
+		_ = http.NewResponseController(w).SetReadDeadline(dl)
+	}
+
+	done := make(chan bodyResult, 1)
+
+	go func() {
+		data, err := readBounded(r.Body, r.ContentLength)
+		done <- bodyResult{data: data, err: err}
+	}()
+
+	select {
+	case res := <-done:
+		return res.data, res.err
+	case <-ctx.Done():
+		return nil, fmt.Errorf("reading request body: %w", ctx.Err())
+	}
+}
+
+func readBounded(body io.Reader, declared int64) ([]byte, error) {
+	if declared > 0 && declared <= maxPresizedBody {
+		buf := make([]byte, declared)
+		if _, err := io.ReadFull(body, buf); err != nil {
 			return nil, err //nolint:wrapcheck // surfaced as a 400 by the caller
 		}
 
 		return buf, nil
 	}
 
-	return io.ReadAll(r.Body) //nolint:wrapcheck // surfaced as a 400 by the caller
+	data, err := io.ReadAll(io.LimitReader(body, maxRequestBody+1))
+	if err != nil {
+		return nil, err //nolint:wrapcheck // surfaced as a 400 by the caller
+	}
+
+	if len(data) > maxRequestBody {
+		return nil, errBodyTooLarge
+	}
+
+	return data, nil
+}
+
+func bodyFailed(ctx context.Context, w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, errBodyTooLarge):
+		platformError(w, http.StatusRequestEntityTooLarge, "", "The request body is too large.")
+	case ctx.Err() != nil:
+		upstreamFailed(ctx, w, err)
+	default:
+		platformError(w, http.StatusBadRequest, errMalformedRequest, "")
+	}
 }
 
 func (b *InMemoryBackend) outbound(

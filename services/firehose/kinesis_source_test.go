@@ -6,13 +6,16 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
+	"github.com/blackbirdworks/gopherstack/pkgs/roleauth"
 	"github.com/blackbirdworks/gopherstack/services/firehose"
 )
 
@@ -372,4 +375,50 @@ func TestFirehose_KinesisSource_RoleAuthorized(t *testing.T) {
 			})
 		})
 	}
+}
+
+type switchAuthorizer struct{ open *atomic.Bool }
+
+func (a switchAuthorizer) AuthorizeRole(_, _, _, _ string) error {
+	if a.open.Load() {
+		return nil
+	}
+
+	return roleauth.ErrAccessDenied
+}
+
+func TestFirehose_KinesisSource_ReadStartsOnceRoleAllowed(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		b := newFirehoseBackend(t)
+		kinesis := &mockKinesisReader{}
+		kinesis.addRecords([]byte("record-1"))
+
+		open := &atomic.Bool{}
+
+		b.SetKinesisBackend(kinesis)
+		b.SetRoleAuthorizer(switchAuthorizer{open: open})
+
+		_, err := b.CreateDeliveryStream(context.TODO(), firehose.CreateDeliveryStreamInput{
+			Name:               "late-role",
+			DeliveryStreamType: "KinesisStreamAsSource",
+			Source: &firehose.SourceDescription{
+				KinesisStreamSourceDescription: &firehose.KinesisStreamSourceDescription{
+					KinesisStreamARN: "arn:aws:kinesis:us-east-1:123456789012:stream/s",
+					RoleARN:          "arn:aws:iam::123456789012:role/src",
+				},
+			},
+		})
+		require.NoError(t, err)
+
+		synctest.Wait()
+		assert.Equal(t, int64(0), totalRecords(t, b, "late-role"), "denied role reads nothing")
+
+		open.Store(true)
+		time.Sleep(10 * time.Second)
+		synctest.Wait()
+
+		assert.Equal(t, int64(1), totalRecords(t, b, "late-role"), "the poller picks up after the denial clears")
+	})
 }

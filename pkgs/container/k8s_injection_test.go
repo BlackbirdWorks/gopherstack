@@ -1,6 +1,7 @@
 package container_test
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -33,6 +34,7 @@ func TestKubernetesRuntime_Injection(t *testing.T) {
 			check: func(t *testing.T, p corev1.Pod) {
 				t.Helper()
 				assert.Equal(t, []string{"10.0.0.2", "10.0.0.3"}, p.Spec.DNSConfig.Nameservers)
+				assert.Equal(t, corev1.DNSNone, p.Spec.DNSPolicy, "cluster DNS must not be consulted first")
 				assert.Empty(t, p.Spec.InitContainers)
 			},
 		},
@@ -44,6 +46,7 @@ func TestKubernetesRuntime_Injection(t *testing.T) {
 				t.Helper()
 				require.Len(t, p.Spec.InitContainers, 1)
 				assert.Equal(t, "PEMDATA", p.Spec.InitContainers[0].Env[0].Value)
+				assert.Contains(t, p.Spec.InitContainers[0].Command[2], "$CA_PEM_0")
 
 				main := p.Spec.Containers[0]
 				env := map[string]string{}
@@ -56,9 +59,35 @@ func TestKubernetesRuntime_Injection(t *testing.T) {
 				assert.Equal(t, container.InjectedCAPath, env["NODE_EXTRA_CA_CERTS"])
 				assert.Equal(t, container.InjectedCAPath, env["REQUESTS_CA_BUNDLE"])
 				require.Len(t, main.VolumeMounts, 1)
-				assert.Equal(t, "/etc/gopherstack", main.VolumeMounts[0].MountPath)
+				assert.Equal(t, container.InjectedCAPath, main.VolumeMounts[0].MountPath)
+				assert.Equal(t, "ca.pem", main.VolumeMounts[0].SubPath, "only the CA file is mounted")
 				assert.True(t, main.VolumeMounts[0].ReadOnly)
 			},
+		},
+		{
+			name:   "large ca bundle is split",
+			inject: &container.Injection{CAFile: bigCA(t, 200<<10)},
+			spec:   container.Spec{Image: "i"},
+			check: func(t *testing.T, p corev1.Pod) {
+				t.Helper()
+				require.Len(t, p.Spec.InitContainers, 1)
+
+				var joined []byte
+
+				for _, e := range p.Spec.InitContainers[0].Env {
+					assert.LessOrEqual(t, len(e.Value), 64<<10, "no environment value near the exec string limit")
+
+					joined = append(joined, e.Value...)
+				}
+
+				assert.Len(t, joined, 200<<10)
+			},
+		},
+		{
+			name:    "ca bundle beyond the pod limit",
+			inject:  &container.Injection{CAFile: bigCA(t, 9*64<<10)},
+			spec:    container.Spec{Image: "i"},
+			wantErr: true,
 		},
 		{
 			name:    "missing ca file",
@@ -102,4 +131,13 @@ func TestKubernetesRuntime_Injection(t *testing.T) {
 			tt.check(t, onlyPod(t, cs))
 		})
 	}
+}
+
+func bigCA(t *testing.T, size int) string {
+	t.Helper()
+
+	f := filepath.Join(t.TempDir(), "big.pem")
+	require.NoError(t, os.WriteFile(f, bytes.Repeat([]byte("A"), size), 0o600))
+
+	return f
 }

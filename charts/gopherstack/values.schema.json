@@ -44,6 +44,12 @@
                 "enabled": {"type": "boolean"},
                 "exec": {"type": "boolean"}
               }
+            },
+            "lambda": {
+              "type": "object",
+              "properties": {
+                "exec": {"type": "boolean"}
+              }
             }
           }
         }

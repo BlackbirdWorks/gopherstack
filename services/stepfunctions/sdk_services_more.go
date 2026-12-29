@@ -16,6 +16,11 @@ func moreSDKServicesA() map[string]sdkService {
 		"accessanalyzer":            {prefix: "AccessAnalyzer"},
 		"account":                   {prefix: "Account"},
 		"acmpca":                    {prefix: "AcmPca"},
+		"amplify":                   {prefix: "Amplify"},
+		"appsync":                   {prefix: "AppSync"},
+		"codedeploy":                {prefix: "CodeDeploy"},
+		"codepipeline":              {prefix: "CodePipeline"},
+		"iot":                       {prefix: "Iot"},
 		"amp":                       {prefix: "Amp"},
 		"apigatewaymanagementapi":   {prefix: "ApiGatewayManagementApi"},
 		"appconfigdata":             {prefix: "AppConfigData"},
@@ -34,23 +39,23 @@ func moreSDKServicesA() map[string]sdkService {
 		"cloudcontrol":              {prefix: "CloudControl"},
 		"cloudhsmv2":                {prefix: "CloudHsmV2"},
 		"cloudtrail":                {prefix: "CloudTrail"},
-		"codeartifact":              {prefix: "CodeArtifact"},
+		"codeartifact":              {prefix: "Codeartifact"},
 		"codecommit":                {prefix: "CodeCommit"},
 		"codeconnections":           {prefix: "CodeConnections"},
 		"codegurureviewer":          {prefix: "CodeGuruReviewer"},
 		"codestarconnections":       {prefix: "CodeStarConnections"},
 		"cognitoidentity":           {prefix: "CognitoIdentity"},
-		"configservice":             {prefix: "ConfigService"},
+		"configservice":             {prefix: "Config"},
 		"connect":                   {prefix: "Connect"},
-		"costandusagereportservice": {prefix: "CostAndUsageReportService"},
+		"costandusagereportservice": {prefix: "CostAndUsageReport"},
 		"costexplorer":              {prefix: "CostExplorer"},
-		"databasemigrationservice":  {prefix: "DatabaseMigrationService"},
+		"databasemigrationservice":  {prefix: "DatabaseMigration"},
 		"databrew":                  {prefix: "DataBrew"},
 		"datasync":                  {prefix: "DataSync"},
 		"dax":                       {prefix: "Dax"},
 		"detective":                 {prefix: "Detective"},
 		"directconnect":             {prefix: "DirectConnect"},
-		"directoryservice":          {prefix: "DirectoryService"},
+		"directoryservice":          {prefix: "Directory"},
 		"dlm":                       {prefix: "Dlm"},
 		"docdb":                     {prefix: "DocDb"},
 		"dsql":                      {prefix: "Dsql"},
@@ -58,7 +63,7 @@ func moreSDKServicesA() map[string]sdkService {
 		"ecrpublic":                 {prefix: "EcrPublic"},
 		"elasticbeanstalk":          {prefix: "ElasticBeanstalk"},
 		"elasticloadbalancing":      {prefix: "ElasticLoadBalancing"},
-		"elasticsearchservice":      {prefix: "ElasticsearchService"},
+		"elasticsearchservice":      {prefix: "Elasticsearch"},
 		"emrserverless":             {prefix: "EmrServerless"},
 		"fis":                       {prefix: "Fis"},
 		"forecast":                  {prefix: "Forecast"},
@@ -84,7 +89,7 @@ func moreSDKServicesB() map[string]sdkService {
 		"lightsail":                       {prefix: "Lightsail"},
 		"macie2":                          {prefix: "Macie2"},
 		"managedblockchain":               {prefix: "ManagedBlockchain"},
-		"marketplaceentitlementservice":   {prefix: "MarketplaceEntitlementService"},
+		"marketplaceentitlementservice":   {prefix: "MarketplaceEntitlement"},
 		"marketplacemetering":             {prefix: "MarketplaceMetering"},
 		"mediaconvert":                    {prefix: "MediaConvert"},
 		"medialive":                       {prefix: "MediaLive"},
@@ -141,9 +146,30 @@ func moreSDKServicesB() map[string]sdkService {
 		"verifiedpermissions":             {prefix: "VerifiedPermissions"},
 		"vpclattice":                      {prefix: "VpcLattice"},
 		"waf":                             {prefix: "Waf"},
-		"wafv2":                           {prefix: "WafV2"},
+		"wafv2":                           {prefix: "Wafv2"},
 		"workmail":                        {prefix: "WorkMail"},
-		"workspaces":                      {prefix: "Workspaces"},
+		"workspaces":                      {prefix: "WorkSpaces"},
 		"xray":                            {prefix: "XRay"},
+	}
+}
+
+// canonicalSDKService maps the service names Step Functions documents for aws-sdk resources to the SDK module
+// keys the table and sdkwire registry use; other names pass through.
+func canonicalSDKService(name string) string {
+	switch name {
+	case "config":
+		return "configservice"
+	case "costandusagereport":
+		return "costandusagereportservice"
+	case "databasemigration":
+		return "databasemigrationservice"
+	case "directory":
+		return "directoryservice"
+	case "elasticsearch":
+		return "elasticsearchservice"
+	case "marketplaceentitlement":
+		return "marketplaceentitlementservice"
+	default:
+		return name
 	}
 }

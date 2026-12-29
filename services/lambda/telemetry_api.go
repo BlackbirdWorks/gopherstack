@@ -93,6 +93,8 @@ const maxLogLineBytes = 256 * 1024
 type lineSplitter struct {
 	hub *telemetryHub
 	buf []byte
+	// ext marks that the oversized line being emitted in pieces began with the extension marker.
+	ext bool
 }
 
 func (l *lineSplitter) Write(p []byte) (int, error) {
@@ -104,13 +106,13 @@ func (l *lineSplitter) Write(p []byte) (int, error) {
 			break
 		}
 
-		l.emitBytes(l.buf[:i])
+		l.emitBytes(l.buf[:i], false)
 		l.buf = l.buf[i+1:]
 	}
 
 	if len(l.buf) > maxLogLineBytes {
 		keep := syncCarry(l.buf)
-		l.emitBytes(l.buf[:keep])
+		l.emitBytes(l.buf[:keep], true)
 		l.buf = append(l.buf[:0], l.buf[keep:]...)
 	}
 
@@ -119,12 +121,12 @@ func (l *lineSplitter) Write(p []byte) (int, error) {
 
 func (l *lineSplitter) flush() {
 	if len(l.buf) > 0 {
-		l.emitBytes(l.buf)
+		l.emitBytes(l.buf, false)
 		l.buf = nil
 	}
 }
 
-func (l *lineSplitter) emitBytes(line []byte) {
+func (l *lineSplitter) emitBytes(line []byte, partial bool) {
 	if cut, _, ok := cutSyncToken(line); ok {
 		if cut == 0 {
 			return
@@ -133,13 +135,17 @@ func (l *lineSplitter) emitBytes(line []byte) {
 		line = line[:cut]
 	}
 
-	l.emit(string(line))
+	l.emit(string(line), partial)
 }
 
-func (l *lineSplitter) emit(line string) {
+func (l *lineSplitter) emit(line string, partial bool) {
 	line = strings.TrimSuffix(line, "\r")
 
-	if rest, ok := strings.CutPrefix(line, extensionLogMarker); ok {
+	rest, marked := strings.CutPrefix(line, extensionLogMarker)
+	ext := marked || l.ext
+	l.ext = partial && ext
+
+	if ext {
 		l.hub.logLine(typeExtension, rest)
 
 		return

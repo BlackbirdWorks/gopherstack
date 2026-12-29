@@ -21,11 +21,18 @@ type statsEnv struct {
 	stats       lambdaweb.EnvStats
 	shutdownCPU time.Duration
 	closing     atomic.Bool
+	closed      atomic.Bool
 	killed      bool
+	// exitCPU is only visible once the environment has exited.
+	exitCPU time.Duration
 }
 
 func (e *statsEnv) Stats(context.Context) (lambdaweb.EnvStats, bool) {
 	st := e.stats
+
+	if e.closed.Load() {
+		st.CPUTime += e.exitCPU
+	}
 
 	if e.closing.Load() {
 		st.CPUTime += e.shutdownCPU
@@ -42,7 +49,7 @@ func (e *statsEnv) Stats(context.Context) (lambdaweb.EnvStats, bool) {
 func (e *statsEnv) CloseWithin(ctx context.Context, _ time.Duration) bool {
 	e.closing.Store(true)
 
-	if e.shutdownCPU > 0 {
+	if e.shutdownCPU > 0 || e.exitCPU > 0 {
 		select {
 		case <-e.sampled:
 		case <-time.After(time.Second): // unfixed code never samples during shutdown
@@ -50,6 +57,7 @@ func (e *statsEnv) CloseWithin(ctx context.Context, _ time.Duration) bool {
 	}
 
 	e.Close(ctx)
+	e.closed.Store(true)
 
 	return !e.killed
 }
@@ -60,6 +68,8 @@ type statsLauncher struct {
 	killed bool
 	// shutdownCPU is CPU burned after SIGTERM.
 	shutdownCPU time.Duration
+	// exitCPU is CPU burned after the last sample a running environment can give.
+	exitCPU time.Duration
 }
 
 func (l *statsLauncher) Launch(ctx context.Context, spec lambdaweb.LaunchSpec) (lambdaweb.Environment, error) {
@@ -69,7 +79,7 @@ func (l *statsLauncher) Launch(ctx context.Context, spec lambdaweb.LaunchSpec) (
 	}
 
 	return &statsEnv{
-		Environment: env, stats: l.stats, killed: l.killed, shutdownCPU: l.shutdownCPU,
+		Environment: env, stats: l.stats, killed: l.killed, shutdownCPU: l.shutdownCPU, exitCPU: l.exitCPU,
 		sampled: make(chan struct{}, 1),
 	}, nil
 }
@@ -142,10 +152,12 @@ func TestSpinDownReportCPU(t *testing.T) {
 	tests := []struct {
 		name string
 		cpu  time.Duration
+		exit time.Duration
 		want float64
 	}{
 		{name: "cpu during shutdown", cpu: 250 * time.Millisecond, want: 250},
 		{name: "idle shutdown", cpu: 0, want: 0},
+		{name: "cpu only visible after exit", exit: 50 * time.Millisecond, want: 50},
 	}
 
 	for _, tc := range tests {
@@ -157,6 +169,7 @@ func TestSpinDownReportCPU(t *testing.T) {
 				inner:       d.launcher,
 				stats:       lambdaweb.EnvStats{CPUTime: 1500 * time.Millisecond, MemoryBytes: 100 << 20},
 				shutdownCPU: tc.cpu,
+				exitCPU:     tc.exit,
 			})
 			require.Equal(t, http.StatusOK, d.get(t).StatusCode)
 

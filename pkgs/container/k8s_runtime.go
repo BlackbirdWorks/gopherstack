@@ -527,11 +527,6 @@ func (r *KubernetesRuntime) StopContainer(context.Context, string) error { retur
 // StartContainer is unsupported: a Pod cannot be stopped and restarted in place.
 func (r *KubernetesRuntime) StartContainer(context.Context, string) error { return ErrK8sUnsupported }
 
-// Exec is unsupported; the chart grants no pods/exec.
-func (r *KubernetesRuntime) Exec(context.Context, string, []string) (ExecResult, error) {
-	return ExecResult{}, ErrExecUnsupported
-}
-
 // AcquireWarm is unsupported: Pods are not pooled.
 func (r *KubernetesRuntime) AcquireWarm(context.Context, Spec) (*PooledContainer, error) {
 	return nil, ErrK8sUnsupported

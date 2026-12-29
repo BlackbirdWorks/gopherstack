@@ -4,7 +4,9 @@ import (
 	"archive/zip"
 	"bytes"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/container"
@@ -48,22 +50,37 @@ func listLayerExtensions(layerDir string) []string {
 	return out
 }
 
-// zipExtensions returns the executable files directly under extensions/ in a layer zip.
-func zipExtensions(zipData []byte) []string {
-	zr, err := zip.NewReader(bytes.NewReader(zipData), int64(len(zipData)))
-	if err != nil {
-		return nil
+// effectiveExtensions returns the extension names a stack of layer zips ends up with: layers extract in order and a
+// later layer's file replaces an earlier one, mode included, so only a name whose last definition is executable
+// counts. Paths are normalized the way unzip does, so ./extensions/agent and extensions/./agent name the same file.
+func effectiveExtensions(zips [][]byte) []string {
+	exec := map[string]bool{}
+
+	for _, data := range zips {
+		zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			continue
+		}
+
+		for _, f := range zr.File {
+			name, ok := strings.CutPrefix(path.Clean(strings.ReplaceAll(f.Name, "\\", "/")), extensionsDir+"/")
+			if !ok || name == "" || strings.Contains(name, "/") || !f.Mode().IsRegular() {
+				continue
+			}
+
+			exec[name] = f.Mode().Perm()&executableBits != 0
+		}
 	}
 
 	var out []string
 
-	for _, f := range zr.File {
-		name, ok := strings.CutPrefix(f.Name, extensionsDir+"/")
-		if ok && name != "" && !strings.Contains(name, "/") && f.Mode().IsRegular() &&
-			f.Mode().Perm()&executableBits != 0 {
+	for name, ok := range exec {
+		if ok {
 			out = append(out, name)
 		}
 	}
+
+	slices.Sort(out)
 
 	return out
 }

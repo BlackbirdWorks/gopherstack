@@ -1,16 +1,19 @@
 package container
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"math"
+	"strings"
 	"sync"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/remotecommand"
+	utilexec "k8s.io/client-go/util/exec"
 )
 
 // ErrExecNoConfig is returned when pods/exec is requested on a runtime built from an injected client without
@@ -92,6 +95,39 @@ func (r *KubernetesRuntime) executor() (PodExecutor, error) {
 	}
 
 	return spdyExecutor{r: r}, nil
+}
+
+// Exec runs cmd in the Pod's function container and returns its output; a TTY merges stderr into Stdout. It needs
+// pods/exec, which the chart grants only when enabled.
+func (r *KubernetesRuntime) Exec(ctx context.Context, containerID string, cmd []string) (ExecResult, error) {
+	var out bytes.Buffer
+
+	code, err := r.ExecStream(ctx, containerID, cmd, &out)
+	if err != nil {
+		return ExecResult{}, err
+	}
+
+	return ExecResult{Stdout: out.String(), ExitCode: code}, nil
+}
+
+// ExecStream runs cmd in the Pod's function container, writing its output to out as produced, and returns the
+// exit status.
+func (r *KubernetesRuntime) ExecStream(
+	ctx context.Context, containerID string, cmd []string, out io.Writer,
+) (int, error) {
+	ex, err := r.executor()
+	if err != nil {
+		return 0, err
+	}
+
+	err = ex.StreamExec(ctx, ExecRequest{
+		Pod: containerID, Container: podMainContainer, Command: cmd, Stdin: strings.NewReader(""), Stdout: out,
+	})
+	if exit, ok := errors.AsType[utilexec.ExitError](err); ok {
+		return exit.ExitStatus(), nil
+	}
+
+	return 0, err
 }
 
 type podShell struct {

@@ -211,7 +211,12 @@ func (a lambdaWebPolicyAdapter) GetResourcePolicy(_ context.Context, resourceARN
 		return "", nil
 	}
 
-	if out, err := a.backend.GetResourcePolicy(resourceARN); err == nil && out != nil {
+	fn, ok := lambdawebbackend.FunctionARNOf(resourceARN)
+	if !ok {
+		return "", nil
+	}
+
+	if out, err := a.backend.GetResourcePolicy(fn); err == nil && out != nil {
 		return out.Policy, nil
 	}
 

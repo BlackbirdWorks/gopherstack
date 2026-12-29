@@ -33,29 +33,35 @@ func (b *InMemoryBackend) EndpointARN(host string) string {
 	return ""
 }
 
-type iamRequest struct {
-	RevisionConfig *revisionConfigDTO `json:"revisionConfig,omitempty"`
-	BuildConfig    *buildConfigDTO    `json:"buildConfig,omitempty"`
-	ServiceConfig  *serviceConfigDTO  `json:"serviceConfig,omitempty"`
-	FunctionName   string             `json:"functionName"`
-	KmsKeyArn      string             `json:"kmsKeyArn,omitempty"`
+func (h *Handler) requestRegion(r *http.Request) string {
+	return httputils.ExtractRegionFromRequest(r, h.DefaultRegion)
 }
 
-// revision folds the create-function and create-revision request shapes into one revision configuration.
-func (q *iamRequest) revision() *revisionConfigDTO {
-	if q.RevisionConfig != nil {
-		return q.RevisionConfig
+// resolveFunction normalizes a function name or ARN to its Region and name, as the backend does.
+func resolveFunction(ref, region string) (string, string, bool) {
+	if !strings.HasPrefix(ref, "arn:") {
+		return region, ref, true
 	}
 
-	if q.BuildConfig == nil && q.ServiceConfig == nil && q.KmsKeyArn == "" {
-		return nil
+	p, ok := parseWebARN(ref)
+	if !ok || p.kind != "" {
+		return "", "", false
 	}
 
-	return &revisionConfigDTO{BuildConfig: q.BuildConfig, ServiceConfig: q.ServiceConfig, KmsKeyArn: q.KmsKeyArn}
+	return p.region, p.function, true
+}
+
+// childID normalizes a revision or endpoint reference to its id or name.
+func childID(ref, kind string) string {
+	if p, ok := parseWebARN(ref); ok && p.kind == kind {
+		return p.child
+	}
+
+	return ref
 }
 
 // IAMResourceARN returns the web function, revision or endpoint ARN a request addresses, or "" when it names none.
-func (h *Handler) IAMResourceARN(r *http.Request, account, region string) string {
+func (h *Handler) IAMResourceARN(r *http.Request, account, _ string) string {
 	if IsEndpointHost(r.Host) {
 		if res, ok := h.Backend.(endpointResolver); ok {
 			return res.EndpointARN(r.Host)
@@ -64,71 +70,114 @@ func (h *Handler) IAMResourceARN(r *http.Request, account, region string) string
 		return ""
 	}
 
+	region := h.requestRegion(r)
 	t := parseRequest(r.Method, effectivePath(r))
 
 	switch t.op {
 	case "", opListWebFunctions, opGetWebAccountSettings:
 		return ""
 	case opCreateWebFunction:
-		return functionARN(region, account, h.bodyOf(r).FunctionName)
+		var q createFunctionRequest
+
+		_ = decode(h.bodyBytes(r), &q)
+
+		return functionARN(region, account, q.FunctionName)
 	case opTagResource, opUntagResource, opListTags, opPutResourcePolicy, opGetResourcePolicy, opDeleteResourcePolicy:
 		return t.resource
 	}
 
-	fn := t.function
-	if strings.HasPrefix(fn, "arn:") {
-		return fn
+	fnRegion, fn, ok := resolveFunction(t.function, region)
+	if !ok {
+		return t.function
 	}
 
 	switch t.op {
 	case opGetWebFunctionRevision, opDeleteWebFunctionRevision:
-		return childARN(region, account, fn, resRevision, t.child)
+		return arn.Build(
+			serviceName,
+			fnRegion,
+			account,
+			resFunction+"/"+fn+"/"+resRevision+"/"+childID(t.child, resRevision),
+		)
 	case opGetWebFunctionEndpoint, opUpdateWebFunctionEndpoint, opDeleteWebFunctionEndpoint:
-		return childARN(region, account, fn, resEndpoint, t.child)
+		return arn.Build(
+			serviceName,
+			fnRegion,
+			account,
+			resFunction+"/"+fn+"/"+resEndpoint+"/"+childID(t.child, resEndpoint),
+		)
 	}
 
-	return functionARN(region, account, fn)
+	return functionARN(fnRegion, account, fn)
 }
 
-func childARN(region, account, fn, kind, child string) string {
-	if strings.HasPrefix(child, "arn:") {
-		return child
-	}
-
-	return arn.Build(serviceName, region, account, resFunction+"/"+fn+"/"+kind+"/"+child)
-}
-
-func (h *Handler) bodyOf(r *http.Request) iamRequest {
-	var q iamRequest
-
+func (h *Handler) bodyBytes(r *http.Request) []byte {
 	body, err := httputils.ReadBody(r)
-	if err == nil {
-		_ = decode(body, &q)
+	if err != nil {
+		return nil
 	}
 
-	return q
+	return body
+}
+
+// revisionConfigOf parses the revision configuration of a create request with the DTO its handler decodes,
+// reporting false when the body does not parse.
+func (h *Handler) revisionConfigOf(r *http.Request, op string) (*revisionConfigDTO, bool) {
+	body := h.bodyBytes(r)
+
+	switch op {
+	case opCreateWebFunction:
+		var q createFunctionRequest
+		if decode(body, &q) != nil {
+			return nil, false
+		}
+
+		return q.RevisionConfig, true
+	case opCreateWebFunctionRevision:
+		var q createRevisionRequest
+		if decode(body, &q) != nil {
+			return nil, false
+		}
+
+		return &revisionConfigDTO{
+			BuildConfig: q.BuildConfig, ServiceConfig: q.ServiceConfig, Description: q.Description,
+			KmsKeyArn: q.KmsKeyArn,
+		}, true
+	}
+
+	return nil, true
 }
 
 // IAMRequestChecks returns the authorizations a create or read needs beyond its own action: pass the execution
 // role and network connector, read the code object, and use the revision's KMS key.
-func (h *Handler) IAMRequestChecks(r *http.Request, account, region string) []iamsvc.RequestScope {
+func (h *Handler) IAMRequestChecks(r *http.Request, account, _ string) []iamsvc.RequestScope {
 	if IsEndpointHost(r.Host) {
 		return nil
 	}
 
+	region := h.requestRegion(r)
 	t := parseRequest(r.Method, effectivePath(r))
 
 	var extra []iamsvc.RequestScope
 
 	switch t.op {
 	case opCreateWebFunction, opCreateWebFunctionRevision:
-		q := h.bodyOf(r)
-		if rev := q.revision(); rev != nil {
+		rev, ok := h.revisionConfigOf(r, t.op)
+		if !ok {
+			return nil
+		}
+
+		if rev != nil {
 			extra = revisionChecks(rev)
 		}
 	case opGetWebFunctionRevision:
-		if res, ok := h.Backend.(revisionKeyResolver); ok {
-			if key := res.RevisionKeyARN(region, account, t.function, t.child); key != "" {
+		fnRegion, fn, ok := resolveFunction(t.function, region)
+		if !ok {
+			return nil
+		}
+
+		if res, found := h.Backend.(revisionKeyResolver); found {
+			if key := res.RevisionKeyARN(fnRegion, account, fn, childID(t.child, resRevision)); key != "" {
 				extra = []iamsvc.RequestScope{{Action: "kms:Decrypt", ResourceARN: key}}
 			}
 		}
@@ -165,7 +214,10 @@ func revisionChecks(rev *revisionConfigDTO) []iamsvc.RequestScope {
 
 	if sc := rev.ServiceConfig; sc != nil {
 		if sc.ExecutionRoleArn != "" {
-			out = append(out, iamsvc.RequestScope{Action: "iam:PassRole", ResourceARN: sc.ExecutionRoleArn})
+			out = append(out, iamsvc.RequestScope{
+				Action: "iam:PassRole", ResourceARN: sc.ExecutionRoleArn,
+				Extra: map[string]string{"iam:PassedToService": "lambda.amazonaws.com"},
+			})
 		}
 
 		if sc.EgressNetworkConnectorArn != "" {
@@ -201,12 +253,8 @@ func (b *InMemoryBackend) RevisionKeyARN(region, _, fn, ref string) string {
 	b.mu.RLock("RevisionKeyARN")
 	defer b.mu.RUnlock()
 
-	id := ref
-	if p, ok := parseWebARN(ref); ok && p.kind == resRevision {
-		id = p.child
-	}
-
-	if rev, ok := b.revisions.Get(revisionKey(region, fn, id)); ok && len(rev.EnvCiphertext) > 0 {
+	if rev, ok := b.revisions.Get(revisionKey(region, fn, childID(ref, resRevision))); ok &&
+		len(rev.EnvCiphertext) > 0 {
 		return rev.KmsKeyArn
 	}
 

@@ -478,7 +478,7 @@ func unserializedMembers(in, opSrc, schemaSrc string) []string {
 		member := d[1]
 		if strings.Contains(opSrc, "schemas."+name+"_"+member+")") ||
 			strings.Contains(opSrc, "schemas."+name+"_"+member+",") ||
-			regexp.MustCompile(`\b`+member+` +io\.Reader\b`).MatchString(opSrc) {
+			regexp.MustCompile(`(?i)\b`+member+` +io\.Reader\b`).MatchString(opSrc) {
 			continue
 		}
 

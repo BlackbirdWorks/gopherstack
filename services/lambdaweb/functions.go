@@ -18,6 +18,11 @@ const (
 func (b *InMemoryBackend) CreateWebFunction(
 	ctx context.Context, region string, in CreateFunctionInput,
 ) (*CreatedFunction, error) {
+	if in.Revision != nil {
+		own := *in.Revision
+		in.Revision = &own
+	}
+
 	if err := b.validateCreateFunction(&in, region); err != nil {
 		return nil, err
 	}
@@ -64,17 +69,23 @@ func (b *InMemoryBackend) CreateWebFunction(
 		f.Tags = map[string]string{}
 	}
 
-	b.functions.Put(f)
-
 	out := &CreatedFunction{Function: f.clone()}
 
 	if in.Revision == nil {
+		b.functions.Put(f)
+
 		return out, nil
 	}
 
 	rev := b.newRevisionLocked(f, in.Revision, now)
+
+	var revealErr error
+	if out.Revision, revealErr = b.revealForRead(rev); revealErr != nil {
+		return nil, revealErr
+	}
+
+	b.functions.Put(f)
 	b.revisions.Put(rev)
-	out.Revision = b.revealLocked(rev)
 
 	if in.Endpoint != nil {
 		in.Endpoint.Weights = nil

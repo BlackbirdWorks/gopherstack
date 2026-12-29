@@ -278,6 +278,8 @@ func (a *sdkAdapter) SFNCallSDK(ctx context.Context, call asl.SDKCall) (any, err
 		return a.invokeEKSCall(ctx, call)
 	}
 
+	call.Service = canonicalSDKService(call.Service)
+
 	svc, ok := a.services[call.Service]
 	if !ok {
 		return nil, &asl.FailError{

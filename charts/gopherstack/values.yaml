@@ -83,6 +83,10 @@ container:
       enabled: false
       # Grants pods/exec create so ECS Exec (ExecuteCommand) can open sessions. Needs ecs.enabled.
       exec: false
+    # Lambda functions as Pods.
+    lambda:
+      # Grants pods/exec create so image-function extensions can be started inside the function Pod.
+      exec: false
 
 # Docker-in-Docker sidecar so docker-backed engines work in a cluster. Runs privileged.
 dind:

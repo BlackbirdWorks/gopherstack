@@ -72,6 +72,13 @@ func TestIAMEnforcement_CreateChecksDependentPermissions(t *testing.T) {
 			},
 		},
 		{
+			name: "pass role conditioned on lambda",
+			policies: []string{
+				create, passRoleToLambda(roleARN),
+				allow(`["s3:GetObject","s3:GetObjectVersion"]`, `"arn:aws:s3:::code/*"`),
+			},
+		},
+		{
 			name: "key needs kms permissions",
 			policies: []string{
 				create, allow(`"iam:PassRole"`, `"`+roleARN+`"`),
@@ -117,6 +124,11 @@ func TestIAMEnforcement_CreateChecksDependentPermissions(t *testing.T) {
 			assertAPIErrorCode(t, err, tc.code)
 		})
 	}
+}
+
+func passRoleToLambda(role string) string {
+	return `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"iam:PassRole","Resource":"` + role +
+		`","Condition":{"StringEquals":{"iam:PassedToService":"lambda.amazonaws.com"}}}]}`
 }
 
 func enforcedServer(t *testing.T, users map[string][]string) (*lambdaweb.InMemoryBackend, *httptest.Server) {
@@ -213,12 +225,15 @@ func TestIAMEnforcement_RevisionEnvironmentNeedsKeyAccess(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
-		user string
-		code string
+		name  string
+		user  string
+		code  string
+		byARN bool
 	}{
 		{name: "without decrypt", user: "reader", code: "AccessDeniedException"},
 		{name: "with decrypt", user: "decrypter"},
+		{name: "function arn without decrypt", user: "reader", byARN: true, code: "AccessDeniedException"},
+		{name: "function arn with decrypt", user: "decrypter", byARN: true},
 	}
 
 	for _, tc := range tests {
@@ -242,9 +257,15 @@ func TestIAMEnforcement_RevisionEnvironmentNeedsKeyAccess(t *testing.T) {
 				})
 			require.NoError(t, err)
 
+			fn := "app"
+			if tc.byARN {
+				fn = appARN
+			}
+
 			_, err = enforcedClient(t, srv.URL, tc.user).GetWebFunctionRevision(t.Context(),
 				&lwsdk.GetWebFunctionRevisionInput{
-					FunctionName: aws.String("app"), RevisionId: created.Revision.RevisionId,
+					FunctionName: aws.String(fn),
+					RevisionId:   created.Revision.RevisionId,
 				})
 
 			if tc.code == "" {

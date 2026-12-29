@@ -239,3 +239,52 @@ func TestStartImageExtensionsWithoutShell(t *testing.T) {
 		})
 	}
 }
+
+type blockingRuntime struct {
+	container.Runtime
+
+	started chan struct{}
+	ended   chan error
+	files   []container.FileEntry
+}
+
+func (s *blockingRuntime) Exec(context.Context, string, []string) (container.ExecResult, error) {
+	return container.ExecResult{ExitCode: 127}, nil
+}
+
+func (s *blockingRuntime) ListDir(context.Context, string, string) ([]container.FileEntry, error) {
+	return s.files, nil
+}
+
+func (s *blockingRuntime) ExecStream(ctx context.Context, _ string, _ []string, _ io.Writer) (int, error) {
+	s.started <- struct{}{}
+	<-ctx.Done()
+	s.ended <- ctx.Err()
+
+	return 0, ctx.Err()
+}
+
+func TestDirectExtensionsEndWithTheRuntime(t *testing.T) {
+	t.Parallel()
+
+	rt := &blockingRuntime{
+		files:   []container.FileEntry{{Name: "alpha", Mode: 0o755}},
+		started: make(chan struct{}, 1), ended: make(chan error, 1),
+	}
+	b := &InMemoryBackend{docker: rt}
+	srv := newRuntimeServer(0)
+
+	srv.exts.holdInit()
+	b.startImageExtensions(t.Context(), srv, "cid")
+	<-rt.started
+
+	select {
+	case <-rt.ended:
+		t.Fatal("extension stream ended before the runtime stopped")
+	default:
+	}
+
+	srv.stop(context.Background())
+
+	require.ErrorIs(t, <-rt.ended, context.Canceled)
+}

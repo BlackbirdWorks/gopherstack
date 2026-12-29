@@ -30,6 +30,8 @@ func TestLambdaWebPolicyAdapter(t *testing.T) {
 		want string
 	}{
 		{name: "web function", arn: webARN, want: "doc"},
+		{name: "revision", arn: webARN + "/revision/r1", want: "doc"},
+		{name: "endpoint", arn: webARN + "/endpoint/prod", want: "doc"},
 		{name: "no policy", arn: webARN + "x", want: ""},
 		{name: "classic function", arn: "arn:aws:lambda:us-east-1:123456789012:function:app", want: ""},
 		{name: "s3 object", arn: "arn:aws:s3:::b/k", want: ""},

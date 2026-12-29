@@ -82,10 +82,12 @@ func (b *InMemoryBackend) startExtensionsWithoutShell(
 	sort.Strings(names)
 	srv.exts.setExternal(names)
 
-	runCtx := context.WithoutCancel(ctx)
-
 	for _, name := range names {
+		runCtx, cancel := srv.ownedContext(ctx)
+
 		go func() {
+			defer cancel()
+
 			out := &extensionLines{split: lineSplitter{hub: srv.tel}}
 			_, runErr := streamer.ExecStream(runCtx, containerID, []string{extensionsMount + "/" + name}, out)
 			out.split.flush()

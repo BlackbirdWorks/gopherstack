@@ -19,7 +19,7 @@ rules:
     resources: ["secrets"]
     verbs: ["create", "patch", "delete"]
   {{- end }}
-  {{- if and .Values.container.kubernetes.ecs.enabled .Values.container.kubernetes.ecs.exec }}
+  {{- if or (and .Values.container.kubernetes.ecs.enabled .Values.container.kubernetes.ecs.exec) .Values.container.kubernetes.lambda.exec }}
   - apiGroups: [""]
     resources: ["pods/exec"]
     verbs: ["create"]

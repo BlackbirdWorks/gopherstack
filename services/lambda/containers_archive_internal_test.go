@@ -262,6 +262,14 @@ func TestStartContainer_ArchiveRuntimeLayersAndFlags(t *testing.T) {
 			},
 		},
 		{
+			name:  "platform flag wins over the architecture default",
+			flags: "--platform linux/arm64",
+			check: func(t *testing.T, s container.Spec, _ *runtimeServer) {
+				t.Helper()
+				assert.Equal(t, "linux/arm64", s.Platform)
+			},
+		},
+		{
 			name:  "docker flags keep portable options",
 			flags: "-e A=b --dns 10.0.0.9 --add-host h:1.2.3.4 -m 512m -v /host:/mnt/x --network custom",
 			check: func(t *testing.T, s container.Spec, _ *runtimeServer) {
@@ -305,6 +313,41 @@ func TestStartContainer_ArchiveRuntimeLayersAndFlags(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, rt.specs, 1)
 			tt.check(t, rt.specs[0], srv)
+		})
+	}
+}
+
+func TestEffectiveExtensions(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		layers []map[string]os.FileMode
+		want   []string
+	}{
+		{name: "executable", layers: []map[string]os.FileMode{{"extensions/a": 0o755}}, want: []string{"a"}},
+		{name: "later non executable wins", layers: []map[string]os.FileMode{
+			{"extensions/a": 0o755}, {"extensions/a": 0o644},
+		}},
+		{name: "later executable wins", layers: []map[string]os.FileMode{
+			{"extensions/a": 0o644}, {"extensions/a": 0o755},
+		}, want: []string{"a"}},
+		{name: "dot segments", layers: []map[string]os.FileMode{
+			{"./extensions/a": 0o755, "extensions/./b": 0o755},
+		}, want: []string{"a", "b"}},
+		{name: "nested stays out", layers: []map[string]os.FileMode{{"extensions/sub/a": 0o755}}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var zips [][]byte
+			for _, l := range tt.layers {
+				zips = append(zips, layerZip(t, l))
+			}
+
+			assert.Equal(t, tt.want, effectiveExtensions(zips))
 		})
 	}
 }

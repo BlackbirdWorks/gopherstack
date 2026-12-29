@@ -172,3 +172,161 @@ func (l *envSpyLauncher) Launch(_ context.Context, spec lambdaweb.LaunchSpec) (l
 
 	return fixedEnv{}, nil
 }
+
+func TestRevisionEnvironmentRecoversAfterKeyOutage(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		call func(t *testing.T, fresh *testEnv, created *lwsdk.CreateWebFunctionOutput) error
+		name string
+	}{
+		{
+			name: "get revision",
+			call: func(t *testing.T, fresh *testEnv, created *lwsdk.CreateWebFunctionOutput) error {
+				t.Helper()
+
+				got, err := fresh.backend.GetWebFunctionRevision(
+					testRegion,
+					"app",
+					aws.ToString(created.Revision.RevisionId),
+				)
+				if err == nil {
+					assert.Equal(t, map[string]string{"SECRET": "hunter2"}, got.ServiceConfig.EnvironmentVariables)
+				}
+
+				return err
+			},
+		},
+		{
+			name: "list revisions",
+			call: func(t *testing.T, fresh *testEnv, _ *lwsdk.CreateWebFunctionOutput) error {
+				t.Helper()
+
+				got, err := fresh.backend.ListWebFunctionRevisions(testRegion, "app", lambdaweb.ListOptions{})
+				if err == nil {
+					assert.Equal(
+						t,
+						map[string]string{"SECRET": "hunter2"},
+						got.Data[0].ServiceConfig.EnvironmentVariables,
+					)
+				}
+
+				return err
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			src := newTestEnv(t)
+			crypt := &fakeCrypter{}
+			src.backend.SetKeyCrypter(crypt)
+
+			rc := revisionConfig()
+			rc.KmsKeyArn = aws.String(envKeyARN)
+			rc.ServiceConfig.EnvironmentVariables = map[string]string{"SECRET": "hunter2"}
+
+			created, err := src.client.CreateWebFunction(t.Context(), &lwsdk.CreateWebFunctionInput{
+				FunctionName: aws.String("app"), RevisionConfig: rc, EndpointConfig: endpointConfig(),
+			})
+			require.NoError(t, err)
+
+			fresh := newTestEnv(t)
+			fresh.backend.SetKeyCrypter(crypt)
+			require.NoError(t, fresh.backend.Restore(t.Context(), src.backend.Snapshot(t.Context())))
+
+			crypt.fail.Store(true)
+			require.ErrorIs(t, tc.call(t, fresh, created), lambdaweb.ErrAccessDenied)
+
+			crypt.fail.Store(false)
+			require.NoError(t, tc.call(t, fresh, created))
+		})
+	}
+}
+
+func TestRevisionEnvironmentLaunchRecoversAfterKeyOutage(t *testing.T) {
+	t.Parallel()
+
+	env := newTestEnv(t)
+	crypt := &fakeCrypter{}
+	l := &envSpyLauncher{}
+	env.backend.SetKeyCrypter(crypt)
+	env.backend.SetLauncher(l)
+	env.backend.SetUpstreamTransport(&upstream{})
+
+	rc := revisionConfig()
+	rc.KmsKeyArn = aws.String(envKeyARN)
+	rc.ServiceConfig.EnvironmentVariables = map[string]string{"SECRET": "hunter2"}
+
+	created, err := env.client.CreateWebFunction(t.Context(), &lwsdk.CreateWebFunctionInput{
+		FunctionName: aws.String("app"), RevisionConfig: rc, EndpointConfig: endpointConfig(),
+	})
+	require.NoError(t, err)
+
+	fresh := newTestEnv(t)
+	fresh.backend.SetKeyCrypter(crypt)
+	fresh.backend.SetLauncher(l)
+	fresh.backend.SetUpstreamTransport(&upstream{})
+	require.NoError(t, fresh.backend.Restore(t.Context(), env.backend.Snapshot(t.Context())))
+	fresh.settle()
+
+	serve := func() int {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+		r.Host = aws.ToString(created.Endpoint.DomainName)
+		w := httptest.NewRecorder()
+
+		require.True(t, fresh.backend.ServeEndpoint(w, r))
+
+		return w.Code
+	}
+
+	crypt.fail.Store(true)
+	assert.Equal(t, http.StatusBadGateway, serve())
+
+	crypt.fail.Store(false)
+	assert.Equal(t, http.StatusOK, serve())
+	assert.Equal(t, "hunter2", l.env.Load())
+}
+
+func TestCreateWebFunctionLeavesCallerInputUntouched(t *testing.T) {
+	t.Parallel()
+
+	env := newTestEnv(t)
+	env.backend.SetKeyCrypter(&fakeCrypter{})
+
+	in := lambdaweb.RevisionInput{
+		S3:        lambdaweb.S3Object{Bucket: "code", Key: "app.zip"},
+		Runtime:   "nodejs24.x",
+		KmsKeyArn: envKeyARN,
+		ServiceConfig: lambdaweb.ServiceConfig{
+			ExecutionRoleArn: testRoleARN, EnvironmentVariables: map[string]string{"A": "old"},
+		},
+	}
+
+	_, err := env.backend.CreateWebFunction(
+		t.Context(),
+		testRegion,
+		lambdaweb.CreateFunctionInput{Name: "one", Revision: &in},
+	)
+	require.NoError(t, err)
+
+	in.KmsKeyArn = ""
+	in.ServiceConfig.EnvironmentVariables = map[string]string{"A": "new"}
+
+	_, err = env.backend.CreateWebFunction(
+		t.Context(),
+		testRegion,
+		lambdaweb.CreateFunctionInput{Name: "two", Revision: &in},
+	)
+	require.NoError(t, err)
+
+	fresh := newTestEnv(t)
+	require.NoError(t, fresh.backend.Restore(t.Context(), env.backend.Snapshot(t.Context())))
+
+	revs, err := fresh.backend.ListWebFunctionRevisions(testRegion, "two", lambdaweb.ListOptions{})
+	require.NoError(t, err)
+	require.Len(t, revs.Data, 1)
+	assert.Equal(t, map[string]string{"A": "new"}, revs.Data[0].ServiceConfig.EnvironmentVariables)
+}

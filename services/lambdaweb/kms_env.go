@@ -47,6 +47,8 @@ func gcm(key []byte) (cipher.AEAD, error) {
 // sealEnvironment envelope-encrypts in's environment variables under its KMS key; a revision keeps only the
 // wrapped data key and the sealed values.
 func (b *InMemoryBackend) sealEnvironment(ctx context.Context, region, fn, accountID string, in *RevisionInput) error {
+	in.sealed, in.dataKey, in.id = nil, "", ""
+
 	b.mu.RLock("sealEnvironment")
 	c := b.crypter
 	b.mu.RUnlock()
@@ -105,32 +107,39 @@ func openEnvironment(aead cipher.AEAD, sealed map[string]string) (map[string]str
 	return plain, nil
 }
 
-// hydrateEnvLocked decrypts a revision's environment into memory once; a failure is kept on the revision so the
-// next environment launch reports it.
-func (b *InMemoryBackend) hydrateEnvLocked(rev *Revision) {
-	if len(rev.EnvCiphertext) == 0 || rev.plainEnv != nil || rev.envErr != nil {
-		return
+// hydrateEnvLocked decrypts a revision's environment into memory. A failure is returned and recorded on the
+// revision, but never cached: the next call retries, so a recovered key restores the revision.
+func (b *InMemoryBackend) hydrateEnvLocked(rev *Revision) error {
+	if len(rev.EnvCiphertext) == 0 || rev.plainEnv != nil {
+		return nil
 	}
 
-	if b.crypter == nil {
-		rev.envErr = fmt.Errorf("%w: no KMS key is available", errKMSDecryption)
+	err := b.decryptEnvLocked(rev)
+	if err != nil {
+		rev.envErr = err
 
-		return
+		return err
+	}
+
+	rev.envErr = nil
+
+	return nil
+}
+
+func (b *InMemoryBackend) decryptEnvLocked(rev *Revision) error {
+	if b.crypter == nil {
+		return fmt.Errorf("%w: no KMS key is available", errKMSDecryption)
 	}
 
 	wrapped, err := base64.StdEncoding.DecodeString(rev.EnvDataKey)
 	if err != nil {
-		rev.envErr = fmt.Errorf("%w: %w", errKMSDecryption, errEnvCiphertext)
-
-		return
+		return fmt.Errorf("%w: %w", errKMSDecryption, errEnvCiphertext)
 	}
 
 	plainKey, err := b.crypter.Decrypt(
 		context.Background(), rev.Region, rev.KmsKeyArn, wrapped, revisionContext(rev.ARN))
 	if err != nil {
-		rev.envErr = fmt.Errorf("%w: %w", errKMSDecryption, err)
-
-		return
+		return fmt.Errorf("%w: %w", errKMSDecryption, err)
 	}
 
 	aead, err := gcm(plainKey)
@@ -139,18 +148,36 @@ func (b *InMemoryBackend) hydrateEnvLocked(rev *Revision) {
 	}
 
 	if err != nil {
-		rev.envErr = fmt.Errorf("%w: %w", errKMSDecryption, err)
+		return fmt.Errorf("%w: %w", errKMSDecryption, err)
 	}
+
+	return nil
 }
 
-// revealLocked clones rev with its environment variables in the clear (caller holds the write lock).
-func (b *InMemoryBackend) revealLocked(rev *Revision) *Revision {
-	b.hydrateEnvLocked(rev)
+// revealLocked clones rev with its environment variables in the clear (caller holds the write lock). When the
+// environment cannot be decrypted the clone carries no variables and the error is returned.
+func (b *InMemoryBackend) revealLocked(rev *Revision) (*Revision, error) {
+	err := b.hydrateEnvLocked(rev)
 
 	cp := rev.clone()
 	if len(rev.EnvCiphertext) > 0 {
 		cp.ServiceConfig.EnvironmentVariables = maps.Clone(rev.plainEnv)
 	}
 
-	return cp
+	return cp, err
+}
+
+// revealForRead is revealLocked for an API read: an undecryptable environment fails the call.
+func (b *InMemoryBackend) revealForRead(rev *Revision) (*Revision, error) {
+	cp, err := b.revealLocked(rev)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"%w: the environment of revision %s cannot be decrypted: %w",
+			ErrAccessDenied,
+			rev.ID,
+			err,
+		)
+	}
+
+	return cp, nil
 }

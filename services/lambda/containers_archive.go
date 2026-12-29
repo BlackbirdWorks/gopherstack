@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -66,25 +65,27 @@ func (b *InMemoryBackend) startArchiveContainer(
 		return "", err
 	}
 
-	var extensions []string
+	var layerZips [][]byte
 
 	for _, l := range b.collectLayerEntries(fn) {
 		spec.Archives = append(spec.Archives, container.Archive{Dest: optArchiveAt, Zip: l.zipData})
-		extensions = append(extensions, zipExtensions(l.zipData)...)
+		layerZips = append(layerZips, l.zipData)
 	}
 
+	extensions := effectiveExtensions(layerZips)
+
 	if srv != nil && fn.PackageType == PackageTypeZip {
-		srv.exts.setExternal(slices.Compact(slices.Sorted(slices.Values(extensions))))
+		srv.exts.setExternal(extensions)
 	}
 
 	if len(extensions) > 0 && fn.PackageType == PackageTypeZip {
 		wrapWithInlineLauncher(&spec)
 	}
 
-	b.applyArchiveDockerFlags(ctx, &spec)
-
 	spec.Platform = platformForArchitectures(fn.Architectures)
 	spec.OCIRuntime = b.ociRuntime
+
+	b.applyArchiveDockerFlags(ctx, &spec)
 
 	return b.docker.CreateAndStart(ctx, spec)
 }

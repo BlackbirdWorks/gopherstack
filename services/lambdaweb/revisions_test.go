@@ -3,6 +3,8 @@ package lambdaweb_test
 import (
 	"archive/zip"
 	"bytes"
+	"fmt"
+	"math"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -178,19 +180,23 @@ func TestRevisionCleanup(t *testing.T) {
 	assert.True(t, ids[aws.ToString(created.Revision.RevisionId)], "a revision serving traffic is never cleaned up")
 }
 
-func zipDeclaring(t *testing.T, size uint64) []byte {
+func zipDeclaring(t *testing.T, sizes ...uint64) []byte {
 	t.Helper()
 
 	var buf bytes.Buffer
 
 	zw := zip.NewWriter(&buf)
-	w, err := zw.CreateRaw(&zip.FileHeader{
-		Name: "index.js", Method: zip.Store, UncompressedSize64: size, CompressedSize64: 2,
-	})
-	require.NoError(t, err)
 
-	_, err = w.Write([]byte("ok"))
-	require.NoError(t, err)
+	for i, size := range sizes {
+		w, err := zw.CreateRaw(&zip.FileHeader{
+			Name: fmt.Sprintf("f%d.js", i), Method: zip.Store, UncompressedSize64: size, CompressedSize64: 2,
+		})
+		require.NoError(t, err)
+
+		_, err = w.Write([]byte("ok"))
+		require.NoError(t, err)
+	}
+
 	require.NoError(t, zw.Close())
 
 	return buf.Bytes()
@@ -200,12 +206,14 @@ func TestCreateWebFunction_UnzippedSizeLimit(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
-		code string
-		size uint64
+		name  string
+		code  string
+		sizes []uint64
 	}{
-		{name: "at limit", size: 512 << 20},
-		{name: "over limit", size: 512<<20 + 1, code: "ValidationException"},
+		{name: "at limit", sizes: []uint64{512 << 20}},
+		{name: "over limit", sizes: []uint64{512<<20 + 1}, code: "ValidationException"},
+		{name: "entries sum over limit", sizes: []uint64{512 << 20, 1}, code: "ValidationException"},
+		{name: "sum wraps around", sizes: []uint64{math.MaxUint64, 1}, code: "ValidationException"},
 	}
 
 	for _, tc := range tests {
@@ -214,7 +222,7 @@ func TestCreateWebFunction_UnzippedSizeLimit(t *testing.T) {
 
 			env := newTestEnv(t)
 			codes := newFakeCodes()
-			codes.objects["code/app.zip@v1"] = zipDeclaring(t, tc.size)
+			codes.objects["code/app.zip@v1"] = zipDeclaring(t, tc.sizes...)
 			env.backend.SetCodeStore(codes)
 
 			rc := revisionConfig()

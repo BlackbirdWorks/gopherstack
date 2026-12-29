@@ -3,7 +3,6 @@ package firehose
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
@@ -12,7 +11,8 @@ import (
 const (
 	kinesisPollerInterval   = time.Second
 	kinesisPollerBatchLimit = 100
-	kinesisARNSplitParts    = 2 // SplitN limit: prefix + stream-name
+	// kinesisSourceRetryInterval spaces re-checks while the source stream is denied or missing.
+	kinesisSourceRetryInterval = 5 * time.Second
 )
 
 // launchKinesisPoller starts one goroutine per shard for the given Kinesis source stream.
@@ -30,34 +30,52 @@ func (b *InMemoryBackend) launchKinesisPoller(region, firehoseStream, kinesisStr
 	go b.pollKinesisStream(ctx, region, firehoseStream, kinesisStreamARN, roleARN)
 }
 
-// pollKinesisStream lists shards and starts a per-shard polling loop.
+// pollKinesisStream waits until the source role may read the stream and the shards can be listed, then starts a
+// per-shard polling loop. A denial or a missing stream is retried: AWS Firehose also begins reading once the role
+// policy is fixed or the stream appears.
 func (b *InMemoryBackend) pollKinesisStream(
 	ctx context.Context,
 	region, firehoseStream, kinesisStreamARN, roleARN string,
 ) {
-	if code := b.authorizeKinesisRead(roleARN, kinesisStreamARN); code != "" {
-		logger.Load(ctx).WarnContext(ctx, "firehose kinesis poller: source role denied",
-			"region", region, "stream", firehoseStream, "kinesis", kinesisStreamARN, "code", code)
-
-		return
-	}
-
-	streamName := kinesisStreamNameFromARN(kinesisStreamARN)
-	if streamName == "" {
-		streamName = kinesisStreamARN
-	}
-
-	shards, err := b.kinesisBackend.ListShards(kinesisStreamARN)
-	if err != nil {
-		logger.Load(ctx).WarnContext(ctx, "firehose kinesis poller: ListShards failed",
-			"region", region, "stream", firehoseStream, "kinesis", streamName, "error", err)
-
+	shards, ok := b.awaitKinesisShards(ctx, region, firehoseStream, kinesisStreamARN, roleARN)
+	if !ok {
 		return
 	}
 
 	for _, shardID := range shards {
 		sid := shardID
 		go b.pollKinesisShard(ctx, region, firehoseStream, kinesisStreamARN, sid)
+	}
+}
+
+// awaitKinesisShards returns the source stream's shards once readable; false means ctx ended first.
+func (b *InMemoryBackend) awaitKinesisShards(
+	ctx context.Context,
+	region, firehoseStream, kinesisStreamARN, roleARN string,
+) ([]string, bool) {
+	warned := false
+
+	for {
+		var cause any
+
+		if code := b.authorizeKinesisRead(roleARN, kinesisStreamARN); code != "" {
+			cause = code
+		} else if shards, err := b.kinesisBackend.ListShards(kinesisStreamARN); err != nil {
+			cause = err
+		} else {
+			return shards, true
+		}
+
+		if !warned {
+			warned = true
+
+			logger.Load(ctx).WarnContext(ctx, "firehose kinesis poller: source not readable yet; retrying",
+				"region", region, "stream", firehoseStream, "kinesis", kinesisStreamARN, "cause", cause)
+		}
+
+		if waitOrDone(ctx, kinesisSourceRetryInterval) {
+			return nil, false
+		}
 	}
 }
 
@@ -149,19 +167,4 @@ func (b *InMemoryBackend) injectKinesisRecord(region, streamName string, data []
 	s.Metrics.TotalBytes += int64(len(data))
 
 	return nil
-}
-
-// kinesisStreamNameFromARN extracts the stream name from a Kinesis ARN.
-// ARN format: arn:aws:kinesis:<region>:<account>:stream/<name>.
-func kinesisStreamNameFromARN(kinesisARN string) string {
-	if !strings.Contains(kinesisARN, ":stream/") {
-		return ""
-	}
-
-	parts := strings.SplitN(kinesisARN, ":stream/", kinesisARNSplitParts)
-	if len(parts) == kinesisARNSplitParts {
-		return parts[1]
-	}
-
-	return ""
 }

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	lwsdk "github.com/aws/aws-sdk-go-v2/service/lambdaweb"
@@ -186,6 +187,97 @@ func TestDataPlane_RequestBodyDeliveredInFull(t *testing.T) {
 			assert.Equal(t, int64(len(tc.want)), up.size.Load())
 		})
 	}
+}
+
+type zeroBody struct{ left int64 }
+
+func (z *zeroBody) Read(p []byte) (int, error) {
+	if z.left <= 0 {
+		return 0, io.EOF
+	}
+
+	n := min(int64(len(p)), z.left)
+	z.left -= n
+
+	return int(n), nil
+}
+
+func TestDataPlane_RequestBodyIsBounded(t *testing.T) {
+	t.Parallel()
+
+	const over = 33 << 20
+
+	tests := []struct {
+		name   string
+		length int64
+		bytes  int64
+		status int
+		calls  int32
+	}{
+		{name: "declared too large", length: over, bytes: 0, status: http.StatusRequestEntityTooLarge},
+		{name: "chunked too large", length: -1, bytes: over, status: http.StatusRequestEntityTooLarge},
+		{name: "chunked within bound", length: -1, bytes: 10, status: http.StatusOK, calls: 1},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := newTestEnv(t)
+			up := &upstream{}
+			env.backend.SetLauncher(fixedLauncher{})
+			env.backend.SetUpstreamTransport(up)
+
+			created := env.createFunction(t, "app")
+			env.settle()
+
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", &zeroBody{left: tc.bytes})
+			r.Host = aws.ToString(created.Endpoint.DomainName)
+			r.ContentLength = tc.length
+			w := httptest.NewRecorder()
+
+			require.True(t, env.backend.ServeEndpoint(w, r))
+			assert.Equal(t, tc.status, w.Code)
+			assert.Equal(t, tc.calls, up.calls.Load())
+		})
+	}
+}
+
+type stalledBody struct{ stop chan struct{} }
+
+func (s stalledBody) Read([]byte) (int, error) {
+	<-s.stop
+
+	return 0, io.ErrUnexpectedEOF
+}
+
+func TestDataPlane_BodyReadHonorsInvocationTimeout(t *testing.T) {
+	t.Parallel()
+
+	env := newTestEnv(t)
+	up := &upstream{}
+	env.backend.SetLauncher(fixedLauncher{})
+	env.backend.SetUpstreamTransport(up)
+
+	created := env.createFunction(t, "app")
+	env.settle()
+
+	stop := make(chan struct{})
+	defer close(stop)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/", stalledBody{stop: stop})
+	r.Host = aws.ToString(created.Endpoint.DomainName)
+	r.ContentLength = -1
+	w := httptest.NewRecorder()
+
+	require.True(t, env.backend.ServeEndpoint(w, r))
+
+	assert.Equal(t, http.StatusGatewayTimeout, w.Code)
+	assert.Equal(t, "Runtime.RequestTimeout", w.Header().Get("Lambda-Web-Error-Type"))
+	assert.Zero(t, up.calls.Load())
 }
 
 func TestDataPlane_EgressConnectorLogged(t *testing.T) {

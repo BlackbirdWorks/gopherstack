@@ -4829,7 +4829,7 @@ func init() {
 		return modeledService("cloudtrail", "cloudtrail", "api/cloudtrail#1.66.1", awsjson11Protocol)
 	})
 	register("codeartifact", func() *Service {
-		return modeledService("codeartifact", "codeartifact", "api/codeartifact#1.49.0", restjson1Protocol, modeledExtra{skip: map[string][]string{"PublishPackageVersion": []string{"assetContent"}}})
+		return modeledService("codeartifact", "codeartifact", "api/codeartifact#1.49.0", restjson1Protocol)
 	})
 	register("codecommit", func() *Service {
 		return modeledService("codecommit", "codecommit", "api/codecommit#1.45.0", awsjson11Protocol)
@@ -5009,7 +5009,7 @@ func init() {
 		return modeledService("oam", "oam", "api/oam#1.33.1", restjson1Protocol)
 	})
 	register("omics", func() *Service {
-		return modeledService("omics", "omics", "api/omics#1.62.0", restjson1Protocol, modeledExtra{skip: map[string][]string{"UploadReadSetPart": []string{"payload"}}})
+		return modeledService("omics", "omics", "api/omics#1.62.0", restjson1Protocol)
 	})
 	register("outposts", func() *Service {
 		return modeledService("outposts", "outposts", "api/outposts#1.75.0", restjson1Protocol)

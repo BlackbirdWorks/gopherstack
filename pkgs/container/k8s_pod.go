@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -288,12 +287,44 @@ func hasMount(mounts []corev1.VolumeMount, name string) bool {
 const (
 	podCAVolume    = "gopherstack-ca"
 	podCAContainer = "ca"
-	podCAPEMEnv    = "CA_PEM"
-	podCAScript    = `printf '%s\n' "$CA_PEM" > /ca/ca.pem`
+	podCAPEMEnv    = "CA_PEM_"
+	podCAFile      = "ca.pem"
+	// podCAChunk keeps each environment value far below the kernel's per-string exec limit (128 KiB).
+	podCAChunk = 64 << 10
+	// podCAMaxChunks bounds the bundle a Pod spec carries.
+	podCAMaxChunks = 8
 )
 
+// ErrCABundleTooLarge is returned when the injected CA bundle cannot be carried in a Pod spec.
+var ErrCABundleTooLarge = errors.New("injected CA bundle is too large to deliver to a Pod")
+
+// caChunks splits pem into environment values and the shell script that writes them back, in order, to /ca.
+func caChunks(pem []byte) ([]corev1.EnvVar, string, error) {
+	n := (len(pem) + podCAChunk - 1) / podCAChunk
+	if n > podCAMaxChunks {
+		return nil, "", fmt.Errorf("%w: %d bytes, limit %d", ErrCABundleTooLarge, len(pem), podCAMaxChunks*podCAChunk)
+	}
+
+	env := make([]corev1.EnvVar, 0, n)
+
+	var script strings.Builder
+
+	script.WriteString("{ ")
+
+	for i := range n {
+		name := podCAPEMEnv + strconv.Itoa(i)
+		env = append(env, corev1.EnvVar{Name: name, Value: string(pem[i*podCAChunk : min((i+1)*podCAChunk, len(pem))])})
+		script.WriteString(`printf '%s' "$` + name + `"; `)
+	}
+
+	script.WriteString("} > /ca/" + podCAFile)
+
+	return env, script.String(), nil
+}
+
 // addInjection points the Pod at the injected DNS servers and delivers the injected CA bundle: an initContainer
-// writes the PEM into an emptyDir the function mounts read-only, so no host path or ConfigMap is needed.
+// writes the PEM into an emptyDir and the function mounts only that file read-only, so no host path or ConfigMap
+// is needed and other files under the CA directory stay visible.
 func (r *KubernetesRuntime) addInjection(pod *corev1.Pod) error {
 	inj := r.inject
 	if inj == nil {
@@ -301,15 +332,7 @@ func (r *KubernetesRuntime) addInjection(pod *corev1.Pod) error {
 	}
 
 	if len(inj.DNS) > 0 {
-		if pod.Spec.DNSConfig == nil {
-			pod.Spec.DNSConfig = &corev1.PodDNSConfig{}
-		}
-
-		for _, s := range inj.DNS {
-			if !slices.Contains(pod.Spec.DNSConfig.Nameservers, s) {
-				pod.Spec.DNSConfig.Nameservers = append(pod.Spec.DNSConfig.Nameservers, s)
-			}
-		}
+		injectDNS(pod, r.ns, inj.DNS)
 	}
 
 	if inj.CAFile == "" {
@@ -321,13 +344,23 @@ func (r *KubernetesRuntime) addInjection(pod *corev1.Pod) error {
 		return fmt.Errorf("read injected CA %q: %w", inj.CAFile, err)
 	}
 
-	addVolume(pod, podCAVolume, path.Dir(InjectedCAPath), true, corev1.EmptyDirVolumeSource{})
+	env, script, err := caChunks(pem)
+	if err != nil {
+		return err
+	}
+
+	pod.Spec.Volumes = append(pod.Spec.Volumes, corev1.Volume{
+		Name: podCAVolume, EmptyDir: &corev1.EmptyDirVolumeSource{},
+	})
+	pod.Spec.Containers[0].VolumeMounts = append(pod.Spec.Containers[0].VolumeMounts, corev1.VolumeMount{
+		Name: podCAVolume, MountPath: InjectedCAPath, SubPath: podCAFile, ReadOnly: true,
+	})
 
 	pod.Spec.InitContainers = append(pod.Spec.InitContainers, corev1.Container{
 		Name:            podCAContainer,
 		Image:           r.fetchImage,
-		Command:         []string{"/bin/sh", "-c", podCAScript},
-		Env:             []corev1.EnvVar{{Name: podCAPEMEnv, Value: string(pem)}},
+		Command:         []string{"/bin/sh", "-c", script},
+		Env:             env,
 		VolumeMounts:    []corev1.VolumeMount{{Name: podCAVolume, MountPath: "/ca"}},
 		SecurityContext: &corev1.SecurityContext{AllowPrivilegeEscalation: new(false)},
 	})
@@ -341,4 +374,30 @@ func (r *KubernetesRuntime) addInjection(pod *corev1.Pod) error {
 	}
 
 	return nil
+}
+
+// injectDNS makes the injected resolvers the Pod's only ones. ClusterFirst would consult cluster DNS before
+// nameservers added through dnsConfig, so AWS names could resolve around the emulator; DNSPolicy None lets the
+// listed order decide. The cluster search domains are kept so short in-cluster names still expand.
+func injectDNS(pod *corev1.Pod, ns string, servers []string) {
+	cfg := pod.Spec.DNSConfig
+	if cfg == nil {
+		cfg = &corev1.PodDNSConfig{}
+	}
+
+	merged := slices.Clone(servers)
+
+	for _, s := range cfg.Nameservers {
+		if !slices.Contains(merged, s) {
+			merged = append(merged, s)
+		}
+	}
+
+	cfg.Nameservers = merged
+	pod.Spec.DNSConfig = cfg
+	pod.Spec.DNSPolicy = corev1.DNSNone
+
+	if len(cfg.Searches) == 0 {
+		cfg.Searches = []string{ns + ".svc.cluster.local", "svc.cluster.local", "cluster.local"}
+	}
 }

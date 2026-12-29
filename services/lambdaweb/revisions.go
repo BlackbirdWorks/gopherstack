@@ -83,9 +83,15 @@ func (b *InMemoryBackend) CreateWebFunctionRevision(
 	}
 
 	rev := b.newRevisionLocked(f, &in, b.now().UTC())
+
+	out, err := b.revealForRead(rev)
+	if err != nil {
+		return nil, err
+	}
+
 	b.revisions.Put(rev)
 
-	return b.revealLocked(rev), nil
+	return out, nil
 }
 
 func (b *InMemoryBackend) revisionLocked(region, fn, ref string) (*Revision, error) {
@@ -123,7 +129,7 @@ func (b *InMemoryBackend) GetWebFunctionRevision(region, fnRef, revRef string) (
 		return nil, err
 	}
 
-	return b.revealLocked(rev), nil
+	return b.revealForRead(rev)
 }
 
 // ListWebFunctionRevisions lists a function's revisions, newest first.
@@ -156,7 +162,12 @@ func (b *InMemoryBackend) ListWebFunctionRevisions(
 
 	for _, rev := range b.revisionsOfLocked(r, name) {
 		if matchesFilters(opts.Filters, map[string]string{filterState: rev.State}) {
-			all = append(all, b.revealLocked(rev))
+			cp, revealErr := b.revealForRead(rev)
+			if revealErr != nil {
+				return page.Page[*Revision]{}, revealErr
+			}
+
+			all = append(all, cp)
 		}
 	}
 
