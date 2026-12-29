@@ -532,3 +532,34 @@ func TestStaleV1DestinationSurvivesAFailedRelease(t *testing.T) {
 	assert.Zero(t, p.tableCount())
 	assert.Empty(t, bk.MetadataStaleDestinations)
 }
+
+func TestDeleteBucketReleasesStaleOnlyDestinations(t *testing.T) {
+	t.Parallel()
+
+	b, p := newProvisionedBackend(t, "stale-only")
+	_, err := p.EnsureDestinationTable(t.Context(), "arn:aws:s3tables:us-east-1:000000000000:bucket/dest", "meta")
+	require.NoError(t, err)
+
+	bk, _ := b.buckets.Get("stale-only")
+	bk.MetadataStaleDestinations = []string{
+		destinationKey("arn:aws:s3tables:us-east-1:000000000000:bucket/dest", "meta"),
+	}
+
+	p.mu.Lock()
+	p.releaseErr = errProvisionFailed
+	p.mu.Unlock()
+
+	_, err = b.DeleteBucket(t.Context(), &sdk_s3.DeleteBucketInput{Bucket: aws.String("stale-only")})
+	require.Error(t, err)
+	assert.True(t, bk.MetadataReleasePending, "a failed release keeps the cleanup pending")
+	assert.Equal(t, 1, p.tableCount())
+
+	p.mu.Lock()
+	p.releaseErr = nil
+	p.mu.Unlock()
+
+	_, err = b.DeleteBucket(t.Context(), &sdk_s3.DeleteBucketInput{Bucket: aws.String("stale-only")})
+	require.NoError(t, err)
+	assert.Zero(t, p.tableCount())
+	assert.False(t, bk.MetadataReleasePending)
+}

@@ -1,7 +1,6 @@
 package iam
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -50,7 +49,7 @@ func TestSessionPolicyLimits(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ctx := awsmeta.Set(context.Background(), &awsmeta.Metadata{
+			ctx := awsmeta.Set(t.Context(), &awsmeta.Metadata{
 				Principal: &awsmeta.Principal{SessionPolicies: tt.inline},
 			})
 			cc := ConditionContext{PrincipalARN: session}
@@ -104,7 +103,7 @@ func TestSessionManagedPolicyResolution(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ctx := awsmeta.Set(context.Background(), &awsmeta.Metadata{
+			ctx := awsmeta.Set(t.Context(), &awsmeta.Metadata{
 				Principal: &awsmeta.Principal{SessionPolicyArns: []string{tt.arn}},
 			})
 			b := lookupBackend{docs: map[string]string{known: allowAll}}
@@ -180,7 +179,7 @@ func TestUnresolvedManagedSessionPolicyKeepsInlineExplicitDeny(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ctx := awsmeta.Set(context.Background(), &awsmeta.Metadata{
+			ctx := awsmeta.Set(t.Context(), &awsmeta.Metadata{
 				Principal: &awsmeta.Principal{
 					SessionPolicies:   []string{tt.inline},
 					SessionPolicyArns: []string{"arn:aws:iam::000000000000:policy/gone"},

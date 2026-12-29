@@ -2,6 +2,7 @@ package kms_test
 
 import (
 	"encoding/base64"
+	"encoding/json/v2"
 	"net/http"
 	"testing"
 
@@ -127,6 +128,18 @@ func TestGrantCreateGrantStaysWithinParent(t *testing.T) {
 			child: `"Operations":["Encrypt"],"Constraints":{"EncryptionContextEquals":{"a":"2"},` +
 				`"EncryptionContextSubset":{"a":"1"}}`,
 			want: http.StatusBadRequest, wantErr: "AccessDeniedException",
+		},
+		{
+			name: "child value equals the expanded parent variable", ops: []string{"CreateGrant", "Encrypt"},
+			parent: &kms.GrantConstraints{EncryptionContextSubset: map[string]string{"tenant": "${aws:username}"}},
+			child:  `"Operations":["Encrypt"],"Constraints":{"EncryptionContextSubset":{"tenant":"grantee"}}`,
+			want:   http.StatusBadRequest, wantErr: "AccessDeniedException",
+		},
+		{
+			name: "child repeats the literal parent variable", ops: []string{"CreateGrant", "Encrypt"},
+			parent: &kms.GrantConstraints{EncryptionContextSubset: map[string]string{"tenant": "${aws:username}"}},
+			child:  `"Operations":["Encrypt"],"Constraints":{"EncryptionContextSubset":{"tenant":"${aws:username}"}}`,
+			want:   http.StatusOK,
 		},
 		{
 			name: "ignored field of the wrong type", ops: []string{"CreateGrant", "Encrypt"},
@@ -305,6 +318,7 @@ func TestGrantRejectsWildcardGrantee(t *testing.T) {
 		{name: "star", grantee: "*", wantErr: true},
 		{name: "arn wildcard", grantee: "arn:aws:iam::000000000000:user/*", wantErr: true},
 		{name: "question mark", grantee: "arn:aws:iam::000000000000:user/a?", wantErr: true},
+		{name: "policy variable", grantee: "arn:aws:iam::000000000000:user/${aws:username}", wantErr: true},
 	}
 
 	for _, tt := range tests {
@@ -317,6 +331,64 @@ func TestGrantRejectsWildcardGrantee(t *testing.T) {
 			})
 
 			assert.Equal(t, tt.wantErr, err != nil)
+		})
+	}
+}
+
+func TestGrantConstraintValuesStayLiteral(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		constraint string
+		ctx        string
+		wantErr    string
+		equals     bool
+		want       int
+	}{
+		{name: "expanded username rejected", constraint: "${aws:username}", ctx: "grantee",
+			want: http.StatusBadRequest, wantErr: "AccessDeniedException"},
+		{name: "literal variable accepted", constraint: "${aws:username}", ctx: "${aws:username}", want: http.StatusOK},
+		{name: "equals expanded username rejected", constraint: "${aws:username}", ctx: "grantee", equals: true,
+			want: http.StatusBadRequest, wantErr: "AccessDeniedException"},
+		{name: "equals literal variable accepted", constraint: "${aws:username}", ctx: "${aws:username}",
+			equals: true, want: http.StatusOK},
+		{name: "star matches only itself", constraint: "a*", ctx: "ab", want: http.StatusBadRequest,
+			wantErr: "AccessDeniedException"},
+		{name: "literal star accepted", constraint: "a*", ctx: "a*", want: http.StatusOK},
+		{name: "question mark matches only itself", constraint: "a?", ctx: "ab", want: http.StatusBadRequest,
+			wantErr: "AccessDeniedException"},
+		{name: "literal question mark accepted", constraint: "a?", ctx: "a?", want: http.StatusOK},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := kms.NewInMemoryBackend()
+			h := kms.NewHandler(b)
+			keyArn := newGrantKey(t, b)
+
+			c := &kms.GrantConstraints{EncryptionContextSubset: map[string]string{"tenant": tt.constraint}}
+			if tt.equals {
+				c = &kms.GrantConstraints{EncryptionContextEquals: map[string]string{"tenant": tt.constraint}}
+			}
+
+			_, err := b.CreateGrant(t.Context(), &kms.CreateGrantInput{
+				KeyID: keyArn, GranteePrincipal: grantGranteeArn, Operations: []string{"Encrypt", "CreateGrant"},
+				Constraints: c,
+			})
+			require.NoError(t, err)
+
+			payload, err := json.Marshal(map[string]any{
+				"KeyId": keyArn, "Plaintext": "aGk=", "EncryptionContext": map[string]string{"tenant": tt.ctx},
+			})
+			require.NoError(t, err)
+
+			status, errType := callGrantServer(t, newGrantServer(t, b, h), "Encrypt", string(payload))
+
+			assert.Equal(t, tt.want, status)
+			assert.Equal(t, tt.wantErr, errType)
 		})
 	}
 }

@@ -191,11 +191,11 @@ func grantConditions(c *GrantConstraints) map[string]any {
 	cond := map[string]any{}
 
 	for k, v := range c.EncryptionContextSubset {
-		cond[exactCtxPrefix+hex.EncodeToString([]byte(k))] = v
+		cond[exactCtxPrefix+hexOf(k)] = hexOf(v)
 	}
 
 	for k, v := range c.EncryptionContextEquals {
-		cond[exactCtxPrefix+hex.EncodeToString([]byte(k))] = v
+		cond[exactCtxPrefix+hexOf(k)] = hexOf(v)
 	}
 
 	if len(c.EncryptionContextEquals) > 0 {
@@ -204,6 +204,10 @@ func grantConditions(c *GrantConstraints) map[string]any {
 
 	return cond
 }
+
+// hexOf encodes a constraint key or value so the evaluator can neither expand a policy variable in it
+// nor read a wildcard from it.
+func hexOf(s string) string { return hex.EncodeToString([]byte(s)) }
 
 func joinedExactKeys(m map[string]string) string {
 	keys := make([]string, 0, len(m))
@@ -301,7 +305,7 @@ func contextKeys(ec map[string]string) map[string]string {
 	keys[encCtxKeysKey] = joinedContextKeys(ec)
 
 	for k, v := range ec {
-		keys[exactCtxPrefix+hex.EncodeToString([]byte(k))] = v
+		keys[exactCtxPrefix+hexOf(k)] = hexOf(v)
 	}
 
 	keys[exactCtxKeysKey] = joinedExactKeys(ec)
@@ -322,9 +326,8 @@ func grantRequestKeys(req *createGrantBody) map[string]string {
 			keys[name] = v
 		}
 
-		exact := exactCtxPrefix + hex.EncodeToString([]byte(k))
 		if _, pinned := equals[k]; !pinned {
-			keys[exact] = v
+			keys[exactCtxPrefix+hexOf(k)] = hexOf(v)
 		}
 	}
 

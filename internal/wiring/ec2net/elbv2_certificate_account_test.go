@@ -1,7 +1,6 @@
 package ec2net
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -42,7 +41,7 @@ func TestELBv2CertificateResolverUsesListenerAccount(t *testing.T) {
 			t.Parallel()
 
 			b := acmbackend.NewInMemoryBackend(def, "us-east-1")
-			ctx := awsmeta.Set(context.Background(), &awsmeta.Metadata{Account: owner})
+			ctx := awsmeta.Set(t.Context(), &awsmeta.Metadata{Account: owner})
 			cert, err := b.RequestCertificate(ctx, "example.com", "", "", "", "", "", "", nil)
 			require.NoError(t, err)
 

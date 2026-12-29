@@ -1,7 +1,6 @@
 package acm_test
 
 import (
-	"context"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -84,7 +83,7 @@ func TestCertExistsChecksCallerAccount(t *testing.T) {
 			require.NoError(t, err)
 
 			assert.Equal(t, tt.want, b.CertExists(callCtx(tt.caller, "us-east-1"), cert.ARN))
-			assert.False(t, b.CertExists(context.Background(), cert.ARN+"-missing"))
+			assert.False(t, b.CertExists(t.Context(), cert.ARN+"-missing"))
 		})
 	}
 }

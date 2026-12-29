@@ -1,7 +1,6 @@
 package iam_test
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -205,7 +204,7 @@ func TestKeyAuthorizerAllows(t *testing.T) {
 				Backend: env.iam, Resolvers: awsmeta.PrincipalResolverChain{env.sts}, Config: env.cfg,
 			}
 
-			assert.Equal(t, tt.want, authz.Allows(context.Background(), caller, tt.action, clusterARN))
+			assert.Equal(t, tt.want, authz.Allows(t.Context(), caller, tt.action, clusterARN))
 		})
 	}
 }
@@ -250,7 +249,7 @@ func TestKeyAuthorizerAssumedRoleSession(t *testing.T) {
 			authz := &iam.KeyAuthorizer{Backend: ib, Resolvers: awsmeta.PrincipalResolverChain{sb}}
 			caller := iam.KeyCaller{AccessKeyID: c.AccessKeyID, SessionToken: c.SessionToken}
 
-			assert.Equal(t, tt.want, authz.Allows(context.Background(), caller, tt.action, clusterARN))
+			assert.Equal(t, tt.want, authz.Allows(t.Context(), caller, tt.action, clusterARN))
 		})
 	}
 }

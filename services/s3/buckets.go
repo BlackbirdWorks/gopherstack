@@ -228,7 +228,8 @@ func (b *InMemoryBackend) markBucketDeleted(
 	bucket.mu.Lock("DeleteBucket")
 	defer bucket.mu.Unlock()
 
-	if b.metadataTables != nil && (bucket.MetadataConfig != "" || bucket.MetadataTableConfig != "") {
+	if b.metadataTables != nil && (bucket.MetadataConfig != "" ||
+		bucket.MetadataTableConfig != "" || len(bucket.MetadataStaleDestinations) > 0) {
 		bucket.MetadataReleasePending = true
 
 		return &s3.DeleteBucketOutput{}, bucket, nil

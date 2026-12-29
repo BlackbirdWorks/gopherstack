@@ -1,7 +1,6 @@
 package secretsmanager_test
 
 import (
-	"context"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -28,7 +27,7 @@ func TestResourcePolicyOperationsHonourPolicyName(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ctx := context.Background()
+			ctx := t.Context()
 			b := secretsmanager.NewInMemoryBackend()
 			t.Cleanup(b.StopRotationScheduler)
 
@@ -72,7 +71,7 @@ func TestResourcePolicyOperationsHonourPolicyName(t *testing.T) {
 func TestGetResourcePolicyUnknownNameIsNotFound(t *testing.T) {
 	t.Parallel()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	b := secretsmanager.NewInMemoryBackend()
 	t.Cleanup(b.StopRotationScheduler)
 

@@ -48,7 +48,7 @@ func validateGrantPrincipals(input *CreateGrantInput) error {
 		)
 	}
 
-	if strings.ContainsAny(input.GranteePrincipal, "*?") {
+	if strings.ContainsAny(input.GranteePrincipal, "*?") || strings.Contains(input.GranteePrincipal, "${") {
 		return fmt.Errorf("%w: GranteePrincipal must be a concrete principal ARN", ErrValidation)
 	}
 

@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -27,7 +26,7 @@ func TestIoTServerCertCheckerFindsCertificateOfNonDefaultAccount(t *testing.T) {
 			t.Parallel()
 
 			b := acmbackend.NewInMemoryBackend("000000000000", "us-east-1")
-			ctx := awsmeta.Set(context.Background(), &awsmeta.Metadata{Account: tt.account})
+			ctx := awsmeta.Set(t.Context(), &awsmeta.Metadata{Account: tt.account})
 			cert, err := b.RequestCertificate(ctx, "iot.example.com", "", "DNS", "", "", "", "", nil)
 			require.NoError(t, err)
 
