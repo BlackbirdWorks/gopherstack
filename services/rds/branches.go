@@ -164,7 +164,7 @@ func (b *InMemoryBackend) CreateBranch(in CreateBranchInput) (*Branch, error) {
 	defer b.mu.Unlock()
 	b.pruneExpiredBranchesLocked(now)
 
-	c, ok := b.clusters.Get(normalizeID(refID(in.SourceCluster)))
+	c, ok := b.clusterLocked(normalizeID(refID(in.SourceCluster)))
 	if !ok {
 		return nil, fmt.Errorf("%w: cluster %s not found", ErrClusterNotFound, in.SourceCluster)
 	}

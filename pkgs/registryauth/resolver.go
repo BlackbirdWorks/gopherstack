@@ -139,3 +139,10 @@ func EncodeCredential(host, user, pass string) string {
 
 // HostOf returns the registry host an image reference pulls from.
 func HostOf(ref string) string { return parseRef(ref).host }
+
+// RepositoryOf returns an image reference's registry host and repository path, without tag or digest.
+func RepositoryOf(ref string) string {
+	r := parseRef(ref)
+
+	return r.host + "/" + r.repoPath()
+}

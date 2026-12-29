@@ -39,7 +39,7 @@ func (b *InMemoryBackend) CreateGlobalClusterFromSource(
 
 	if sourceCluster != "" {
 		var srcExists bool
-		if source, srcExists = b.clusters.Get(normalizeID(rdsIDFromARN(sourceCluster))); !srcExists {
+		if source, srcExists = b.clusterLocked(normalizeID(rdsIDFromARN(sourceCluster))); !srcExists {
 			return nil, fmt.Errorf("%w: cluster %s not found", ErrClusterNotFound, sourceCluster)
 		}
 
@@ -263,7 +263,7 @@ func (b *InMemoryBackend) promoteGlobalWriterLocked(globalClusterID, target stri
 	if target == "" {
 		return nil, fmt.Errorf("%w: TargetDbClusterIdentifier must not be empty", ErrInvalidParameter)
 	}
-	cluster, ok := b.clusters.Get(normalizeID(rdsIDFromARN(target)))
+	cluster, ok := b.clusterLocked(normalizeID(rdsIDFromARN(target)))
 	if !ok {
 		return nil, fmt.Errorf("%w: cluster %s not found", ErrClusterNotFound, target)
 	}

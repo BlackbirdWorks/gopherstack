@@ -120,6 +120,7 @@ func (b *InMemoryBackend) inheritWiring(home *InMemoryBackend) {
 	b.events = home.events
 	b.credIssuer = home.credIssuer
 	b.endpointURL = home.endpointURL
+	b.hostCredentialsBase = home.hostCredentialsBase
 	b.execSessions = home.execSessions
 	b.linkLocal = home.linkLocal
 	b.secrets = home.secrets

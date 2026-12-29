@@ -106,6 +106,7 @@ func (h *Handler) handleCreateDBInstance(vals url.Values) (any, error) {
 	logExports := parseMultiValueParam(vals, "EnableCloudwatchLogsExports.member")
 
 	opts := DBInstanceOptions{
+		CallerAccount:                      vals.Get(callerAccountParam),
 		PinnedDbiResourceID:                pinnedDbiResourceID(vals),
 		MasterSecretRequest:                parseMasterSecretRequest(vals),
 		MasterUserPassword:                 vals.Get("MasterUserPassword"),
@@ -754,6 +755,7 @@ func (h *Handler) handleCreateDBInstanceReadReplica(vals url.Values) (any, error
 	}
 
 	replicaOpts := DBInstanceOptions{
+		CallerAccount:                      vals.Get(callerAccountParam),
 		SourceDBClusterIdentifier:          vals.Get("SourceDBClusterIdentifier"),
 		VpcSecurityGroupIDs:                parseMultiValueParam(vals, "VpcSecurityGroupIds.VpcSecurityGroupId"),
 		AutoMinorVersionUpgrade:            vals.Get("AutoMinorVersionUpgrade") == formTrue,
@@ -908,6 +910,7 @@ type stopDBInstanceResponse struct {
 // RestoreDBInstanceToPointInTime and RestoreDBInstanceFromDBSnapshot's request forms.
 func parseRestoreDBInstanceOptions(vals url.Values) DBInstanceOptions {
 	return DBInstanceOptions{
+		CallerAccount:                    vals.Get(callerAccountParam),
 		MasterSecretRequest:              parseMasterSecretRequest(vals),
 		MultiAZ:                          vals.Get("MultiAZ") == formTrue,
 		DeletionProtection:               vals.Get("DeletionProtection") == formTrue,
@@ -1030,6 +1033,7 @@ func (h *Handler) handleRestoreDBInstanceFromS3(vals url.Values) (any, error) {
 	}
 
 	s3Opts := DBInstanceOptions{
+		CallerAccount:                      vals.Get(callerAccountParam),
 		MasterSecretRequest:                parseMasterSecretRequest(vals),
 		MasterUserPassword:                 vals.Get("MasterUserPassword"),
 		AutoMinorVersionUpgrade:            vals.Get("AutoMinorVersionUpgrade") == formTrue,

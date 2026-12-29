@@ -55,6 +55,26 @@ func (b *InMemoryBackend) clearDBUpgradeActionLocked(instanceID string) {
 	b.pendingMaintenanceActions[id] = slices.Delete(actions, idx, idx+1)
 }
 
+// maintenanceTargetLocked resolves the caller-visible instance or cluster that resourceID names, honouring the
+// resource type in an ARN; resARN is empty when none matches.
+func (b *InMemoryBackend) maintenanceTargetLocked(resourceID, id string) (*DBInstance, string) {
+	kind, _, isARN := rdsARNRef(resourceID)
+
+	if !isARN || kind == arnTypeInstance {
+		if found, ok := b.instanceLocked(id); ok {
+			return found, b.rdsARN(arnTypeInstance, found.DBInstanceIdentifier)
+		}
+	}
+
+	if !isARN || kind == arnTypeCluster {
+		if c, ok := b.clusterLocked(id); ok {
+			return nil, b.rdsARN(arnTypeCluster, c.DBClusterIdentifier)
+		}
+	}
+
+	return nil, ""
+}
+
 // ApplyPendingMaintenanceAction applies a pending maintenance action to a resource.
 // The resource is identified by its ARN. OptInType is required and validated
 // against its documented enum. OptInType=immediate on the db-upgrade action
@@ -86,17 +106,17 @@ func (b *InMemoryBackend) ApplyPendingMaintenanceAction(
 
 	id := normalizeID(rdsIDFromARN(resourceID))
 
-	inst, instExists := b.instances.Get(id)
-	if !instExists {
-		if _, clusterExists := b.clusters.Get(id); !clusterExists {
-			return "", fmt.Errorf("%w: resource %s not found", ErrResourceNotFound, resourceID)
-		}
+	inst, resARN := b.maintenanceTargetLocked(resourceID, id)
+	if resARN == "" {
+		return "", fmt.Errorf("%w: resource %s not found", ErrResourceNotFound, resourceID)
 	}
+
+	instExists := inst != nil
 
 	if optInType == "immediate" {
 		actions := b.pendingMaintenanceActions[id]
 		idx := slices.IndexFunc(actions, func(a *PendingMaintenanceAction) bool {
-			return a.Action == applyAction
+			return a.Action == applyAction && a.ResourceIdentifier == resARN
 		})
 		if idx >= 0 {
 			b.pendingMaintenanceActions[id] = slices.Delete(actions, idx, idx+1)
