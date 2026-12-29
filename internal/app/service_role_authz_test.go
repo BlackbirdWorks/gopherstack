@@ -206,13 +206,15 @@ func TestServiceRoleAuthzScheduler(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name    string
-		action  string
-		wantTo  string
-		enforce bool
+		name      string
+		action    string
+		wantTo    string
+		enforce   bool
+		untrusted bool
 	}{
 		{name: "allowed", enforce: true, action: "sqs:SendMessage", wantTo: "target"},
 		{name: "denied_goes_to_dlq", enforce: true, action: "lambda:InvokeFunction", wantTo: "dlq"},
+		{name: "untrusted_delivers_nothing", enforce: true, action: "sqs:SendMessage", untrusted: true, wantTo: "none"},
 		{name: "enforcement_off_unchanged", action: "lambda:InvokeFunction", wantTo: "target"},
 	}
 
@@ -224,7 +226,12 @@ func TestServiceRoleAuthzScheduler(t *testing.T) {
 
 			authzStartWorkers(t, fx, "Scheduler")
 
-			role := authzRole(t, fx, "sched-role", "scheduler.amazonaws.com", tt.action)
+			principal := "scheduler.amazonaws.com"
+			if tt.untrusted {
+				principal = "events.amazonaws.com"
+			}
+
+			role := authzRole(t, fx, "sched-role", principal, tt.action)
 			targetURL, targetARN := authzQueue(t, fx, "sched-target")
 			dlqURL, dlqARN := authzQueue(t, fx, "sched-dlq")
 
@@ -235,20 +242,21 @@ func TestServiceRoleAuthzScheduler(t *testing.T) {
 			})
 			require.NoError(t, err)
 
-			pastAt := time.Now().UTC().Add(-time.Minute).Format("2006-01-02T15:04:05")
+			authzSchedule(t, fx, "s1", role, targetARN, dlqARN)
 
-			_, err = scheduler.NewFromConfig(fx.cfg).CreateSchedule(t.Context(), &scheduler.CreateScheduleInput{
-				Name:                  aws.String("s1"),
-				ScheduleExpression:    aws.String("at(" + pastAt + ")"),
-				FlexibleTimeWindow:    &schedtypes.FlexibleTimeWindow{Mode: schedtypes.FlexibleTimeWindowModeOff},
-				ActionAfterCompletion: schedtypes.ActionAfterCompletionNone,
-				Target: &schedtypes.Target{
-					Arn: aws.String(targetARN), RoleArn: aws.String(role), Input: aws.String("hello"),
-					DeadLetterConfig: &schedtypes.DeadLetterConfig{Arn: aws.String(dlqARN)},
-					RetryPolicy:      &schedtypes.RetryPolicy{MaximumRetryAttempts: aws.Int32(0)},
-				},
-			})
-			require.NoError(t, err)
+			if tt.wantTo == "none" {
+				// A role the scheduler cannot assume can neither invoke the target nor send to the DLQ, which
+				// also runs under that role; a trusted control schedule proves the scheduler already ran.
+				ctlRole := authzRole(t, fx, "ctl-role", "scheduler.amazonaws.com", "sqs:SendMessage")
+				ctlURL, ctlARN := authzQueue(t, fx, "sched-control")
+				authzSchedule(t, fx, "s2", ctlRole, ctlARN, dlqARN)
+
+				require.Eventually(t, func() bool { return authzReceived(t, fx, ctlURL) }, authzDeadline, authzTick)
+				assert.False(t, authzReceived(t, fx, targetURL))
+				assert.False(t, authzReceived(t, fx, dlqURL))
+
+				return
+			}
 
 			want, other := targetURL, dlqURL
 			if tt.wantTo == "dlq" {
@@ -259,6 +267,25 @@ func TestServiceRoleAuthzScheduler(t *testing.T) {
 			assert.False(t, authzReceived(t, fx, other))
 		})
 	}
+}
+
+func authzSchedule(t *testing.T, fx *sfnFixture, name, role, targetARN, dlqARN string) {
+	t.Helper()
+
+	pastAt := time.Now().UTC().Add(-time.Minute).Format("2006-01-02T15:04:05")
+
+	_, err := scheduler.NewFromConfig(fx.cfg).CreateSchedule(t.Context(), &scheduler.CreateScheduleInput{
+		Name:                  aws.String(name),
+		ScheduleExpression:    aws.String("at(" + pastAt + ")"),
+		FlexibleTimeWindow:    &schedtypes.FlexibleTimeWindow{Mode: schedtypes.FlexibleTimeWindowModeOff},
+		ActionAfterCompletion: schedtypes.ActionAfterCompletionNone,
+		Target: &schedtypes.Target{
+			Arn: aws.String(targetARN), RoleArn: aws.String(role), Input: aws.String("hello"),
+			DeadLetterConfig: &schedtypes.DeadLetterConfig{Arn: aws.String(dlqARN)},
+			RetryPolicy:      &schedtypes.RetryPolicy{MaximumRetryAttempts: aws.Int32(0)},
+		},
+	})
+	require.NoError(t, err)
 }
 
 func TestServiceRoleAuthzEventBridgeTargets(t *testing.T) {
