@@ -692,6 +692,45 @@ func (a *inspector2AMIAdapter) LookupAMI(region, imageID string) (inspector2back
 	return inspector2backend.AMIInfo{}, false
 }
 
+// inspector2ImageFindings serves EC2 GetImageFindings from Inspector2's AMI findings.
+type inspector2ImageFindings struct {
+	inspector *inspector2backend.Handler
+}
+
+func (a *inspector2ImageFindings) ImageFindings(region, imageID string) ([]ec2backend.ImageFindingRecord, bool) {
+	bk, ok := a.inspector.BackendFor(region).(*inspector2backend.InMemoryBackend)
+	if !ok {
+		return nil, false
+	}
+
+	found, scanned := bk.ImageFindings(imageID)
+	out := make([]ec2backend.ImageFindingRecord, 0, len(found))
+
+	for _, f := range found {
+		rec := ec2backend.ImageFindingRecord{
+			FirstObservedAt: f.Finding.FirstObservedAt,
+			UpdatedAt:       f.Finding.UpdatedAt,
+			Title:           f.Finding.Title,
+			SeverityLabel:   strings.ToLower(f.Finding.Severity.Label),
+			SnapshotID:      f.SnapshotID,
+			Score:           f.Finding.Severity.Score,
+			FixAvailable:    f.Finding.FixAvailable == "YES",
+		}
+
+		if d := f.Finding.PackageVulnerabilityDetails; d != nil {
+			for _, p := range d.VulnerablePackages {
+				if p.FilePath != "" {
+					rec.Paths = append(rec.Paths, p.FilePath)
+				}
+			}
+		}
+
+		out = append(out, rec)
+	}
+
+	return out, scanned
+}
+
 // wireInspector2AMIResolver wires Inspector2 on-demand scans to the EC2 AMI catalogue.
 func wireInspector2AMIResolver(inspectorReg, ec2Reg service.Registerable) {
 	inspectorH, ok := inspectorReg.(*inspector2backend.Handler)
@@ -705,6 +744,7 @@ func wireInspector2AMIResolver(inspectorReg, ec2Reg service.Registerable) {
 	}
 
 	adapter := &inspector2AMIAdapter{regions: NewRegions(ec2H)}
+	ec2H.SetImageFindingsProvider(&inspector2ImageFindings{inspector: inspectorH})
 
 	for _, b := range inspectorH.RegionBackends() {
 		if bk, isMem := b.(*inspector2backend.InMemoryBackend); isMem {

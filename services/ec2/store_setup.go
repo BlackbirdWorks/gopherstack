@@ -1046,6 +1046,9 @@ var tableRegistrations = []func(*InMemoryBackend){
 		b.tgwVpcAttachments = store.Register(b.registry, "tgwVpcAttachments", store.New(tgwVpcAttachmentsKeyFn))
 	},
 	func(b *InMemoryBackend) {
+		b.tgwSseAttachments = store.Register(b.registry, "tgwSseAttachments", store.New(tgwSseAttachmentsKeyFn))
+	},
+	func(b *InMemoryBackend) {
 		b.trafficMirrorFilterRules = store.Register(
 			b.registry,
 			"trafficMirrorFilterRules",

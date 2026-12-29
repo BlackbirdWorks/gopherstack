@@ -889,7 +889,7 @@ func (h *Handler) handleCreateVolume(vals url.Values, reqID string) (any, error)
 		return nil, err
 	}
 
-	vol, err := h.Backend.CreateVolume(az, volType, size, snapshotID, initRate)
+	vol, err := h.Backend.CreateVolumeOwnedBy(callerOf(vals), az, volType, size, snapshotID, initRate)
 	if err != nil {
 		return nil, err
 	}
@@ -941,6 +941,9 @@ func (h *Handler) handleCreateVolume(vals url.Values, reqID string) (any, error)
 func (h *Handler) handleDescribeVolumes(vals url.Values, reqID string) (any, error) {
 	ids := parseMemberList(vals, "VolumeId")
 	vols := h.Backend.DescribeVolumes(ids)
+	if sc := h.accountScope(); sc != nil {
+		vols = sc.VisibleVolumes(callerOf(vals), vols)
+	}
 
 	if err := requireAllIDsPresent(ids, vols, func(v *Volume) string { return v.ID }, ErrVolumeNotFound); err != nil {
 		return nil, err

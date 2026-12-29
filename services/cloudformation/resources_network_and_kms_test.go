@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/services/cloudformation"
 	cognitoidentitybackend "github.com/blackbirdworks/gopherstack/services/cognitoidentity"
 	ec2backend "github.com/blackbirdworks/gopherstack/services/ec2"
@@ -317,4 +318,61 @@ func TestResourceCreator_KMSReplicaKey(t *testing.T) {
 	assert.NotEmpty(t, replicaPhys)
 
 	require.NoError(t, rc.Delete(ctx, "AWS::KMS::ReplicaKey", replicaPhys, nil, nil))
+}
+
+func TestResourceCreator_EC2OwnedByRequestingAccount(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		account     string
+		wantForeign bool
+	}{
+		{name: "explicit account owns the vpc", account: "111111111111", wantForeign: true},
+		{name: "default account leaves it unowned", account: awsmeta.DefaultAccount},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			backends := newNetworkAndKMSServiceBackends(t)
+			ec2b, ok := backends.EC2.Backend.(*ec2backend.InMemoryBackend)
+			require.True(t, ok)
+
+			ctx := awsmeta.Set(t.Context(), &awsmeta.Metadata{Account: tt.account})
+			rc := cloudformation.NewResourceCreator(backends)
+
+			vpcID, err := rc.Create(ctx, "Vpc", "AWS::EC2::VPC", map[string]any{"CidrBlock": "10.4.0.0/16"}, nil, nil)
+			require.NoError(t, err)
+
+			ids := []string{vpcID}
+
+			rts, rtErr := ec2b.DescribeRouteTables(nil)
+			require.NoError(t, rtErr)
+
+			for _, rt := range rts {
+				if rt.VPCID == vpcID {
+					ids = append(ids, rt.ID)
+				}
+			}
+
+			for _, sg := range ec2b.DescribeSecurityGroups(nil) {
+				if sg.VPCID == vpcID {
+					ids = append(ids, sg.ID)
+				}
+			}
+
+			for _, acl := range ec2b.DescribeNetworkAcls([]string{vpcID}) {
+				ids = append(ids, acl.ID)
+			}
+
+			require.Greater(t, len(ids), 3, "vpc must have a default route table, security group and network acl")
+
+			foreign := ec2b.ForeignResources("222222222222", ids)
+			for _, id := range ids {
+				assert.Equal(t, tt.wantForeign, foreign[id], id)
+			}
+		})
+	}
 }

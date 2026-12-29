@@ -103,6 +103,10 @@ func (b *InMemoryBackend) hostedMFAChallengeLocked(pool *UserPool, clientID stri
 	next := hostedLogin{Username: user.Username, ChallengeName: name, Session: res.MFASession}
 
 	if name == challengeMFASetup {
+		if b.pitr.writesPaused(pool.ID) && (user.TOTPSecret == "" || user.TOTPVerified) {
+			return hostedLogin{}, errRecoveryPaused(pool.ID)
+		}
+
 		secret, err := b.hostedSetupSecretLocked(pool, user)
 		if err != nil {
 			return hostedLogin{}, err
@@ -185,6 +189,10 @@ func (b *InMemoryBackend) oauthRespondChallenge(clientID, session, name, answer 
 		delete(b.mfaSessions, session)
 
 		return hostedLogin{}, fmt.Errorf("%w: user is not available", ErrNotAuthorized)
+	}
+
+	if _, gated := recoveryPausedChallenges[name]; gated && b.pitr.writesPaused(pool.ID) {
+		return hostedLogin{}, errRecoveryPaused(pool.ID)
 	}
 
 	if err := b.applyHostedAnswerLocked(pool, user, entry, answer); err != nil {

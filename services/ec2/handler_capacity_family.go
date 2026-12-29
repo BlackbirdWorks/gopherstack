@@ -57,6 +57,7 @@ func registerCapacityFamilyOps(h *Handler, ops map[string]ec2ActionFn) {
 
 	ops["GetCapacityManagerMonitoredTagKeys"] = h.handleGetCapacityManagerMonitoredTagKeys
 	ops["UpdateCapacityManagerMonitoredTagKeys"] = h.handleUpdateCapacityManagerMonitoredTagKeys
+	ops["GetCapacityManagerSupportabilityScores"] = h.handleGetCapacityManagerSupportabilityScores
 }
 
 // capacityFamilySupportedOperations lists the operation names registered by
@@ -72,6 +73,7 @@ func capacityFamilySupportedOperations() []string {
 		"CreateInterruptibleCapacityReservationAllocation",
 		"UpdateInterruptibleCapacityReservationAllocation",
 		"GetCapacityReservationUsage",
+		"GetCapacityManagerSupportabilityScores",
 		"DescribeCapacityReservationTopology",
 		"CreateCapacityReservationCancellationQuote",
 		"DescribeCapacityReservationCancellationQuotes",

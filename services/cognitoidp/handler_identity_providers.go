@@ -42,7 +42,7 @@ func (h *Handler) handleCreateIdentityProviderFull(
 		return nil, err
 	}
 
-	return &createIdentityProviderFullOutput{IdentityProvider: toIdentityProviderJSON(idp)}, nil
+	return &createIdentityProviderFullOutput{IdentityProvider: h.toIdentityProviderJSON(idp)}, nil
 }
 
 func (h *Handler) handleUpdateIdentityProviderFull(
@@ -59,7 +59,7 @@ func (h *Handler) handleUpdateIdentityProviderFull(
 		return nil, err
 	}
 
-	return &updateIdentityProviderFullOutput{IdentityProvider: toIdentityProviderJSON(idp)}, nil
+	return &updateIdentityProviderFullOutput{IdentityProvider: h.toIdentityProviderJSON(idp)}, nil
 }
 
 func (h *Handler) handleDescribeIdentityProviderFull(
@@ -71,7 +71,7 @@ func (h *Handler) handleDescribeIdentityProviderFull(
 		return nil, err
 	}
 
-	return &describeIdentityProviderFullOutput{IdentityProvider: toIdentityProviderJSON(idp)}, nil
+	return &describeIdentityProviderFullOutput{IdentityProvider: h.toIdentityProviderJSON(idp)}, nil
 }
 
 func (h *Handler) handleGetIdentityProviderByIdentifierFull(
@@ -83,7 +83,7 @@ func (h *Handler) handleGetIdentityProviderByIdentifierFull(
 		return nil, err
 	}
 
-	return &getIdentityProviderByIdentFullOutput{IdentityProvider: toIdentityProviderJSON(idp)}, nil
+	return &getIdentityProviderByIdentFullOutput{IdentityProvider: h.toIdentityProviderJSON(idp)}, nil
 }
 
 func (h *Handler) handleListIdentityProvidersFull(
@@ -119,12 +119,12 @@ func (h *Handler) handleListIdentityProvidersFull(
 	return &listIdentityProvidersFullOutput{Providers: out, NextToken: pg.Next}, nil
 }
 
-func toIdentityProviderJSON(idp *IdentityProvider) *identityProviderJSON {
+func (h *Handler) toIdentityProviderJSON(idp *IdentityProvider) *identityProviderJSON {
 	out := &identityProviderJSON{
 		UserPoolID:       idp.UserPoolID,
 		ProviderName:     idp.ProviderName,
 		ProviderType:     idp.ProviderType,
-		ProviderDetails:  idpProviderDetails(idp.ProviderDetails),
+		ProviderDetails:  h.describedProviderDetails(idp),
 		AttributeMapping: idpAttributeMapping(idp.AttributeMapping),
 		IdpIdentifiers:   idp.IdpIdentifiers,
 	}

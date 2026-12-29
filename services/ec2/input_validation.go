@@ -22,8 +22,6 @@ const (
 	maxVPCPrefixLen = 28
 )
 
-var instanceTypeRe = regexp.MustCompile(`^[a-z][a-z0-9-]*[0-9][a-z0-9-]*\.[a-z0-9-]+$`)
-
 // validateVpcCIDR enforces the documented /16../28 IPv4 range for CreateVpc.
 func validateVpcCIDR(cidr string) error {
 	pfx, err := netip.ParsePrefix(cidr)
@@ -69,11 +67,11 @@ func requireIDPrefix(ids []string, prefix string, malformed error) error {
 }
 
 func validateInstanceType(instanceType string) error {
-	if instanceType == "" || instanceTypeRe.MatchString(instanceType) {
+	if _, ok := validInstanceTypes[instanceType]; instanceType == "" || ok {
 		return nil
 	}
 
-	return fmt.Errorf("%w: invalid value %q for InstanceType", ErrInvalidParameter, instanceType)
+	return fmt.Errorf("%w: The following supplied instance types do not exist: [%s]", ErrInvalidParameter, instanceType)
 }
 
 //nolint:gochecknoglobals // static enum

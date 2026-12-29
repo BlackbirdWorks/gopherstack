@@ -112,7 +112,7 @@ Each service links to a page with its audited operations and known gaps, generat
 | [App Runner](services/apprunner/README.md) | A | 37 | clean |
 | [Auto Scaling](services/autoscaling/README.md) | A | 68 | 2 structural gaps |
 | [Batch](services/batch/README.md) | A | 48 | 3 structural gaps |
-| [EC2](services/ec2/README.md) | A | — | 22 families; 5 gaps; 18 structural gaps; 5 deferred |
+| [EC2](services/ec2/README.md) | A | — | 22 families; 1 gap; 18 structural gaps; 5 deferred |
 | [Elastic Beanstalk](services/elasticbeanstalk/README.md) | A | 47 | 4 structural gaps |
 | [Lambda](services/lambda/README.md) | A | — | 11 families; 3 gaps; 11 structural gaps |
 
@@ -265,7 +265,7 @@ Each service links to a page with its audited operations and known gaps, generat
 | Service | Parity | PARITY Entries | Notes |
 |---|---|---|---|
 | [Cognito Identity](services/cognitoidentity/README.md) | A | 23 | 4 deferred |
-| [Cognito Identity Provider](services/cognitoidp/README.md) | A | 74 | 5 gaps; 3 structural gaps |
+| [Cognito Identity Provider](services/cognitoidp/README.md) | A | 74 | 3 structural gaps |
 | [Directory Service](services/directoryservice/README.md) | A | 80 | 2 structural gaps; 1 deferred |
 | [IAM](services/iam/README.md) | A | 42 | 7 gaps; 3 structural gaps |
 | [IAM Access Analyzer](services/accessanalyzer/README.md) | A | 39 | 5 structural gaps; 1 deferred |

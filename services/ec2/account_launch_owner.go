@@ -1,0 +1,203 @@
+package ec2
+
+import (
+	"net/url"
+	"reflect"
+	"strings"
+)
+
+// launchActions start instances through a fleet, spot request or scheduled slot rather than RunInstances.
+const launchActions = " CreateFleet RequestSpotFleet RequestSpotInstances RunScheduledInstances "
+
+func isLaunchAction(action string) bool {
+	return strings.Contains(launchActions, " "+action+" ")
+}
+
+// ClaimLaunchedInstances makes caller the owner of the instances named by ids or reached through fleet, spot
+// fleet and spot request ids.
+func (b *InMemoryBackend) ClaimLaunchedInstances(caller string, ids []string) {
+	owner := b.ownerFor(caller)
+	if owner == "" || len(ids) == 0 {
+		return
+	}
+
+	b.mu.Lock("ClaimLaunchedInstances")
+	defer b.mu.Unlock()
+
+	for _, id := range ids {
+		for _, instID := range b.launchedInstanceIDsLocked(id) {
+			if inst, ok := b.instances.Get(instID); ok && inst.OwnerID == "" {
+				inst.OwnerID = owner
+				b.instances.Put(inst)
+			}
+		}
+	}
+}
+
+func (b *InMemoryBackend) launchedInstanceIDsLocked(id string) []string {
+	switch {
+	case strings.HasPrefix(id, "fleet-"):
+		if f, ok := b.fleets.Get(id); ok {
+			return f.InstanceIDs
+		}
+	case strings.HasPrefix(id, "sfr-"):
+		if f, ok := b.spotFleets.Get(id); ok {
+			return f.InstanceIDs
+		}
+	case strings.HasPrefix(id, "sir-"):
+		if r, ok := b.spotRequests.Get(id); ok {
+			return []string{r.InstanceID}
+		}
+	case strings.HasPrefix(id, "i-"):
+		return []string{id}
+	}
+
+	return nil
+}
+
+// fleetOwnerLocked is the account that owns a fleet or spot fleet, for instances it launches later.
+func (b *InMemoryBackend) fleetOwnerLocked(fleetID string) string { return b.resourceOwners[fleetID] }
+
+func launchedRefs(vals url.Values, resp any) []string {
+	requested := map[string]bool{}
+	for _, vs := range vals {
+		for _, v := range vs {
+			requested[v] = true
+		}
+	}
+
+	var ids []string
+
+	walkStrings(reflect.ValueOf(resp), func(sv reflect.Value) {
+		v := sv.String()
+		if requested[v] {
+			return
+		}
+
+		for _, p := range []string{"fleet-", "sfr-", "sir-", "i-"} {
+			if strings.HasPrefix(v, p) {
+				ids = append(ids, v)
+			}
+		}
+	})
+
+	return ids
+}
+
+const (
+	assocRTB     = "rtbassoc-"
+	assocEIP     = "eipassoc-"
+	assocENI     = "eni-attach-"
+	assocVPCCIDR = "vpc-cidr-assoc-"
+)
+
+// AssociationParent returns the resource an association or attachment id belongs to, or "".
+func (b *InMemoryBackend) AssociationParent(id string) string {
+	b.mu.RLock("AssociationParent")
+	defer b.mu.RUnlock()
+
+	switch {
+	case strings.HasPrefix(id, assocRTB):
+		return b.routeTableOfAssocLocked(id)
+	case strings.HasPrefix(id, assocEIP):
+		return b.addressOfAssocLocked(id)
+	case strings.HasPrefix(id, assocENI):
+		return b.eniIDByAttachment[id]
+	case strings.HasPrefix(id, assocVPCCIDR):
+		return b.vpcOfCIDRAssocLocked(id)
+	}
+
+	return ""
+}
+
+func (b *InMemoryBackend) routeTableOfAssocLocked(id string) string {
+	for _, rt := range b.routeTables.All() {
+		for _, a := range rt.Associations {
+			if a.ID == id {
+				return rt.ID
+			}
+		}
+	}
+
+	return ""
+}
+
+func (b *InMemoryBackend) addressOfAssocLocked(id string) string {
+	for _, a := range b.addresses.All() {
+		if a.AssociationID == id {
+			return a.AllocationID
+		}
+	}
+
+	return ""
+}
+
+func (b *InMemoryBackend) vpcOfCIDRAssocLocked(id string) string {
+	for key := range b.vpcCidrAssociations {
+		if vpcID, assoc, ok := strings.Cut(key, ":"); ok && assoc == id {
+			return vpcID
+		}
+	}
+
+	return ""
+}
+
+func assocNotFoundCode(id string) string {
+	if strings.HasPrefix(id, assocENI) {
+		return "InvalidAttachmentID.NotFound"
+	}
+
+	return errCodeInvalidAssociationIDNotFound
+}
+
+// checkAssociationScope hides association and attachment ids whose parent resource another account owns.
+func (h *Handler) checkAssociationScope(vals url.Values) error {
+	caller, s := callerOf(vals), h.accountScope()
+	if caller == "" || s == nil || !s.HasResourceOwners() {
+		return nil
+	}
+
+	for k, vs := range vals {
+		if len(vs) == 0 || (!strings.HasSuffix(k, "AssociationId") && !strings.HasSuffix(k, "AttachmentId")) {
+			continue
+		}
+
+		parent := s.AssociationParent(vs[0])
+		if parent != "" && len(s.ForeignResources(caller, []string{parent})) > 0 {
+			return &scopedNotFoundError{code: assocNotFoundCode(vs[0]), msg: "The ID '" + vs[0] + "' does not exist"}
+		}
+	}
+
+	return nil
+}
+
+// ClaimVPCResources makes caller the owner of vpcID's default route table, security group and network ACL.
+func (b *InMemoryBackend) ClaimVPCResources(caller, vpcID string) {
+	var ids []string
+
+	b.mu.RLock("ClaimVPCResources")
+
+	for _, rt := range b.routeTables.All() {
+		if rt.VPCID == vpcID {
+			ids = append(ids, rt.ID)
+		}
+	}
+
+	for _, sg := range b.securityGroups.All() {
+		if sg.VPCID == vpcID {
+			ids = append(ids, sg.ID)
+		}
+	}
+
+	ids = append(ids, networkACLDefaultIDPrefix+vpcID)
+
+	for _, acl := range b.networkACLs.All() {
+		if acl.VPCID == vpcID {
+			ids = append(ids, acl.ID)
+		}
+	}
+
+	b.mu.RUnlock()
+
+	b.ClaimResources(caller, ids)
+}

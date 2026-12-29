@@ -234,3 +234,71 @@ func (b *InMemoryBackend) ListClientMetadataURLs(
 
 	return pg.Data, pg.Next, nil
 }
+
+// cimdPolicyForURL returns the policy whose patterns match rawURL, with its cached document when still fresh.
+func (b *InMemoryBackend) cimdPolicyForURL(rawURL string) (*CIMDPolicy, *UserPoolClient, []byte) {
+	b.mu.RLock("CIMDPolicyForURL")
+	defer b.mu.RUnlock()
+
+	for _, p := range b.cimdPolicies.All() {
+		if !cimdURLMatches(p.URLPatterns, rawURL) {
+			continue
+		}
+
+		base, ok := b.clients.Get(p.ClientID)
+		if !ok {
+			continue
+		}
+
+		cp := *base
+
+		var doc []byte
+
+		if c, hit := b.clientMetadataURLs.Get(cimdPolicyKey(p.UserPoolID, p.PolicyID) + ":" + rawURL); hit &&
+			c.ExpiresAt.After(time.Now()) {
+			doc = []byte(c.Document)
+		}
+
+		return p.clone(), &cp, doc
+	}
+
+	return nil, nil, nil
+}
+
+// cimdClient resolves a URL client_id through a CIMD policy: the cache is filled on a miss and the
+// document's redirect_uris replace the app client's callback URLs.
+func (b *InMemoryBackend) cimdClient(rawURL string) (*UserPoolClient, bool) {
+	policy, client, doc := b.cimdPolicyForURL(rawURL)
+	if policy == nil {
+		return nil, false
+	}
+
+	if doc == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), cimdFetchTimeout)
+		defer cancel()
+
+		fetched, err := b.fetcher()(ctx, rawURL)
+		if err != nil || validateCIMDDocument(rawURL, fetched) != nil {
+			return nil, false
+		}
+
+		if b.storeClientMetadataURL(policy.UserPoolID, policy.PolicyID, rawURL, fetched, cimdTTL(policy)) != nil {
+			return nil, false
+		}
+
+		doc = fetched
+	}
+
+	var meta struct {
+		RedirectURIs []string `json:"redirect_uris"`
+	}
+
+	if json.Unmarshal(doc, &meta, jsonx.V1()) != nil {
+		return nil, false
+	}
+
+	client.CallbackURLs = meta.RedirectURIs
+	client.ClientSecret, client.ExtraClientSecrets = "", nil
+
+	return client, true
+}

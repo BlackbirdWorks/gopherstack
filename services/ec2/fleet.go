@@ -385,6 +385,7 @@ func (b *InMemoryBackend) spawnFleetMemberInstanceLocked(
 		VPCID:        vpcID,
 		SubnetID:     subnetID,
 		LaunchTime:   time.Now().UTC(),
+		OwnerID:      b.fleetOwnerLocked(fleet.FleetID),
 	}
 	inst.PrivateIP = b.allocPrivateIPInSubnet(subnetID)
 

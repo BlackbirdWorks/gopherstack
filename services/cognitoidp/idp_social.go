@@ -3,10 +3,17 @@ package cognitoidp
 import (
 	"crypto/ecdsa"
 	"crypto/x509"
+	"encoding/json/v2"
 	"encoding/pem"
+	"maps"
+	"net/url"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+
+	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 )
 
 const (
@@ -20,9 +27,11 @@ const (
 	detailAppleTeamID     = "team_id"
 	detailAppleKeyID      = "key_id"
 
-	appleAudience     = "https://appleid.apple.com"
-	appleSecretTTL    = 5 * time.Minute
-	facebookGraphBase = "https://graph.facebook.com/v17.0"
+	formAppleUser      = "user"
+	appleAudience      = "https://appleid.apple.com"
+	appleSecretTTL     = 5 * time.Minute
+	facebookAPIVersion = "v17.0"
+	facebookGraphHost  = "https://graph.facebook.com/"
 )
 
 type socialDefaults struct {
@@ -33,7 +42,7 @@ type socialDefaults struct {
 var socialProviders = map[string]socialDefaults{ //nolint:gochecknoglobals // immutable provider endpoint table
 	providerTypeGoogle: {
 		issuer: "https://accounts.google.com", authorize: "https://accounts.google.com/o/oauth2/v2/auth",
-		codeURL: "https://oauth2.googleapis.com/token", jwks: "https://www.googleapis.com/oauth2/v3/certs",
+		codeURL: "https://www.googleapis.com/oauth2/v4/token", jwks: "https://www.googleapis.com/oauth2/v3/certs",
 		scopes: "openid email profile", subject: claimSub, idToken: true,
 	},
 	providerTypeApple: {
@@ -41,13 +50,22 @@ var socialProviders = map[string]socialDefaults{ //nolint:gochecknoglobals // im
 		jwks: appleAudience + "/auth/keys", scopes: "email name", subject: claimSub, idToken: true,
 	},
 	providerTypeFacebook: {
-		authorize: "https://www.facebook.com/v17.0/dialog/oauth", codeURL: facebookGraphBase + "/oauth/access_token",
-		attributes: facebookGraphBase + "/me?fields=id,name,email", scopes: "public_profile,email", subject: "id",
+		authorize:  "https://www.facebook.com/" + facebookAPIVersion + "/dialog/oauth",
+		codeURL:    facebookGraphHost + facebookAPIVersion + "/oauth/access_token",
+		attributes: facebookGraphHost + facebookAPIVersion + "/me?fields=id,name,email",
+		scopes:     "public_profile,email", subject: "id",
 	},
 	providerTypeAmazon: {
 		authorize: "https://www.amazon.com/ap/oa", codeURL: "https://api.amazon.com/auth/o2/token",
 		attributes: "https://api.amazon.com/user/profile", scopes: "profile", subject: "user_id",
 	},
+}
+
+// facebookEndpoints returns the endpoints of a Facebook Graph API version.
+func facebookEndpoints(ver string) (string, string, string) {
+	return "https://www.facebook.com/" + ver + "/dialog/oauth",
+		facebookGraphHost + ver + "/oauth/access_token",
+		facebookGraphHost + ver + "/me?fields=id,name,email"
 }
 
 // applySocialDefaults fills the well-known endpoints of Google/Apple/Facebook/Amazon; explicit ProviderDetails win.
@@ -108,4 +126,58 @@ func (c *oidcConfig) clientSecret() (string, error) {
 	}
 
 	return signed, nil
+}
+
+type appleUserField struct {
+	Name struct {
+		FirstName string `json:"firstName"`
+		LastName  string `json:"lastName"`
+	} `json:"name"`
+	Email string `json:"email"`
+}
+
+// mergeAppleUser fills claims the id_token lacks from the one-time `user` form field Apple posts on first sign-in.
+func mergeAppleUser(claims map[string]any, raw string) {
+	var u appleUserField
+	if raw == "" || json.Unmarshal([]byte(raw), &u, jsonx.V1()) != nil {
+		return
+	}
+
+	set := func(k, v string) {
+		if _, has := claims[k]; !has && v != "" {
+			claims[k] = v
+		}
+	}
+
+	set("given_name", u.Name.FirstName)
+	set("family_name", u.Name.LastName)
+	set("name", strings.TrimSpace(u.Name.FirstName+" "+u.Name.LastName))
+	set("email", u.Email)
+}
+
+// selectAttributeFields makes a Facebook userinfo request ask for the IdP attributes the mapping reads,
+// as attributes_url_add_attributes=true documents (types.go IdentityProviderType.ProviderDetails).
+func (c *oidcConfig) selectAttributeFields(idp *IdentityProvider) {
+	if c.providerType != providerTypeFacebook || c.attributesURL == "" ||
+		idp.ProviderDetails[detailAddAttributes] == valueFalse {
+		return
+	}
+
+	fields := map[string]struct{}{"id": {}}
+
+	for _, v := range idp.AttributeMapping {
+		if v != "" && v != claimSub {
+			fields[v] = struct{}{}
+		}
+	}
+
+	u, err := url.Parse(c.attributesURL)
+	if err != nil {
+		return
+	}
+
+	q := u.Query()
+	q.Set("fields", strings.Join(slices.Sorted(maps.Keys(fields)), ","))
+	u.RawQuery = q.Encode()
+	c.attributesURL = u.String()
 }

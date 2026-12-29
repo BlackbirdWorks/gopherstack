@@ -87,10 +87,12 @@ func idpMessage(kind string, attrs map[string]string, after string) (string, str
 
 type sloOpts struct {
 	signKey     *rsa.PrivateKey
+	encryptKey  *rsa.PublicKey
 	issuer      string
 	destination string
 	nameID      string
 	id          string
+	encrypt     string
 	notAfter    time.Duration
 	unsigned    bool
 }
@@ -135,6 +137,10 @@ func (i *samlIDP) logoutRequestXML(dest string, o *sloOpts) string {
 	o.fill(i, dest)
 
 	name := `<saml:NameID xmlns:saml="` + samlNSAssert + `">` + o.nameID + `</saml:NameID>`
+	if o.encrypt != "" {
+		name = strings.NewReplacer("EncryptedAssertion", "EncryptedID").Replace(
+			encryptAssertionXML(o.encryptKey, name, o.encrypt))
+	}
 	open, before, after, closeTag := idpMessage("LogoutRequest", o.attrs(), name)
 
 	if o.unsigned {
@@ -329,6 +335,18 @@ func TestSAMLIdPInitiatedLogout(t *testing.T) {
 			opts:    &sloOpts{destination: "https://evil.example/"},
 		},
 		{name: "expired", signout: "true", binding: "post", opts: &sloOpts{notAfter: -time.Hour}},
+		{
+			name:       "encrypted name id",
+			signout:    "true",
+			binding:    "post",
+			opts:       &sloOpts{encrypt: encModeCBCSHA1},
+			wantSignOk: true,
+		},
+		{name: "encrypted name id gcm", signout: "true", binding: "redirect", opts: &sloOpts{encrypt: encModeGCMSHA256},
+			wantSignOk: true},
+		{name: "encrypted rsa 1.5", signout: "true", binding: "post", opts: &sloOpts{encrypt: encModeRSA15}},
+		{name: "encrypted to another key", signout: "true", binding: "post",
+			opts: &sloOpts{encrypt: encModeCBCSHA1, encryptKey: &otherKey.PublicKey}},
 		{name: "signout disabled", signout: "false", binding: "post", opts: &sloOpts{}},
 		{name: "redirect tampered", signout: "true", binding: "redirect-tampered", opts: &sloOpts{}},
 		{name: "redirect unsigned", signout: "true", binding: "redirect-unsigned", opts: &sloOpts{}},
@@ -341,6 +359,13 @@ func TestSAMLIdPInitiatedLogout(t *testing.T) {
 			env := sloEnv(t, false, tt.signout)
 			token := env.loginSAML(t)
 			require.Equal(t, http.StatusOK, env.userInfoStatus(t, token))
+
+			if tt.opts.encrypt != "" && tt.opts.encryptKey == nil {
+				spKey, _, kerr := cognitoidp.PoolSAMLKeyForTest(env.backend, env.poolID)
+				require.NoError(t, kerr)
+
+				tt.opts.encryptKey = &spKey.PublicKey
+			}
 
 			send := func() *http.Response { return env.sendLogoutRequest(t, tt.binding, tt.opts) }
 

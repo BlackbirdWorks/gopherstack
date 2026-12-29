@@ -49,6 +49,10 @@ type authCodeEntry struct {
 }
 
 func (b *InMemoryBackend) oauthClient(clientID string) (*UserPoolClient, bool) {
+	if strings.HasPrefix(clientID, "https://") {
+		return b.cimdClient(clientID)
+	}
+
 	b.mu.RLock("OAuthClient")
 	defer b.mu.RUnlock()
 

@@ -272,6 +272,8 @@ func registerTransitGatewaysOps(h *Handler, ops map[string]ec2ActionFn) {
 	ops["EnableTransitGatewayRouteTablePropagation"] = h.handleEnableTransitGatewayRouteTablePropagation
 	ops["DisableTransitGatewayRouteTablePropagation"] = h.handleDisableTransitGatewayRouteTablePropagation
 	ops["DescribeTransitGatewayAttachments"] = h.handleDescribeTransitGatewayAttachments
+	ops["AcceptTransitGatewaySseConnectAttachment"] = h.handleAcceptTransitGatewaySseConnectAttachment
+	ops["RejectTransitGatewaySseConnectAttachment"] = h.handleRejectTransitGatewaySseConnectAttachment
 }
 
 // transitGatewaysSupportedOperations lists the operation names registered by
@@ -287,5 +289,7 @@ func transitGatewaysSupportedOperations() []string {
 		"EnableTransitGatewayRouteTablePropagation",
 		"DisableTransitGatewayRouteTablePropagation",
 		"DescribeTransitGatewayAttachments",
+		"AcceptTransitGatewaySseConnectAttachment",
+		"RejectTransitGatewaySseConnectAttachment",
 	}
 }

@@ -174,7 +174,7 @@ func (h *Handler) handleIDPResponse(c *echo.Context) error {
 		return fail(errInvalidRequest, "authorization response has no code")
 	}
 
-	username, err := h.completeFederation(c, st, code)
+	username, err := h.completeFederation(c, st, code, q.Get(formAppleUser))
 	if err != nil {
 		return fail(errInvalidRequest, truncateDesc(err.Error()))
 	}
@@ -206,7 +206,7 @@ func readRandom(b []byte) error {
 }
 
 // completeFederation exchanges the IdP code, validates the id_token and signs the federated user in.
-func (h *Handler) completeFederation(c *echo.Context, st *idpState, code string) (string, error) {
+func (h *Handler) completeFederation(c *echo.Context, st *idpState, code, appleUser string) (string, error) {
 	ctx := c.Request().Context()
 
 	idp, ok := h.Backend.federationProvider(st.PoolID, st.ProviderName, "")
@@ -218,6 +218,8 @@ func (h *Handler) completeFederation(c *echo.Context, st *idpState, code string)
 	if err != nil {
 		return "", err
 	}
+
+	cfg.selectAttributeFields(idp)
 
 	rawID, access, err := cfg.exchangeCode(ctx, code, st.IDPRedirect)
 	if err != nil {
@@ -234,6 +236,10 @@ func (h *Handler) completeFederation(c *echo.Context, st *idpState, code string)
 
 	if err = cfg.fetchAttributes(ctx, access, claims); err != nil {
 		return "", err
+	}
+
+	if cfg.providerType == providerTypeApple {
+		mergeAppleUser(claims, appleUser)
 	}
 
 	username, err := h.Backend.federatedSignIn(st.PoolID, st.ClientID, idp, claims, cfg.issuer)

@@ -15,6 +15,8 @@ type samlExpect struct {
 	poolID    string
 	acs       string
 	requestID string
+	// unbound skips the bearer confirmation check for an assertion presented outside an SSO exchange.
+	unbound bool
 }
 
 // samlResult is a fully validated assertion.
@@ -50,6 +52,38 @@ func validateSAMLResponse(raw []byte, md *samlMetadata, exp *samlExpect, now tim
 	}
 
 	assertion, err := responseAssertion(root, signed, md, exp)
+	if err != nil {
+		return nil, err
+	}
+
+	return assertionClaims(assertion, md, exp, now)
+}
+
+// validateSAMLToken verifies a signed assertion, bare or wrapped in a Response, that is not bound to an SSO request.
+func validateSAMLToken(raw []byte, md *samlMetadata, exp *samlExpect, now time.Time) (*samlResult, error) {
+	root, err := parseXML(raw)
+	if err != nil {
+		return nil, samlErrorf("%v", err)
+	}
+
+	exp.unbound = true
+
+	signed, err := signedElements(root, md.keys)
+	if err != nil {
+		return nil, err
+	}
+
+	var assertion *xnode
+
+	switch {
+	case root.is(nsSAMLAssertion, "Assertion"):
+		assertion, err = coveredAssertion(root, signed, root)
+	case root.is(nsSAMLProtocol, "Response"):
+		assertion, err = responseAssertion(root, signed, md, exp)
+	default:
+		err = samlErrorf("token is not a SAML assertion")
+	}
+
 	if err != nil {
 		return nil, err
 	}
@@ -130,8 +164,10 @@ func assertionClaims(a *xnode, md *samlMetadata, exp *samlExpect, now time.Time)
 		return nil, samlErrorf("assertion has no subject")
 	}
 
-	if err := checkConfirmation(subj, exp, now); err != nil {
-		return nil, err
+	if !exp.unbound {
+		if err := checkConfirmation(subj, exp, now); err != nil {
+			return nil, err
+		}
 	}
 
 	validUntil, err := checkConditions(a, exp.poolID, now)

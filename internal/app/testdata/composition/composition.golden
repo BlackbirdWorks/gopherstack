@@ -3718,6 +3718,8 @@ CognitoIDP.Backend.messageSender.ses	ptr	set *ses.InMemoryBackend
 CognitoIDP.Backend.messageSender.sns	ptr	set *sns.InMemoryBackend
 CognitoIDP.Backend.dataKeys	iface	set cognitoKMSDataKeys
 CognitoIDP.Backend.dataKeys.kms	iface	set *kms.InMemoryBackend
+CognitoIDP.Backend.keyState	iface	set cognitoKMSKeyState
+CognitoIDP.Backend.keyState.kms	iface	set *kms.InMemoryBackend
 CognitoIDP.Backend.smsRoleAssumer	iface	set cognitoSMSRoleAssumer
 CognitoIDP.Backend.smsRoleAssumer.sts	ptr	set *sts.InMemoryBackend
 CognitoIDP.Backend.clock	func	nil
@@ -4506,6 +4508,7 @@ EC2.imds.linkLocal	ptr	set *ec2.linkLocalState
 EC2.imds.linkLocal.l	iface	nil
 EC2.hooks	ptr	set *ec2.handlerHooks
 EC2.hooks.snapshotShared.v	unsafe	set
+EC2.hooks.imageFindings.v	unsafe	set
 EC2.stop	func	nil
 ECR	root	*ecr.Handler
 ECR.Backend	iface	set *ecr.InMemoryBackend

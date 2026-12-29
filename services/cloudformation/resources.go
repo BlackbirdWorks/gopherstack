@@ -14,6 +14,7 @@ import (
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/google/uuid"
 
+	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/ctxval"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	acmbackend "github.com/blackbirdworks/gopherstack/services/acm"
@@ -265,8 +266,40 @@ func (rc *ResourceCreator) WithNestedStackCreator(nsc NestedStackCreator) {
 	rc.nestedStackCreator = nsc
 }
 
-// Create creates a resource and returns its physical ID.
+// ec2OwnerClaimer is the slice of the EC2 backend that records which account owns a resource.
+type ec2OwnerClaimer interface {
+	ClaimResources(caller string, ids []string)
+	ClaimVPCResources(caller, vpcID string)
+}
+
+// Create creates a resource and returns its physical ID. EC2 resources are owned by the requesting account.
 func (rc *ResourceCreator) Create(
+	ctx context.Context,
+	logicalID, resourceType string,
+	props map[string]any,
+	params map[string]string,
+	physicalIDs map[string]string,
+) (string, error) {
+	id, err := rc.create(ctx, logicalID, resourceType, props, params, physicalIDs)
+	if err != nil || rc == nil || rc.backends == nil || rc.backends.EC2 == nil ||
+		!strings.HasPrefix(resourceType, "AWS::EC2::") {
+		return id, err
+	}
+
+	if account, ok := awsmeta.CallerAccount(ctx); ok {
+		if c, isClaimer := rc.backends.EC2.Backend.(ec2OwnerClaimer); isClaimer {
+			c.ClaimResources(account, []string{id})
+
+			if resourceType == "AWS::EC2::VPC" {
+				c.ClaimVPCResources(account, id)
+			}
+		}
+	}
+
+	return id, nil
+}
+
+func (rc *ResourceCreator) create(
 	ctx context.Context,
 	logicalID, resourceType string,
 	props map[string]any,

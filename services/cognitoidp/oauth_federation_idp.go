@@ -1,6 +1,7 @@
 package cognitoidp
 
 import (
+	"cmp"
 	"context"
 	"crypto/rsa"
 	"crypto/subtle"
@@ -38,6 +39,7 @@ const (
 	detailAttributes = "attributes_url"
 	detailJWKS       = "jwks_uri"
 	detailScopes     = "authorize_scopes"
+	detailAPIVersion = "api_version"
 	detailAttrMethod = "attributes_request_method"
 )
 
@@ -101,6 +103,12 @@ func loadOIDCConfig(ctx context.Context, providerType string, details map[string
 		appleKeyID: details[detailAppleKeyID],
 	}
 
+	if v := details[detailAPIVersion]; cfg.providerType == providerTypeFacebook && v != "" {
+		a, t, at := facebookEndpoints(v)
+		cfg.authorizeURL, cfg.tokenURL, cfg.attributesURL = cmp.Or(cfg.authorizeURL, a), cmp.Or(cfg.tokenURL, t),
+			cmp.Or(cfg.attributesURL, at)
+	}
+
 	applySocialDefaults(cfg)
 
 	if cfg.clientID == "" || (cfg.issuer == "" && cfg.hasIDToken) {
@@ -117,22 +125,30 @@ func loadOIDCConfig(ctx context.Context, providerType string, details map[string
 		}
 	}
 
-	endpoints := []string{cfg.authorizeURL, cfg.tokenURL}
-	if cfg.hasIDToken {
-		endpoints = append(endpoints, cfg.jwksURI)
+	if err := cfg.validateEndpoints(); err != nil {
+		return nil, err
+	}
+
+	return cfg, nil
+}
+
+func (c *oidcConfig) validateEndpoints() error {
+	endpoints := []string{c.authorizeURL, c.tokenURL}
+	if c.hasIDToken {
+		endpoints = append(endpoints, c.jwksURI)
 	}
 
 	for _, u := range endpoints {
 		if !httpURL(u) {
-			return nil, idpErrorf("endpoint %q is not an http(s) URL", u)
+			return idpErrorf("endpoint %q is not an http(s) URL", u)
 		}
 	}
 
-	if cfg.attributesURL != "" && !httpURL(cfg.attributesURL) {
-		return nil, idpErrorf("attributes_url %q is not an http(s) URL", cfg.attributesURL)
+	if c.attributesURL != "" && !httpURL(c.attributesURL) {
+		return idpErrorf("attributes_url %q is not an http(s) URL", c.attributesURL)
 	}
 
-	return cfg, nil
+	return nil
 }
 
 func (c *oidcConfig) discover(ctx context.Context) error {
@@ -251,6 +267,21 @@ func (c *oidcConfig) exchangeCode(ctx context.Context, code, redirectURI string)
 
 // verifyIDToken checks signature (against jwks_uri), iss, aud, exp and nonce, returning the claims.
 func (c *oidcConfig) verifyIDToken(ctx context.Context, raw, nonce string) (map[string]any, error) {
+	claims, err := c.verifyJWT(ctx, raw)
+	if err != nil {
+		return nil, err
+	}
+
+	got, _ := claims[claimNonce].(string)
+	if subtle.ConstantTimeCompare([]byte(got), []byte(nonce)) != 1 {
+		return nil, idpErrorf("id_token nonce does not match")
+	}
+
+	return claims, nil
+}
+
+// verifyJWT checks the id_token signature (against jwks_uri), iss, aud and exp.
+func (c *oidcConfig) verifyJWT(ctx context.Context, raw string) (map[string]any, error) {
 	var set jwksDoc
 
 	if err := idpFetchJSON(ctx, http.MethodGet, c.jwksURI, nil, "", &set); err != nil {
@@ -279,11 +310,6 @@ func (c *oidcConfig) verifyIDToken(ctx context.Context, raw, nonce string) (map[
 
 	if _, err := parser.ParseWithClaims(raw, claims, keyFunc); err != nil {
 		return nil, idpErrorf("id_token validation failed: %v", err)
-	}
-
-	got, _ := claims[claimNonce].(string)
-	if subtle.ConstantTimeCompare([]byte(got), []byte(nonce)) != 1 {
-		return nil, idpErrorf("id_token nonce does not match")
 	}
 
 	return claims, nil

@@ -67,6 +67,7 @@ type InMemoryBackend struct {
 	lambdaInvoker                 LambdaTriggerInvoker
 	messageSender                 MessageSender
 	dataKeys                      DataKeyGenerator
+	keyState                      KeyStateChecker
 	smsRoleAssumer                SMSRoleAssumer
 	clock                         func() time.Time
 	domains                       *store.Table[UserPoolDomain]

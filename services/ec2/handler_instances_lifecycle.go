@@ -305,7 +305,7 @@ func (h *Handler) runInstancesWithMetadata(
 
 	pinnedID := tagspkg.PinnedIDFromTagSpecs(vals, "instance")
 
-	instances, err := h.Backend.RunInstancesWithID(pinnedID, imageID, instanceType, subnetID, count)
+	instances, err := h.Backend.RunInstancesOwnedBy(callerOf(vals), pinnedID, imageID, instanceType, subnetID, count)
 	if err != nil {
 		return nil, err
 	}
@@ -427,6 +427,9 @@ func (h *Handler) handleDescribeInstances(vals url.Values, reqID string) (any, e
 	filters := parseEC2Filters(vals)
 
 	instances, tagsByID := h.describeInstancesFiltered(ids, filters)
+	if sc := h.accountScope(); sc != nil {
+		instances = sc.VisibleInstances(callerOf(vals), instances)
+	}
 
 	// Pagination: MaxResults / NextToken.
 	maxResults := 0
@@ -1150,4 +1153,19 @@ func (h *Handler) tagLaunchedInstances(instances []*Instance, vals url.Values) e
 	}
 
 	return h.Backend.CreateTags(ids, tags)
+}
+
+// requireRegisteredImage enforces the opt-in strict mode: the ImageId must be a registered AMI.
+func (h *Handler) requireRegisteredImage(imageID string) error {
+	if !h.strictAMI.Load() || imageID == "" {
+		return nil
+	}
+
+	for _, img := range h.Backend.DescribeImages() {
+		if img.ImageID == imageID {
+			return nil
+		}
+	}
+
+	return fmt.Errorf("%w: The image id '[%s]' does not exist", ErrImageNotFound, imageID)
 }

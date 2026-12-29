@@ -1,6 +1,7 @@
 package ec2
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -330,10 +331,7 @@ func (s *VirtualEdgeAllowedAdvertisementSpec) validate() (netip.Prefix, error) {
 	var zero netip.Prefix
 
 	if s.Ipv4NetmaskLength != 0 || s.Ipv6NetmaskLength != 0 {
-		return zero, fmt.Errorf(
-			"%w: Amazon-allocated CIDR blocks are not available, specify IpamPoolId and a CIDR block",
-			ErrInvalidParameter,
-		)
+		return zero, s.validateNetmask()
 	}
 
 	if s.IpamPoolID == "" {
@@ -363,6 +361,98 @@ func (s *VirtualEdgeAllowedAdvertisementSpec) validate() (netip.Prefix, error) {
 	}
 
 	return parseAdvertisementPrefix("Ipv6CidrBlock", s.Ipv6CidrBlock, true, vengAdvMaxLenV6)
+}
+
+func (s *VirtualEdgeAllowedAdvertisementSpec) validateNetmask() error {
+	if s.IpamPoolID != "" || s.Ipv4CidrBlock != "" || s.Ipv6CidrBlock != "" {
+		return fmt.Errorf("%w: a netmask length can't be combined with IpamPoolId or a CIDR block", ErrInvalidParameter)
+	}
+
+	if s.Ipv4NetmaskLength != 0 && s.Ipv6NetmaskLength != 0 {
+		return fmt.Errorf("%w: specify exactly one of Ipv4NetmaskLength or Ipv6NetmaskLength", ErrInvalidParameter)
+	}
+
+	if s.Ipv4NetmaskLength != 0 && (s.Ipv4NetmaskLength < vengNetmaskMinV4 || s.Ipv4NetmaskLength > vengNetmaskMaxV4) {
+		return fmt.Errorf("%w: Ipv4NetmaskLength must be from %d to %d",
+			ErrInvalidParameter, vengNetmaskMinV4, vengNetmaskMaxV4)
+	}
+
+	if s.Ipv6NetmaskLength != 0 && (s.Ipv6NetmaskLength < vengNetmaskMinV6 || s.Ipv6NetmaskLength > vengNetmaskMaxV6) {
+		return fmt.Errorf("%w: Ipv6NetmaskLength must be from %d to %d",
+			ErrInvalidParameter, vengNetmaskMinV6, vengNetmaskMaxV6)
+	}
+
+	if len(s.Types) > 1 || (len(s.Types) == 1 && s.Types[0] != vengScopeInternet) {
+		return fmt.Errorf("%w: with a netmask length the only supported type is internet", ErrInvalidParameter)
+	}
+
+	return nil
+}
+
+const (
+	vengIPv4Bits     = 32
+	vengIPv6HighBits = 64
+	vengNetmaskMinV4 = 28
+	vengNetmaskMaxV4 = 30
+	vengNetmaskMinV6 = 52
+	vengNetmaskMaxV6 = 64
+	vengAllocPoolV4  = "198.18.0.0/15"
+	vengAllocPoolV6  = "2001:db8::/32"
+)
+
+// nthPrefix returns the nth /bits sub-block of base; ok is false past the end of base.
+func nthPrefix(base netip.Prefix, bits int, n uint64) (netip.Prefix, bool) {
+	if bits < base.Bits() || bits-base.Bits() >= 63 || n >= uint64(1)<<(bits-base.Bits()) {
+		return netip.Prefix{}, false
+	}
+
+	if base.Addr().Is4() {
+		a := base.Addr().As4()
+		offset := uint32(n << (vengIPv4Bits - bits)) //nolint:gosec // n is bounded by the check above
+		v := binary.BigEndian.Uint32(a[:]) + offset
+
+		binary.BigEndian.PutUint32(a[:], v)
+
+		return netip.PrefixFrom(netip.AddrFrom4(a), bits), true
+	}
+
+	a := base.Addr().As16()
+	hi := binary.BigEndian.Uint64(a[:8]) + n<<(vengIPv6HighBits-bits)
+
+	binary.BigEndian.PutUint64(a[:8], hi)
+
+	return netip.PrefixFrom(netip.AddrFrom16(a), bits), true
+}
+
+func (b *InMemoryBackend) allocateAdvertisementLocked(spec VirtualEdgeAllowedAdvertisementSpec) (netip.Prefix, error) {
+	base, bits := netip.MustParsePrefix(vengAllocPoolV4), int(spec.Ipv4NetmaskLength)
+	if spec.Ipv6NetmaskLength != 0 {
+		base, bits = netip.MustParsePrefix(vengAllocPoolV6), int(spec.Ipv6NetmaskLength)
+	}
+
+	for n := uint64(0); ; n++ {
+		cand, ok := nthPrefix(base, bits, n)
+		if !ok {
+			return netip.Prefix{}, fmt.Errorf(
+				"%w: no Amazon-owned CIDR block of that size is available",
+				ErrInvalidParameter,
+			)
+		}
+
+		free := true
+
+		for _, other := range b.virtualEdgeAllowedAdvertisements.All() {
+			if prefixOf(other).Overlaps(cand) {
+				free = false
+
+				break
+			}
+		}
+
+		if free {
+			return cand, nil
+		}
+	}
 }
 
 func parseAdvertisementPrefix(name, raw string, v6 bool, maxLen int) (netip.Prefix, error) {
@@ -427,7 +517,14 @@ func (b *InMemoryBackend) CreateVirtualEdgeNetworkGatewayAllowedAdvertisement(
 		return nil, err
 	}
 
-	if err = b.ipamPoolCoversLocked(spec.IpamPoolID, prefix); err != nil {
+	amazonAllocated := spec.Ipv4NetmaskLength != 0 || spec.Ipv6NetmaskLength != 0
+	if amazonAllocated {
+		if prefix, err = b.allocateAdvertisementLocked(spec); err != nil {
+			return nil, err
+		}
+
+		spec.Types = []string{vengScopeInternet}
+	} else if err = b.ipamPoolCoversLocked(spec.IpamPoolID, prefix); err != nil {
 		return nil, err
 	}
 

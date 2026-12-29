@@ -1,6 +1,7 @@
 package cognitoidp
 
 import (
+	"crypto/rsa"
 	"encoding/hex"
 	"html"
 	"net/http"
@@ -132,7 +133,9 @@ type logoutRequest struct {
 }
 
 // checkLogoutRequest validates a LogoutRequest against its (already signature-verified) provider.
-func checkLogoutRequest(root *xnode, md *samlMetadata, slo string, now time.Time) (*logoutRequest, error) {
+func checkLogoutRequest(
+	root *xnode, md *samlMetadata, slo string, sp *rsa.PrivateKey, now time.Time,
+) (*logoutRequest, error) {
 	if !root.is(nsSAMLProtocol, "LogoutRequest") {
 		return nil, samlErrorf("message is not a LogoutRequest")
 	}
@@ -149,9 +152,9 @@ func checkLogoutRequest(root *xnode, md *samlMetadata, slo string, now time.Time
 		return nil, err
 	}
 
-	nameID := root.child(nsSAMLAssertion, "NameID")
-	if nameID == nil || nameID.textContent() == "" {
-		return nil, samlErrorf("logout has no NameID")
+	nameID, err := logoutNameID(root, sp)
+	if err != nil {
+		return nil, err
 	}
 
 	req := &logoutRequest{nameID: nameID.textContent(), id: root.attr(attrNameID)}
@@ -160,6 +163,24 @@ func checkLogoutRequest(root *xnode, md *samlMetadata, slo string, now time.Time
 	}
 
 	return req, nil
+}
+
+// logoutNameID returns the request's NameID, decrypting an EncryptedID with the pool key.
+func logoutNameID(root *xnode, sp *rsa.PrivateKey) (*xnode, error) {
+	nameID := root.child(nsSAMLAssertion, "NameID")
+
+	if enc := root.child(nsSAMLAssertion, "EncryptedID"); enc != nil && nameID == nil {
+		var err error
+		if nameID, err = decryptNameID(enc, sp); err != nil {
+			return nil, err
+		}
+	}
+
+	if nameID == nil || nameID.textContent() == "" {
+		return nil, samlErrorf("logout has no NameID")
+	}
+
+	return nameID, nil
 }
 
 func checkLogoutTime(root *xnode, now time.Time) error {
@@ -218,7 +239,12 @@ func (h *Handler) handleLogoutRequest(c *echo.Context) error {
 func (h *Handler) applyLogoutRequest(c *echo.Context, idp *IdentityProvider, md *samlMetadata, msg *samlInbound) error {
 	r := c.Request()
 
-	req, err := checkLogoutRequest(msg.root, md, samlSLOURL(r), time.Now())
+	var spKey *rsa.PrivateKey
+	if sp, serr := h.Backend.spIdentity(idp.UserPoolID); serr == nil {
+		spKey = sp.key
+	}
+
+	req, err := checkLogoutRequest(msg.root, md, samlSLOURL(r), spKey, time.Now())
 	if err != nil {
 		logger.Load(r.Context()).WarnContext(r.Context(), "cognitoidp: SAML LogoutRequest rejected",
 			"provider", idp.ProviderName, "error", err)

@@ -139,6 +139,7 @@ func registerAllTables(b *InMemoryBackend) {
 
 	b.sbomExports = store.Register(b.registry, "sbomExports", store.New(sbomExportKeyFn))
 	b.onDemandScans = store.Register(b.registry, "onDemandScans", store.New(onDemandScanKeyFn))
+	b.amiFindings = store.Register(b.registry, "amiFindings", store.New(amiFindingKeyFn))
 
 	b.findingsReports = store.Register(b.registry, "findingsReports", store.New(findingsReportKeyFn))
 
