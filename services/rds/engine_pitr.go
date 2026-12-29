@@ -270,14 +270,14 @@ func prunePoints(pts []restorePoint, now time.Time, retentionDays int) ([]restor
 
 func (b *InMemoryBackend) unitRetentionLocked(lb *liveDB) int {
 	if strings.HasPrefix(lb.key, unitInstancePrefix) {
-		if inst, ok := b.instances.Get(normalizeID(lb.resourceID)); ok {
+		if inst, ok := b.instanceUnscopedLocked(normalizeID(lb.resourceID)); ok {
 			return inst.BackupRetentionPeriod
 		}
 
 		return 0
 	}
 
-	if c, ok := b.clusters.Get(normalizeID(lb.resourceID)); ok {
+	if c, ok := b.clusterUnscopedLocked(normalizeID(lb.resourceID)); ok {
 		return c.BackupRetentionPeriod
 	}
 

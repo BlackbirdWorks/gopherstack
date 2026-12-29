@@ -33,6 +33,19 @@ type taskNet struct {
 	ip        string
 }
 
+// pauseResourceName holds "|", which container names cannot, so no application container can share its key.
+const pauseResourceName = "infra|pause"
+
+// pauseResourceKey is the adoption key of a task's pause container; one behind a security-group relay has none,
+// because the relay dies with the process.
+func pauseResourceKey(taskArn string, fronted bool) string {
+	if fronted {
+		return ""
+	}
+
+	return ecsResourceKey(taskArn, pauseResourceName)
+}
+
 func pauseImage() string {
 	if img := os.Getenv(pauseImageEnv); img != "" {
 		return img
@@ -104,7 +117,7 @@ func (r *realDockerRunner) setupTaskNetwork(ctx context.Context, l *launch, orde
 	pb, exposed := buildPortMappings(mappings)
 	diverted := r.divertPorts(task, mappings, pb)
 
-	labels := container.ManagedLabels("ecs", "")
+	labels := container.ManagedLabels("ecs", pauseResourceKey(task.TaskArn, len(diverted) > 0))
 	labels[labelInfra] = task.TaskArn
 
 	resp, err := r.cli.ContainerCreate(ctx,

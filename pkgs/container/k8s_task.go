@@ -26,7 +26,12 @@ type PodLaunch struct {
 	Secret map[string][]byte
 	Name   string
 	Spec   corev1.PodSpec
+	// PullSecret, when non-empty, is a dockerconfigjson document stored as an image pull Secret the Pod owns.
+	PullSecret []byte
 }
+
+// PullSecretName is the name of the image pull Secret LaunchPod creates for the Pod name.
+func PullSecretName(pod string) string { return pod + "-pull" }
 
 // PodFailedError is returned when a Pod cannot reach a running state. Reason is the Kubernetes waiting or
 // termination reason (ErrImagePull, ImagePullBackOff, Error, ...).
@@ -120,6 +125,9 @@ func (r *KubernetesRuntime) LaunchPod(ctx context.Context, l PodLaunch) (*corev1
 	defer cancel()
 
 	hasSecret := len(l.Secret) > 0
+
+	var madeSecrets []string
+
 	secrets := r.cs.CoreV1().Secrets(r.ns)
 
 	if hasSecret {
@@ -132,10 +140,36 @@ func (r *KubernetesRuntime) LaunchPod(ctx context.Context, l PodLaunch) (*corev1
 		if _, err := secrets.Create(ctx, sec, metav1.CreateOptions{}); err != nil {
 			return nil, fmt.Errorf("create secret %q: %w", l.Name, err)
 		}
+
+		madeSecrets = append(madeSecrets, l.Name)
 	}
 
+	hasPull := len(l.PullSecret) > 0
+
+	if hasPull {
+		sec := &corev1.Secret{
+			Name: PullSecretName(l.Name), Namespace: r.ns, Labels: map[string]string{LabelManaged: labelTrue},
+			Type: corev1.SecretTypeDockerConfigJson,
+			Data: map[string][]byte{corev1.DockerConfigJsonKey: l.PullSecret},
+		}
+
+		if _, err := secrets.Create(ctx, sec, metav1.CreateOptions{}); err != nil {
+			_ = r.deleteSecrets(context.WithoutCancel(ctx), madeSecrets)
+
+			return nil, fmt.Errorf("create pull secret %q: %w", sec.Name, err)
+		}
+
+		madeSecrets = append(madeSecrets, sec.Name)
+	}
+
+	podMade := false
+
 	cleanup := func(cause error) error {
-		_ = r.DeletePod(context.WithoutCancel(ctx), l.Name, hasSecret)
+		if podMade {
+			_ = r.DeletePod(context.WithoutCancel(ctx), l.Name, madeSecrets...)
+		} else {
+			_ = r.deleteSecrets(context.WithoutCancel(ctx), madeSecrets)
+		}
 
 		return cause
 	}
@@ -153,8 +187,16 @@ func (r *KubernetesRuntime) LaunchPod(ctx context.Context, l PodLaunch) (*corev1
 		return nil, cleanup(fmt.Errorf("create pod %q: %w", l.Name, err))
 	}
 
+	podMade = true
+
 	if hasSecret {
-		if err = r.ownSecret(ctx, created); err != nil {
+		if err = r.ownSecret(ctx, created, created.Name); err != nil {
+			return nil, cleanup(err)
+		}
+	}
+
+	if hasPull {
+		if err = r.ownSecret(ctx, created, PullSecretName(created.Name)); err != nil {
 			return nil, cleanup(err)
 		}
 	}
@@ -172,7 +214,7 @@ func (r *KubernetesRuntime) LaunchPod(ctx context.Context, l PodLaunch) (*corev1
 }
 
 // ownSecret makes the Pod the Secret's owner so the garbage collector removes it with the Pod.
-func (r *KubernetesRuntime) ownSecret(ctx context.Context, pod *corev1.Pod) error {
+func (r *KubernetesRuntime) ownSecret(ctx context.Context, pod *corev1.Pod, secret string) error {
 	patch, err := json.Marshal(map[string]any{
 		"metadata": map[string]any{
 			"ownerReferences": []metav1.OwnerReference{{
@@ -184,23 +226,27 @@ func (r *KubernetesRuntime) ownSecret(ctx context.Context, pod *corev1.Pod) erro
 		return fmt.Errorf("marshal owner reference: %w", err)
 	}
 
-	_, err = r.cs.CoreV1().Secrets(r.ns).Patch(ctx, pod.Name, types.MergePatchType, patch, metav1.PatchOptions{})
+	_, err = r.cs.CoreV1().Secrets(r.ns).Patch(ctx, secret, types.MergePatchType, patch, metav1.PatchOptions{})
 	if err != nil {
-		return fmt.Errorf("own secret %q: %w", pod.Name, err)
+		return fmt.Errorf("own secret %q: %w", secret, err)
 	}
 
 	return nil
 }
 
 // DeletePod deletes the Pod, giving its containers their terminationGracePeriodSeconds, and waits until it is gone.
-// withSecret also deletes the Secret LaunchPod created. A missing Pod or Secret is not an error.
-func (r *KubernetesRuntime) DeletePod(ctx context.Context, name string, withSecret bool) error {
-	err := r.deletePod(ctx, name, nil)
+// secrets names the Secrets LaunchPod created for it; only those are deleted. A missing Pod or Secret is not an error.
+func (r *KubernetesRuntime) DeletePod(ctx context.Context, name string, secrets ...string) error {
+	return errors.Join(r.deletePod(ctx, name, nil), r.deleteSecrets(ctx, secrets))
+}
 
-	if withSecret {
-		serr := r.cs.CoreV1().Secrets(r.ns).Delete(ctx, name, metav1.DeleteOptions{})
+func (r *KubernetesRuntime) deleteSecrets(ctx context.Context, names []string) error {
+	var err error
+
+	for _, sn := range names {
+		serr := r.cs.CoreV1().Secrets(r.ns).Delete(ctx, sn, metav1.DeleteOptions{})
 		if serr != nil && !apierrors.IsNotFound(serr) {
-			err = errors.Join(err, fmt.Errorf("delete secret %q: %w", name, serr))
+			err = errors.Join(err, fmt.Errorf("delete secret %q: %w", sn, serr))
 		}
 	}
 

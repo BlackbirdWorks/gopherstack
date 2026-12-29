@@ -126,6 +126,7 @@ type CustomDBEngineVersion struct {
 // DBInstance represents an RDS database instance.
 type DBInstance struct {
 	MasterSecret
+	OwnerAccountID                     string                       `json:"ownerAccountID,omitempty"`
 	ResumeFullAutomationModeTime       time.Time                    `json:"resumeFullAutomationModeTime,omitzero"`
 	AutomationMode                     string                       `json:"automationMode,omitempty"`
 	InstanceCreateTime                 time.Time                    `json:"instanceCreateTime"`
@@ -291,6 +292,7 @@ type ServerlessV2ScalingConfiguration struct {
 
 // DBCluster represents an Aurora-style RDS cluster.
 type DBCluster struct {
+	OwnerAccountID            string                            `json:"ownerAccountID,omitempty"`
 	ClusterCreateTime         time.Time                         `json:"clusterCreateTime"`
 	EarliestRestorableTime    time.Time                         `json:"-"`
 	LatestRestorableTime      time.Time                         `json:"-"`
@@ -876,8 +878,8 @@ type DBClusterOptions struct {
 	DBClusterGroupUpgradeWave          int
 }
 
-// InMemoryBackend is the in-memory store for RDS resources.
-type InMemoryBackend struct {
+// backendCore is the state every view of one region's backend shares.
+type backendCore struct {
 	metrics                   cwmetric.Sink
 	dnsRegistrar              DNSRegistrar
 	secrets                   SecretsStore
@@ -946,4 +948,11 @@ type InMemoryBackend struct {
 	pauseRunning              bool
 	reconcilerRunning         bool
 	closed                    bool
+}
+
+// InMemoryBackend is the in-memory store for RDS resources. A view made by forCaller shares the same state and
+// resolves instances and clusters other accounts own as not found.
+type InMemoryBackend struct {
+	*backendCore
+	caller string
 }

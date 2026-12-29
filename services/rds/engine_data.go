@@ -50,6 +50,7 @@ func (s engineSeed) empty() bool { return s.dump == "" && s.fromKey == "" }
 
 // engineData is the logical content captured with a snapshot.
 type engineData struct {
+	source   time.Time
 	dump     string
 	password string
 	dbName   string
@@ -321,7 +322,11 @@ func (b *InMemoryBackend) captureInstanceData(id string) (engineData, error) {
 		in unitInfo
 	)
 
-	if inst, found := b.instances.Get(normalizeID(id)); found {
+	var source time.Time
+
+	if inst, found := b.instanceLocked(normalizeID(id)); found {
+		source = inst.InstanceCreateTime
+
 		if lb = b.instanceUnitLocked(inst); lb != nil && lb.ready {
 			in = b.unitInfoLocked(lb)
 		} else {
@@ -332,33 +337,52 @@ func (b *InMemoryBackend) captureInstanceData(id string) (engineData, error) {
 	b.mu.RUnlock()
 
 	if lb == nil {
-		return engineData{}, nil
+		return engineData{source: source}, nil
 	}
 
-	return b.captureUnit(lb, in)
+	return b.captureBound(lb, in, source)
+}
+
+func (b *InMemoryBackend) captureBound(lb *liveDB, in unitInfo, source time.Time) (engineData, error) {
+	d, err := b.captureUnit(lb, in)
+	d.source = source
+
+	return d, err
+}
+
+// boundTo reports whether d was captured from the resource created at created, not from an earlier one that
+// held the same identifier.
+func (d engineData) boundTo(created time.Time) bool {
+	return d.source.IsZero() || d.source.Equal(created)
 }
 
 // captureClusterData dumps the engine behind cluster id before a cluster snapshot.
 func (b *InMemoryBackend) captureClusterData(id string) (engineData, error) {
 	b.mu.RLock("captureClusterData")
 
-	lb := b.clusterUnitLocked(id)
+	var (
+		lb     *liveDB
+		in     unitInfo
+		source time.Time
+	)
 
-	var in unitInfo
+	if c, found := b.clusterLocked(normalizeID(id)); found {
+		source = c.ClusterCreateTime
 
-	if lb != nil && lb.ready {
-		in = b.unitInfoLocked(lb)
-	} else {
-		lb = nil
+		if lb = b.clusterUnitLocked(id); lb != nil && lb.ready {
+			in = b.unitInfoLocked(lb)
+		} else {
+			lb = nil
+		}
 	}
 
 	b.mu.RUnlock()
 
 	if lb == nil {
-		return engineData{}, nil
+		return engineData{source: source}, nil
 	}
 
-	return b.captureUnit(lb, in)
+	return b.captureBound(lb, in, source)
 }
 
 func (b *InMemoryBackend) storeSnapDataLocked(kind, snapshotID string, d engineData) {

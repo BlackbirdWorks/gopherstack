@@ -128,3 +128,100 @@ func TestDockerRunnerAttachesLinkLocal(t *testing.T) {
 		})
 	}
 }
+
+func TestRuntimeEnvByNetworkMode(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantKeys   map[string]string
+		name       string
+		mode       string
+		endpoint   string
+		hostBase   string
+		wantAbsent []string
+	}{
+		{
+			name: "bridge",
+			mode: "bridge",
+			wantKeys: map[string]string{
+				"AWS_CONTAINER_CREDENTIALS_RELATIVE_URI": "/_gopherstack/ecs/credentials/0123abcd",
+			},
+			wantAbsent: []string{"AWS_CONTAINER_CREDENTIALS_FULL_URI"},
+		},
+		{
+			name: "host", mode: "host", hostBase: "http://127.0.0.1:8123",
+			wantKeys: map[string]string{
+				"AWS_CONTAINER_CREDENTIALS_FULL_URI": "http://127.0.0.1:8123/_gopherstack/ecs/credentials/0123abcd",
+				"ECS_CONTAINER_METADATA_URI_V4":      "http://172.17.0.1:8123/_gopherstack/ecs/metadata/0123abcd/app",
+			},
+			wantAbsent: []string{"AWS_CONTAINER_CREDENTIALS_RELATIVE_URI"},
+		},
+		{
+			name: "host-without-reachable-loopback", mode: "host",
+			wantAbsent: []string{"AWS_CONTAINER_CREDENTIALS_FULL_URI", "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI"},
+			wantKeys: map[string]string{
+				"ECS_CONTAINER_METADATA_URI_V4": "http://172.17.0.1:8123/_gopherstack/ecs/metadata/0123abcd/app",
+			},
+		},
+		{
+			name: "host-loopback-endpoint-kept", mode: "host", endpoint: "http://localhost:8123",
+			wantKeys: map[string]string{
+				"AWS_CONTAINER_CREDENTIALS_FULL_URI": "http://localhost:8123/_gopherstack/ecs/credentials/0123abcd",
+			},
+		},
+		{
+			name: "host-https-endpoint-kept", mode: "host", endpoint: "https://emu.example:8443",
+			wantKeys: map[string]string{
+				"AWS_CONTAINER_CREDENTIALS_FULL_URI": "https://emu.example:8443/_gopherstack/ecs/credentials/0123abcd",
+			},
+		},
+		{
+			name: "none", mode: "none",
+			wantAbsent: []string{
+				"AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+				"ECS_CONTAINER_METADATA_URI_V4", "AWS_ENDPOINT_URL",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := NewInMemoryBackend("123456789012", "us-west-2", NewNoopRunner())
+			endpoint := tt.endpoint
+			if endpoint == "" {
+				endpoint = "http://172.17.0.1:8123"
+			}
+
+			b.SetEndpointURL(endpoint)
+			b.SetHostCredentialsBase(tt.hostBase)
+			b.SetRoleCredentialIssuer(&stubIssuer{})
+			b.SetLinkLocal(&fakeLinkLocal{active: true})
+
+			td, err := b.RegisterTaskDefinition(RegisterTaskDefinitionInput{
+				Family:      "net-" + tt.name,
+				NetworkMode: tt.mode,
+				ContainerDefinitions: []ContainerDefinition{
+					{Name: "app", Image: "nginx", Memory: 64},
+				},
+			})
+			require.NoError(t, err)
+
+			task := &Task{
+				TaskArn:           "arn:aws:ecs:us-west-2:123456789012:task/c/0123abcd",
+				TaskDefinitionArn: td.TaskDefinitionArn,
+				TaskRoleArn:       "arn:aws:iam::1:role/r",
+			}
+			env := envMap(b.containerRuntimeEnv(task, "app"))
+
+			for k, v := range tt.wantKeys {
+				assert.Equal(t, v, env[k], k)
+			}
+
+			for _, k := range tt.wantAbsent {
+				assert.NotContains(t, env, k)
+			}
+		})
+	}
+}

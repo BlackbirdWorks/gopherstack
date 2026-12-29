@@ -314,7 +314,7 @@ func (b *InMemoryBackend) execPause(lb *liveDB, t *pauseTracker, containerID, cl
 	defer b.mu.Unlock()
 
 	if err == nil && t.paused {
-		if c, ok := b.clusters.Get(normalizeID(clusterID)); ok {
+		if c, ok := b.clusterUnscopedLocked(normalizeID(clusterID)); ok {
 			b.publishMemberEventsLocked(c, eventPauseDone)
 		}
 	}
@@ -337,7 +337,7 @@ func (b *InMemoryBackend) wakeClusterLocked(clusterID string) <-chan struct{} {
 		return nil
 	}
 
-	c, ok := b.clusters.Get(normalizeID(clusterID))
+	c, ok := b.clusterUnscopedLocked(normalizeID(clusterID))
 	if !ok {
 		t.paused = false
 
@@ -381,7 +381,7 @@ func (b *InMemoryBackend) execResume(lb *liveDB, t *pauseTracker, clusterID stri
 		t.resumeDone = nil
 	}
 
-	c, found := b.clusters.Get(normalizeID(clusterID))
+	c, found := b.clusterUnscopedLocked(normalizeID(clusterID))
 	if !found {
 		return
 	}
@@ -463,7 +463,7 @@ func (b *InMemoryBackend) cancelPauseLocked(lb *liveDB) {
 		t.paused = false
 	}
 
-	if c, found := b.clusters.Get(cid); found {
+	if c, found := b.clusterUnscopedLocked(cid); found {
 		c.AutoPaused = false
 	}
 }
