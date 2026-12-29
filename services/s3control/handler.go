@@ -1,6 +1,7 @@
 package s3control
 
 import (
+	"cmp"
 	"encoding/xml"
 	"errors"
 	"io"
@@ -397,8 +398,8 @@ func handleBackendError(c *echo.Context, err error) error {
 		return nil
 	}
 
-	code := err.Error()
-	msg := errorMessageForCode(code)
+	code, detail, _ := strings.Cut(err.Error(), ": ")
+	msg := cmp.Or(detail, errorMessageForCode(code))
 
 	switch {
 	case errors.Is(err, awserr.ErrNotFound):
@@ -542,7 +543,7 @@ var errorMessages = map[string]string{
 	"NoSuchPublicAccessBlockConfiguration":  "The public access block configuration does not exist",
 	"NoSuchConfiguration":                   "The specified configuration does not exist",
 	"NoSuchStorageLensGroup":                "The specified storage lens group does not exist",
-	"NoSuchTagSetError":                     "The TagSet does not exist",
+	"NoSuchTagSet":                          "The TagSet does not exist",
 	"NoSuchAccessGrant":                     "The specified access grant does not exist",
 	"NoSuchAccessGrantsLocation":            "The specified access grants location does not exist",
 	"AccessGrantsInstanceNotExistsError":    "The access grants instance does not exist",

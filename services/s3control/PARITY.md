@@ -203,8 +203,7 @@ families:
 
 gaps: []
 
-items_still_open:
-  - "Terraform aws_s3control_bucket (S3 on Outposts) apply (2026-09-19): the ARN now carries the caller's X-Amz-Outpost-Id; the remaining failure is the provider's handling of GetBucketTagging NoSuchTagSetError, not verifiable here. aws_s3control_directory_bucket_access_point_scope needs zone-suffixed directory buckets the S3 emulator does not model."
+items_still_open: []
 structural_gaps:
   - "ListAccessPoints DataSourceType filter: every access point CreateAccessPoint can create is bucket-backed, so ALL and the default are always identical; non-bucket (S3 Tables) access points are created outside this API."
   - "PutBucketVersioning MFA header: no MFA device model. (MfaDelete itself is stored and echoed.)"
@@ -1180,3 +1179,11 @@ API_control_ListAccessPoints, API_control_GetAccessPoint, API_control_AccessPoin
 
 - ListAccessPoints/GetAccessPoint DataSourceId: the SDK documents it only as 'the unique identifier for the data source' without stating the value for a bucket-backed access point (the S3 Control API reference ListAccessPoints says the same), so the filter and the GetAccessPoint echo are left unmodeled rather than guessed.
 - Multi-region access point create/delete/put-policy ClientToken: SDK and the CreateMultiRegionAccessPoint API reference say only "an idempotency token ... guarantee that requests are unique", so idempotent replay is left unmodeled.
+
+## GetBucketTagging error code
+
+No tag set returns `NoSuchTagSet` (404). The SDK doc comment names `NoSuchTagSetError`, but the Terraform provider
+(`internal/service/s3control/s3_tags.go`, acceptance-tested against AWS) only treats `NoSuchTagSet` as empty tags, so the
+real service uses that code. `handleBackendError` also now splits wrapped backend errors into code and detail; before,
+the detail leaked into the wire `<Code>`. `aws_s3control_directory_bucket_access_point_scope` is covered by
+`test/terraform/s3_directory_buckets_test.go` (the S3 emulator models `--x-s3` directory buckets).

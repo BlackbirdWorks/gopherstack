@@ -139,7 +139,7 @@ Each service links to a page with its audited operations and known gaps, generat
 | [EFS](services/efs/README.md) | A | 32 | 1 deferred |
 | [FSx](services/fsx/README.md) | A | — | 13 families; 2 structural gaps |
 | [S3](services/s3/README.md) | B | 30 | 1 gap; 1 structural gap |
-| [S3 Control](services/s3control/README.md) | A | 44 | 1 gap; 6 structural gaps; 2 deferred |
+| [S3 Control](services/s3control/README.md) | A | 44 | 6 structural gaps; 2 deferred |
 | [S3 Files](services/s3files/README.md) | A | 22 | 1 structural gap |
 | [S3 Glacier](services/glacier/README.md) | A | 33 | clean |
 | [S3 Tables](services/s3tables/README.md) | A | 64 | 3 gaps |
@@ -199,7 +199,7 @@ Each service links to a page with its audited operations and known gaps, generat
 | Service | Parity | PARITY Entries | Notes |
 |---|---|---|---|
 | [Amazon MQ](services/mq/README.md) | A | 25 | 2 structural gaps; 1 deferred |
-| [AppSync](services/appsync/README.md) | A | 74 | 1 gap; 1 structural gap; 1 deferred |
+| [AppSync](services/appsync/README.md) | A | 74 | 1 structural gap; 1 deferred |
 | [EventBridge](services/eventbridge/README.md) | A | 67 | 3 structural gaps; 2 deferred |
 | [EventBridge Pipes](services/pipes/README.md) | A | 10 | 2 structural gaps |
 | [EventBridge Scheduler](services/scheduler/README.md) | A | 12 | clean |
@@ -289,7 +289,7 @@ Each service links to a page with its audited operations and known gaps, generat
 | [AppConfig Data](services/appconfigdata/README.md) | A | 2 | clean |
 | [Application Auto Scaling](services/applicationautoscaling/README.md) | A | 14 | 2 structural gaps; 2 deferred |
 | [Cloud Control API](services/cloudcontrol/README.md) | A | 8 | 2 gaps; 3 structural gaps |
-| [CloudFormation](services/cloudformation/README.md) | A | 73 | 7 gaps; 2 structural gaps |
+| [CloudFormation](services/cloudformation/README.md) | A | 73 | 6 gaps; 2 structural gaps |
 | [CloudTrail](services/cloudtrail/README.md) | A | 60 | 4 structural gaps |
 | [CloudWatch](services/cloudwatch/README.md) | A | 55 | 1 structural gap; 16 deferred |
 | [CloudWatch Logs](services/cloudwatchlogs/README.md) | A | 86 | 9 structural gaps |

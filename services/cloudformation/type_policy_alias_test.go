@@ -258,7 +258,7 @@ func TestTypePolicyPersists(t *testing.T) {
 	restored := cloudformation.NewInMemoryBackend()
 	require.NoError(t, restored.Restore(t.Context(), backend.Snapshot(t.Context())))
 
-	got, owner, err := restored.GetTypePolicy("RESOURCE", "MyOrg::Storage::Bucket")
+	got, owner, _, err := restored.GetTypePolicy("RESOURCE", "MyOrg::Storage::Bucket")
 	require.NoError(t, err)
 	assert.JSONEq(t, doc, got.PolicyDocument)
 	assert.NotEmpty(t, owner)

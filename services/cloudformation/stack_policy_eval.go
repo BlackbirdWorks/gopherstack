@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/blackbirdworks/gopherstack/pkgs/collections"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 )
 
@@ -26,10 +27,9 @@ import (
 // ("When you create a stack, all update actions are allowed on all
 // resources").
 //
-// NotAction and NotResource invert their positive counterparts: the
-// statement applies when the action/resource matches none of the listed
-// patterns. AWS's separate default-deny-on-both-axes note is not modeled; use
-// explicit Deny statements, as the docs advise.
+// NotAction and NotResource invert their positive counterparts. An Allow with NotResource grants the
+// resource-type axis implicitly, and a default denial needs both axes denied, so its exclusions protect
+// nothing (protect-stack-resources.html, "Avoid using NotResource to protect resources").
 //
 // Principal is required by AWS's syntax but only the wildcard "*" is a valid
 // value, so it carries no information for a single-account emulator; it is
@@ -136,7 +136,8 @@ func (s stackPolicyStatement) appliesTo(resourceTarget, resourceType, action str
 	if !matchesPositiveOrNot(s.Action, s.NotAction, action) {
 		return false
 	}
-	if !matchesPositiveOrNot(s.Resource, s.NotResource, resourceTarget) {
+	allowsAnyResource := s.Effect == stackPolicyEffectAllow && len(s.NotResource) > 0
+	if !allowsAnyResource && !matchesPositiveOrNot(s.Resource, s.NotResource, resourceTarget) {
 		return false
 	}
 	if s.Condition != nil && !s.Condition.matchesResourceType(resourceType) {
@@ -209,20 +210,14 @@ func wildcardMatch(pattern, s string) bool {
 // updates; a brand-new resource has no prior state to protect, so Add
 // changes are never checked (ok is false).
 //
-// Replacement == "Conditionally" (see changeset_diff.go's requiresRecreation
-// -- this backend can't always tell statically whether a property change
-// will force replacement) is treated as Update:Replace here: since the
-// change set says the resource MIGHT be replaced, checking the stricter
-// action errs toward protecting a resource a Deny:Update:Replace statement
-// was meant to guard, rather than silently letting a possible replacement
-// through an Update:Modify-only check. This is a deliberate choice, not an
-// AWS-documented rule.
+// A Conditional replacement is gated as Update:Modify: the update engine only replaces on an
+// always-replacing property or a type change (see planResourceUpdate), so a conditional one runs in place.
 func stackPolicyActionForChange(rc ResourceChange) (string, bool) {
 	switch rc.Action {
 	case "Remove":
 		return updateActionDelete, true
 	case changeActionModify:
-		if rc.Replacement == replacementTrue || rc.Replacement == replacementConditionally {
+		if rc.Replacement == replacementTrue {
 			return updateActionReplace, true
 		}
 
@@ -230,4 +225,47 @@ func stackPolicyActionForChange(rc ResourceChange) (string, bool) {
 	default:
 		return "", false
 	}
+}
+
+// stackPolicyDependentChanges lists resources that CloudFormation updates in place only because they
+// reference a replaced resource; the stack policy gates them as Update:Modify.
+func stackPolicyDependentChanges(changes []Change, newTemplateBody string) []ResourceChange {
+	replaced := map[string]struct{}{}
+	touched := map[string]struct{}{}
+
+	for _, c := range changes {
+		touched[c.ResourceChange.LogicalID] = struct{}{}
+
+		if c.ResourceChange.Action == changeActionModify && c.ResourceChange.Replacement == replacementTrue {
+			replaced[c.ResourceChange.LogicalID] = struct{}{}
+		}
+	}
+
+	if len(replaced) == 0 {
+		return nil
+	}
+
+	tmpl, err := ParseTemplate(newTemplateBody)
+	if err != nil {
+		return nil
+	}
+
+	var out []ResourceChange
+
+	for _, id := range collections.SortedKeys(tmpl.Resources) {
+		if _, done := touched[id]; done {
+			continue
+		}
+
+		refs := map[string]struct{}{}
+		scanResourceRefs(tmpl.Resources[id].Properties, replaced, refs)
+
+		if len(refs) > 0 {
+			out = append(out, ResourceChange{
+				Action: changeActionModify, LogicalID: id, ResourceType: tmpl.Resources[id].Type,
+			})
+		}
+	}
+
+	return out
 }

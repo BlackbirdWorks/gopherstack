@@ -135,8 +135,8 @@ type StorageBackend interface {
 	DeactivateType(typeName, typeArn string) error
 	RegisterType(typeName, schemaHandlerPackage string) (string, error)
 	DeregisterType(typeName, typeArn, versionID string) error
-	PutTypePolicy(typeKind, typeName, document string) error
-	GetTypePolicy(typeKind, typeName string) (TypePolicy, string, error)
+	PutTypePolicy(caller, typeKind, typeName, document string) error
+	GetTypePolicy(typeKind, typeName string) (TypePolicy, string, string, error)
 	DeleteTypePolicy(typeKind, typeName string) error
 	SetAlias(alias, stackName string) error
 	RemoveAlias(alias string) error

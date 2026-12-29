@@ -396,3 +396,15 @@ func copyOU(ou *OrganizationalUnit) *OrganizationalUnit {
 
 	return &cp
 }
+
+// OrganizationIdentity returns the organization ID and its management account ID.
+func (b *InMemoryBackend) OrganizationIdentity() (string, string, error) {
+	b.mu.RLock("OrganizationIdentity")
+	defer b.mu.RUnlock()
+
+	if b.org == nil {
+		return "", "", ErrOrgNotFound
+	}
+
+	return b.org.ID, b.org.MasterAccountID, nil
+}

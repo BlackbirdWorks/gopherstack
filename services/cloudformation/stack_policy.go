@@ -53,22 +53,30 @@ func (b *InMemoryBackend) checkStackPolicy(stack *Stack, newTemplateBody string,
 		return nil
 	}
 
-	for _, change := range b.computeChanges(newTemplateBody, stack, nil) {
-		action, gated := stackPolicyActionForChange(change.ResourceChange)
-		if !gated {
+	changes := b.computeChanges(newTemplateBody, stack, nil)
+	gated := make([]ResourceChange, 0, len(changes))
+
+	for _, c := range changes {
+		gated = append(gated, c.ResourceChange)
+	}
+
+	gated = append(gated, stackPolicyDependentChanges(changes, newTemplateBody)...)
+
+	for _, rc := range gated {
+		action, ok := stackPolicyActionForChange(rc)
+		if !ok {
 			continue
 		}
 
-		allowed, err := evaluateStackPolicy(
-			policy, change.ResourceChange.LogicalID, change.ResourceChange.ResourceType, action,
-		)
+		allowed, err := evaluateStackPolicy(policy, rc.LogicalID, rc.ResourceType, action)
 		if err != nil {
 			return fmt.Errorf("stack policy for %s: %w", stack.StackName, err)
 		}
+
 		if !allowed {
 			return fmt.Errorf(
 				"%w: %s on resource %s is denied by the stack policy for %s",
-				ErrStackPolicyDenied, action, change.ResourceChange.LogicalID, stack.StackName,
+				ErrStackPolicyDenied, action, rc.LogicalID, stack.StackName,
 			)
 		}
 	}
