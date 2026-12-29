@@ -22,7 +22,7 @@ type pemPair struct{ cert, key []byte }
 
 type realCertResolver struct{ certs map[string]pemPair }
 
-func (r *realCertResolver) ResolveCertificate(arn string) bool {
+func (r *realCertResolver) ResolveCertificate(_, arn string) bool {
 	_, ok := r.certs[arn]
 
 	return ok

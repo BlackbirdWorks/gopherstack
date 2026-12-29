@@ -322,17 +322,19 @@ func (b *InMemoryBackend) buildWebIdentityResponse(
 	provider, audience := resolveWebIdentityProvider(input.WebIdentityToken, input.ProviderID)
 
 	session := &SessionInfo{
-		Expiration:      expiration,
-		AssumedRoleArn:  assumedRoleArn,
-		AccountID:       account,
-		SessionName:     input.RoleSessionName,
-		AccessKeyID:     creds.AccessKeyID,
-		SecretAccessKey: creds.SecretAccessKey,
-		SessionToken:    creds.SessionToken,
-		AssumedRoleID:   assumedRoleID,
-		Tags:            tags,
-		SourceIdentity:  sourceIdentity,
-		IsAssumedRole:   true,
+		Expiration:        expiration,
+		AssumedRoleArn:    assumedRoleArn,
+		AccountID:         account,
+		SessionName:       input.RoleSessionName,
+		AccessKeyID:       creds.AccessKeyID,
+		SecretAccessKey:   creds.SecretAccessKey,
+		SessionToken:      creds.SessionToken,
+		AssumedRoleID:     assumedRoleID,
+		Tags:              tags,
+		SourceIdentity:    sourceIdentity,
+		IsAssumedRole:     true,
+		SessionPolicies:   inlineSessionPolicies(input.Policy),
+		SessionPolicyArns: append([]string(nil), input.PolicyArns...),
 	}
 
 	b.storeSession(session)

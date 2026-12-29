@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
+	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	acmbackend "github.com/blackbirdworks/gopherstack/services/acm"
 	directconnectbackend "github.com/blackbirdworks/gopherstack/services/directconnect"
@@ -544,18 +545,29 @@ func wireELBCrossService(elbReg, ec2Reg, acmReg, iamReg service.Registerable) {
 }
 
 // elbv2CertificateResolverAdapter adapts the ACM and IAM backends to the
-// elbv2.CertificateResolver interface. Unlike elb.CertificateResolver, elbv2's
-// backend methods take no context.Context (see services/elbv2/store.go), so
-// this adapter calls the ACM/IAM backends with context.Background() rather
-// than forwarding a caller context.
+// elbv2.CertificateResolver interface. elbv2 backend methods take no
+// context.Context, so the caller account is read from the load balancer or
+// listener ARN being modified.
 type elbv2CertificateResolverAdapter struct {
 	acmBackend *acmbackend.InMemoryBackend
 	iamBackend *iambackend.InMemoryBackend
 }
 
-func (a *elbv2CertificateResolverAdapter) ResolveCertificate(certARN string) bool {
+const arnAccountParts = 6
+
+// arnAccountContext carries the account segment of arnStr as the ACM caller account.
+func arnAccountContext(arnStr string) context.Context {
+	parts := strings.SplitN(arnStr, ":", arnAccountParts)
+	if len(parts) < arnAccountParts || parts[4] == "" {
+		return context.Background()
+	}
+
+	return awsmeta.Set(context.Background(), &awsmeta.Metadata{Account: parts[4]})
+}
+
+func (a *elbv2CertificateResolverAdapter) ResolveCertificate(ownerARN, certARN string) bool {
 	if a.acmBackend != nil {
-		if _, err := a.acmBackend.DescribeCertificate(context.Background(), certARN); err == nil {
+		if _, err := a.acmBackend.DescribeCertificate(arnAccountContext(ownerARN), certARN); err == nil {
 			return true
 		}
 	}
@@ -569,13 +581,13 @@ func (a *elbv2CertificateResolverAdapter) ResolveCertificate(certARN string) boo
 
 func (a *elbv2CertificateResolverAdapter) AddInUseBy(certARN, resourceARN string) {
 	if a.acmBackend != nil {
-		a.acmBackend.AddInUseBy(context.Background(), certARN, resourceARN)
+		a.acmBackend.AddInUseBy(arnAccountContext(resourceARN), certARN, resourceARN)
 	}
 }
 
 func (a *elbv2CertificateResolverAdapter) RemoveInUseBy(certARN, resourceARN string) {
 	if a.acmBackend != nil {
-		a.acmBackend.RemoveInUseBy(context.Background(), certARN, resourceARN)
+		a.acmBackend.RemoveInUseBy(arnAccountContext(resourceARN), certARN, resourceARN)
 	}
 }
 

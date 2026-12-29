@@ -41,6 +41,10 @@ type Principal struct {
 	SessionName    string        `json:"sessionName,omitempty"`
 	UserID         string        `json:"userID,omitempty"`
 	SourceIdentity string        `json:"sourceIdentity,omitempty"`
+	// SessionPolicies narrow the principal's permissions; every one must allow a request.
+	SessionPolicies []string `json:"sessionPolicies,omitempty"`
+	// SessionPolicyArns are managed policies passed as session policies; IAM resolves them at evaluation.
+	SessionPolicyArns []string `json:"sessionPolicyArns,omitempty"`
 }
 
 // PrincipalResolver resolves an access key (and optional session token) to an AWS principal.

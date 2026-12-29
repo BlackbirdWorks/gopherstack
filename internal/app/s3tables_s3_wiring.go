@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	s3sdk "github.com/aws/aws-sdk-go-v2/service/s3"
@@ -32,6 +33,59 @@ func wireS3TablesS3(s3tablesReg, s3Reg service.Registerable) {
 	}
 
 	tablesH.SetMetadataWriter(&s3TablesWarehouseWriter{s3: s3Bk})
+	s3Bk.SetMetadataTableProvisioner(&s3MetadataTableProvisioner{tables: tablesH})
+}
+
+var _ s3backend.MetadataTableProvisioner = (*s3MetadataTableProvisioner)(nil)
+
+// s3MetadataTableProvisioner keeps S3 Metadata tables in the AWS managed aws-s3 table bucket.
+type s3MetadataTableProvisioner struct {
+	tables *s3tablesbackend.Handler
+}
+
+const s3MetadataTableBucket = "aws-s3"
+
+func (p *s3MetadataTableProvisioner) EnsureMetadataTable(
+	_ context.Context, region, bucket, table string,
+) (s3backend.MetadataTable, error) {
+	t, err := p.tables.BackendFor(region).EnsureManagedTable(s3MetadataTableBucket, "b_"+bucket, table)
+	if err != nil {
+		return s3backend.MetadataTable{}, err
+	}
+
+	return s3backend.MetadataTable{BucketARN: t.TableBucketARN, ARN: t.ARN}, nil
+}
+
+func (p *s3MetadataTableProvisioner) ReleaseMetadataTables(_ context.Context, region, bucket string) error {
+	return p.tables.BackendFor(region).ReleaseManagedNamespace(s3MetadataTableBucket, "b_"+bucket)
+}
+
+const s3MetadataDestinationNamespace = "aws_s3_metadata"
+
+func (p *s3MetadataTableProvisioner) EnsureDestinationTable(
+	_ context.Context, tableBucketARN, table string,
+) (s3backend.MetadataTable, error) {
+	t, err := p.tables.BackendFor(arnRegion(tableBucketARN)).EnsureTableIn(
+		tableBucketARN, s3MetadataDestinationNamespace, table)
+	if err != nil {
+		return s3backend.MetadataTable{}, err
+	}
+
+	return s3backend.MetadataTable{BucketARN: t.TableBucketARN, ARN: t.ARN}, nil
+}
+
+func (p *s3MetadataTableProvisioner) ReleaseDestinationTable(_ context.Context, tableBucketARN, table string) error {
+	return p.tables.BackendFor(arnRegion(tableBucketARN)).ReleaseTableIn(
+		tableBucketARN, s3MetadataDestinationNamespace, table)
+}
+
+func arnRegion(arnStr string) string {
+	parts := strings.SplitN(arnStr, ":", arnRegionParts)
+	if len(parts) < arnRegionParts {
+		return ""
+	}
+
+	return parts[3]
 }
 
 type s3TablesWarehouseWriter struct {

@@ -77,6 +77,7 @@ type keyMaterial struct {
 	gcm          cipher.AEAD
 	rsaKey       *rsa.PrivateKey
 	ecKey        *ecdsa.PrivateKey
+	mlkem512     *mlkem512Key
 	mlkem768     *mlkem.DecapsulationKey768
 	mlkem1024    *mlkem.DecapsulationKey1024
 	symmetricKey []byte
@@ -243,6 +244,10 @@ func deriveECDH(peerPublicKeyDER []byte, km *keyMaterial) ([]byte, error) {
 
 // privateKeyPKCS8DER returns the PKCS#8 DER-encoded private key from key material.
 func privateKeyPKCS8DER(km *keyMaterial) ([]byte, error) {
+	if der, ok, err := mlkemPrivateKeyPKCS8DER(km); ok {
+		return der, err
+	}
+
 	var privKey crypto.PrivateKey
 
 	switch {
