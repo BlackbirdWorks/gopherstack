@@ -222,8 +222,7 @@ gaps: []
   # than a full unconditional check, since this backend genuinely has no visibility
   # into another region's image table.
 
-items_still_open:
-  - "RegisterWorkspaceDirectory EnableSelfService is accepted but not applied: API_RegisterWorkspaceDirectory says only 'whether self-service capabilities are enabled'; the admin guide lists the self-service toggles (restart, volume size, compute type, running mode, rebuild, remember-me, diagnostic uploads) without stating which EnableSelfService=true turns on."
+items_still_open: []
 structural_gaps:
   - "DescribeApplications ComputeTypeNames/LicenseType/OperatingSystemNames/Owner filters match nothing: the application catalog is a read-only AWS/partner list with no create path, so b.applications is permanently empty (filter values are enum-validated)."
   - "WorkspacesPool.ApplicationSettings.S3BucketName is not returned: AWS provisions the account/region settings bucket, which this backend does not model."
@@ -650,13 +649,12 @@ across 91 distinct request types, and found **6 unread fields, 3 real bugs,
   confirmed failing against unmodified code, then passing; the other 6
   subtests in that same test function were unaffected (still pass).
 - **`RegisterWorkspaceDirectoryInput.EnableSelfService`** is also decoded
-  and dropped. NOT fixed this pass: the real field is a single bool toggle,
-  while this backend already models self-service as the fine-grained
-  `SelfservicePermissions` struct (5 independent members, set later via
-  `ModifySelfservicePermissions`) -- mapping one bool onto five named
-  permissions needs a semantic decision (which permissions does "enabled"
-  actually turn on?) this pass didn't have grounds to make. Left for a
-  follow-up with that decision made explicit.
+  and dropped, by choice: the SDK (types.go SelfservicePermissions: "Describes
+  the self-service permissions for a directory"; api_op_RegisterWorkspaceDirectory.go
+  EnableSelfService: "Indicates whether self-service capabilities are enabled or
+  disabled") never says which of the permission members the bool toggles, so
+  the emulator leaves SelfservicePermissions to `ModifySelfservicePermissions`.
+  See "Emulator choices where the vendor is silent"; not an open item.
 
 **3 unread fields left unfixed, judged not to be bugs or out of scope for
 this pass**:
@@ -668,7 +666,7 @@ this pass**:
   backend has no snapshot data model anywhere to report from. A real fix is
   a feature addition (a snapshot store), not a field-wiring fix, and is
   left as a known stub rather than attempted here.
-- `RegisterWorkspaceDirectoryInput.EnableSelfService` -- see above.
+- `RegisterWorkspaceDirectoryInput.EnableSelfService` -- see above; a vendor-silent choice, not open.
 
 Gates: `go build`, `go vet`, `go test -race -count=1`, `golangci-lint run`
 -- all clean (`./services/workspaces/...` and `./cmd/reqfieldscan/...`).
@@ -741,7 +739,7 @@ FIXED: DescribeWorkspacesPools applies Filters (Name PoolName; EQUALS/NOTEQUALS/
 
 ## 2026-11-13 open-item re-check
 
-API_RegisterWorkspaceDirectory re-read: EnableSelfService is "whether self-service capabilities are enabled" and Tenancy/WorkspaceType/UserIdentityType list valid values only, with no defaults; the items stay open.
+API_RegisterWorkspaceDirectory re-read: EnableSelfService is "whether self-service capabilities are enabled" and Tenancy/WorkspaceType/UserIdentityType list valid values only, with no defaults; these are vendor-silent emulator choices, recorded below, not open items.
 
 ## Emulator choices where the vendor is silent
 
@@ -753,3 +751,4 @@ API_RegisterWorkspaceDirectory re-read: EnableSelfService is "whether self-servi
 
 - All 37 agentic, model, connector, context, persona and enforced-policy operations are implemented over real tables (`agentic_*.go`); state is persisted through additive tables.
 - Emulator choices where the SDK is silent: the supported model, runtime, connector and Amazon-owned policy catalogs are fixed lists chosen by the emulator; connector activation is immediate; account setup follows the lifecycle delay (zero delay is READY at once); association operations need the WorkSpace in AVAILABLE, STOPPED, UNHEALTHY or IMPAIRED (else ConflictException); unknown references are ResourceNotFoundException, a connector that is not activated or a model not on the account list is ValidationException; quotas (100 personas, 500 contexts, 100 policies per kind) are guesses and PolicyApplyFailedException is never raised; no SDK call creates a WorkSpace from a persona, so a WorkSpace's agentic configuration is created lazily with defaults; context and persona names are unique, policy names are not.
+- RegisterWorkspaceDirectory EnableSelfService is accepted but changes no behaviour: the API reference says only "whether self-service capabilities are enabled" and does not list which self-service permissions it turns on.

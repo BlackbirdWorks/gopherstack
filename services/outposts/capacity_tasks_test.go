@@ -288,7 +288,7 @@ func TestCancelCapacityTask(t *testing.T) {
 func TestListCapacityTasks_FiltersByStatus(t *testing.T) {
 	t.Parallel()
 
-	_, client := newTestHandlerAndClient(t)
+	_, client := newPinnedHandlerAndClient(t)
 	siteID := createTestSite(t, client)
 	created := createTestOutpost(t, client, siteID)
 

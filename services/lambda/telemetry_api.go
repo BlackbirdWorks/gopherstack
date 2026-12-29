@@ -104,13 +104,14 @@ func (l *lineSplitter) Write(p []byte) (int, error) {
 			break
 		}
 
-		l.emit(string(l.buf[:i]))
+		l.emitBytes(l.buf[:i])
 		l.buf = l.buf[i+1:]
 	}
 
 	if len(l.buf) > maxLogLineBytes {
-		l.emit(string(l.buf))
-		l.buf = nil
+		keep := syncCarry(l.buf)
+		l.emitBytes(l.buf[:keep])
+		l.buf = append(l.buf[:0], l.buf[keep:]...)
 	}
 
 	return len(p), nil
@@ -118,9 +119,21 @@ func (l *lineSplitter) Write(p []byte) (int, error) {
 
 func (l *lineSplitter) flush() {
 	if len(l.buf) > 0 {
-		l.emit(string(l.buf))
+		l.emitBytes(l.buf)
 		l.buf = nil
 	}
+}
+
+func (l *lineSplitter) emitBytes(line []byte) {
+	if cut, _, ok := cutSyncToken(line); ok {
+		if cut == 0 {
+			return
+		}
+
+		line = line[:cut]
+	}
+
+	l.emit(string(line))
 }
 
 func (l *lineSplitter) emit(line string) {

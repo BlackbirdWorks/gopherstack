@@ -162,46 +162,44 @@ func seedOfferings(region string) []*Offering {
 		MaximumBitrate: "MAX_20_MBPS", MaximumFramerate: "MAX_30_FPS", Codec: "AVC",
 	}
 
-	return []*Offering{
-		{
-			OfferingID:            "87654321",
-			Arn:                   arn.Build("medialive", region, "", "offering:87654321"),
-			OfferingDescription:   "HD AVC output at 10-20 Mbps, 30 fps, standard VQ in " + region,
-			OfferingType:          offeringTypeNoUpfront,
-			CurrencyCode:          offeringCurrencyUSD,
-			FixedPrice:            0.0,
-			UsagePrice:            offeringUsagePrice,
-			Duration:              offeringDuration,
-			DurationUnits:         offeringDurationMonths,
-			ResourceSpecification: hd,
-			Region:                region,
-		},
-		{
-			OfferingID:            "12345678",
-			Arn:                   arn.Build("medialive", region, "", "offering:12345678"),
-			OfferingDescription:   "UHD HEVC output at 20-50 Mbps, 60 fps, standard VQ in " + region,
-			OfferingType:          offeringTypeNoUpfront,
-			CurrencyCode:          offeringCurrencyUSD,
-			FixedPrice:            0.0,
-			UsagePrice:            offeringUsagePrice2,
-			Duration:              offeringDuration,
-			DurationUnits:         offeringDurationMonths,
-			ResourceSpecification: uhd,
-			Region:                region,
-		},
-		{
-			OfferingID:            "11223344",
-			Arn:                   arn.Build("medialive", region, "", "offering:11223344"),
-			OfferingDescription:   "HD AVC input at 10-20 Mbps, 30 fps, standard VQ in " + region,
-			OfferingType:          offeringTypeNoUpfront,
-			CurrencyCode:          offeringCurrencyUSD,
-			FixedPrice:            0.0,
-			UsagePrice:            offeringUsagePrice3,
-			Duration:              offeringDuration,
-			DurationUnits:         offeringDurationMonths,
-			ResourceSpecification: input,
-			Region:                region,
-		},
+	standard := []*Offering{
+		newOffering(region, "87654321", "HD AVC output at 10-20 Mbps, 30 fps, standard VQ in "+region,
+			offeringUsagePrice, hd),
+		newOffering(region, "12345678", "UHD HEVC output at 20-50 Mbps, 60 fps, standard VQ in "+region,
+			offeringUsagePrice2, uhd),
+		newOffering(region, "11223344", "HD AVC input at 10-20 Mbps, 30 fps, standard VQ in "+region,
+			offeringUsagePrice3, input),
+	}
+	singleIDs := []string{"87654322", "12345679", "11223345"}
+	out := make([]*Offering, 0, len(standard)+len(singleIDs))
+
+	for i, o := range standard {
+		o.ResourceSpecification.ChannelClass = channelClassStandard
+		out = append(out, o)
+
+		sp := *o
+		sp.OfferingID = singleIDs[i]
+		sp.Arn = arn.Build("medialive", region, "", "offering:"+sp.OfferingID)
+		sp.ResourceSpecification.ChannelClass = channelClassSinglePipeline
+		sp.OfferingDescription = o.OfferingDescription + " (single pipeline)"
+		out = append(out, &sp)
+	}
+
+	return out
+}
+
+func newOffering(region, id, desc string, usage float64, spec OfferingResourceSpecification) *Offering {
+	return &Offering{
+		OfferingID:            id,
+		Arn:                   arn.Build("medialive", region, "", "offering:"+id),
+		OfferingDescription:   desc,
+		OfferingType:          offeringTypeNoUpfront,
+		CurrencyCode:          offeringCurrencyUSD,
+		UsagePrice:            usage,
+		Duration:              offeringDuration,
+		DurationUnits:         offeringDurationMonths,
+		ResourceSpecification: spec,
+		Region:                region,
 	}
 }
 

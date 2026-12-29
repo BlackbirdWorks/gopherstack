@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/internal/wiring/messaging"
+	wiringstepfunctions "github.com/blackbirdworks/gopherstack/internal/wiring/stepfunctions"
 	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
 	"github.com/blackbirdworks/gopherstack/pkgs/portalloc/portalloctest"
@@ -181,7 +182,7 @@ func TestInitializeServices_CrossServiceECSTargetsUseOriginRegion(t *testing.T) 
 		{
 			name: "sfn-cluster-arn",
 			run: func() error {
-				_, runErr := (&sfnECSAdapter{handler: ecsH, home: homeECS}).SFNRunTask(t.Context(),
+				_, runErr := (wiringstepfunctions.NewECSIntegration(ecsH, homeECS)).SFNRunTask(t.Context(),
 					map[string]any{"Cluster": clusterARN, "TaskDefinition": td.TaskDefinitionArn})
 
 				return runErr
@@ -190,7 +191,7 @@ func TestInitializeServices_CrossServiceECSTargetsUseOriginRegion(t *testing.T) 
 		{
 			name: "sfn-execution-region",
 			run: func() error {
-				_, runErr := (&sfnECSAdapter{handler: ecsH, home: homeECS}).SFNRunTask(euCtx,
+				_, runErr := (wiringstepfunctions.NewECSIntegration(ecsH, homeECS)).SFNRunTask(euCtx,
 					map[string]any{"Cluster": "default", "TaskDefinition": crossTDName})
 
 				return runErr
@@ -241,7 +242,7 @@ func TestInitializeServices_CrossServiceGlueAndTaggingUseOriginRegion(t *testing
 		})
 		require.NoError(t, err)
 
-		runID, err := (&sfnGlueAdapter{handler: glueH, home: homeGlue}).SFNStartJobRun(euCtx, "etl", nil)
+		runID, err := (wiringstepfunctions.NewGlueIntegration(glueH, homeGlue)).SFNStartJobRun(euCtx, "etl", nil)
 		require.NoError(t, err)
 
 		_, err = euGlue.GetJobRun("etl", runID)

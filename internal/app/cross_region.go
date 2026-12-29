@@ -5,12 +5,9 @@ import (
 	"errors"
 
 	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
-	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/regionpeers"
 	ec2backend "github.com/blackbirdworks/gopherstack/services/ec2"
-	ecsbackend "github.com/blackbirdworks/gopherstack/services/ecs"
 	elbv2backend "github.com/blackbirdworks/gopherstack/services/elbv2"
-	gluebackend "github.com/blackbirdworks/gopherstack/services/glue"
 	mqbackend "github.com/blackbirdworks/gopherstack/services/mq"
 	rdsbackend "github.com/blackbirdworks/gopherstack/services/rds"
 	rdsdatabackend "github.com/blackbirdworks/gopherstack/services/rdsdata"
@@ -19,65 +16,9 @@ import (
 
 var errOpenSearchRegionUnavailable = errors.New("opensearch backend unavailable for region")
 
-// originRegion returns the region of the first ARN that names one, else the context region.
-func originRegion(ctx context.Context, arns ...string) string {
-	return common.OriginRegion(ctx, arns...)
-}
-
 // inRegion returns ctx carrying region; an empty region leaves ctx unchanged.
 func inRegion(ctx context.Context, region string) context.Context {
 	return common.InRegion(ctx, region)
-}
-
-// regionalECSBackend maps a region to its ECS backend, falling back to home.
-func regionalECSBackend(
-	h *ecsbackend.Handler, home *ecsbackend.InMemoryBackend,
-) func(string) *ecsbackend.InMemoryBackend {
-	return func(region string) *ecsbackend.InMemoryBackend {
-		if bk, ok := regionpeers.Backend[*ecsbackend.InMemoryBackend](h.BackendFor, region); ok {
-			return bk
-		}
-
-		return home
-	}
-}
-
-// regionalGlueBackend maps a region to its Glue backend, falling back to home.
-func regionalGlueBackend(
-	h *gluebackend.Handler, home *gluebackend.InMemoryBackend,
-) func(string) *gluebackend.InMemoryBackend {
-	return func(region string) *gluebackend.InMemoryBackend {
-		if bk, ok := regionpeers.Backend[*gluebackend.InMemoryBackend](h.BackendFor, region); ok {
-			return bk
-		}
-
-		return home
-	}
-}
-
-// sfnECSAdapter runs Step Functions ECS tasks in the region of the cluster, task definition or execution.
-type sfnECSAdapter struct {
-	handler *ecsbackend.Handler
-	home    *ecsbackend.InMemoryBackend
-}
-
-func (a *sfnECSAdapter) SFNRunTask(ctx context.Context, input map[string]any) (any, error) {
-	cluster, _ := input["Cluster"].(string)
-	taskDef, _ := input["TaskDefinition"].(string)
-
-	return regionalECSBackend(a.handler, a.home)(originRegion(ctx, cluster, taskDef)).SFNRunTask(ctx, input)
-}
-
-// sfnGlueAdapter starts Step Functions Glue job runs in the execution's region.
-type sfnGlueAdapter struct {
-	handler *gluebackend.Handler
-	home    *gluebackend.InMemoryBackend
-}
-
-func (a *sfnGlueAdapter) SFNStartJobRun(
-	ctx context.Context, jobName string, args map[string]string,
-) (string, error) {
-	return regionalGlueBackend(a.handler, a.home)(awsmeta.Region(ctx)).SFNStartJobRun(ctx, jobName, args)
 }
 
 // regionalEC2Backend maps a region to its EC2 backend, falling back to home.
