@@ -8,7 +8,7 @@
 | Metric | Value |
 | --- | --- |
 | PARITY entries audited | 39 (37 ok, 2 partial) |
-| Known gaps | 2 |
+| Known gaps | 1 |
 | Structural gaps (can't be emulated) | 7 |
 | Deferred items | 1 |
 | Resource leaks | clean |
@@ -16,7 +16,6 @@
 ### Known gaps
 
 - Inventory covers ACM certificates only: PCA_CERTIFICATE related resources, the PcaCertificateArn predicate and the CA_CERTIFICATE relationship of PcaCertificateAuthorityArn match nothing because AWS Private CA issued certificates are not enumerated into the inventory (the acmpca backend holds them; no reader exists yet).
-- ACM operations addressed by certificate ARN (DescribeCertificate, DeleteCertificate, ...) do not compare the ARN account with the caller account; only creation, ListCertificates, SearchCertificates and the organization operations are account-scoped.
 
 ### Structural gaps
 

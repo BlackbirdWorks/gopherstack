@@ -9,7 +9,7 @@
 | --- | --- |
 | PARITY entries audited | 25 (25 ok) |
 | Feature families | 7 (7 ok) |
-| Known gaps | 2 |
+| Known gaps | 1 |
 | Structural gaps (can't be emulated) | 1 |
 | Deferred items | 2 |
 | Resource leaks | fixed |
@@ -17,7 +17,6 @@
 ### Known gaps
 
 - AssociateCrossAccountReplica and DisassociateCrossAccountReplica not implemented: the backend is single-account (one accountID, every ARN minted with it), so a replica secret in another account (created with CreateSecret CrossAccountPrimaryARN, reported by DescribeSecret CrossAccountPrimary/CrossAccountReplicas) cannot exist to associate with.
-- ListResourcePolicies returns only the default policy: the emulator stores one resource policy per secret and has no op to attach named non-default policies.
 
 ### Structural gaps
 

@@ -50,6 +50,7 @@ func (k *KeyAuthorizer) Allows(ctx context.Context, c KeyCaller, action, resourc
 	}
 
 	dec := decideScoped(docs, boundaryDocs, nil, action, match, condCtx, RequestScope{})
+	dec = applyCallerSessionPolicies(ctx, k.Backend, dec, nil, action, match, condCtx)
 	dec, scpMsg := k.Config.applyRCPs(ctx, dec, action, resource, match, condCtx)
 
 	if scpMsg == "" {

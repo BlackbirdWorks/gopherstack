@@ -24,6 +24,8 @@ type TableBucket struct {
 	// has been called. It is cleared by DeleteTableBucketMetricsConfiguration.
 	MetricsConfigurationID string `json:"metricsConfigurationID,omitempty"`
 	MetricsEnabled         bool   `json:"metricsEnabled"`
+	// Managed marks a bucket an AWS service owns (type "aws"), e.g. S3 Metadata's aws-s3.
+	Managed bool `json:"managed,omitempty"`
 }
 
 // Namespace represents an S3 Tables namespace.

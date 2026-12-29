@@ -20,6 +20,10 @@ func (b *InMemoryBackend) CreateNamespace(
 		return nil, err
 	}
 
+	return b.createNamespace(tableBucketARN, namespace)
+}
+
+func (b *InMemoryBackend) createNamespace(tableBucketARN string, namespace []string) (*Namespace, error) {
 	b.muBuckets.RLock("CreateNamespace")
 	defer b.muBuckets.RUnlock()
 

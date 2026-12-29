@@ -199,7 +199,6 @@ gaps: []
   RevokeMemberIssuedCertificate: {wire: ok, errors: ok, state: ok, persist: ok, note: "2026-12-13: member checks then AWS Private CA RevokeCertificate."}
 items_still_open:
   - "Inventory covers ACM certificates only: PCA_CERTIFICATE related resources, the PcaCertificateArn predicate and the CA_CERTIFICATE relationship of PcaCertificateAuthorityArn match nothing because AWS Private CA issued certificates are not enumerated into the inventory (the acmpca backend holds them; no reader exists yet)."
-  - "ACM operations addressed by certificate ARN (DescribeCertificate, DeleteCertificate, ...) do not compare the ARN account with the caller account; only creation, ListCertificates, SearchCertificates and the organization operations are account-scoped."
 structural_gaps:
   - "Organization inventory is computed live from the certificates in this emulator; there is no collection pipeline, so data retention (DataRetentionDays) has no effect, aggregates are not precomputed, and no usage is reported by agents (AgentReported usages, HOST/EKS_POD targets and USAGE_NOT_OBSERVABLE never occur)."
   - "SNS expiry notifications are mocked: topic verification settles to VERIFIED and nothing is published (logged as would verify); plan billing is mocked (a scheduled change takes effect after a fixed 30 days)."
@@ -1128,3 +1127,7 @@ Probed with the AWS CLI. RequestCertificate now rejects invalid DNS characters, 
 ## Emulator choices where the vendor is silent
 
 - ValidationMethod=HTTP on a direct RequestCertificate is accepted with a placeholder HttpRedirect: the pinned SDK says HttpRedirect exists for CloudFront-requested certificates but never says direct requests are rejected.
+
+## 2026-12-28 core services pass
+
+- ARN-addressed operations (Describe, Get, Delete, Renew, Export, Revoke, UpdateCertificateOptions, ResendValidationEmail, tags, domain validations) look the certificate up through certFor, which treats a certificate of another account as not found; authorized organization member operations run as the owning account (asCertOwner). The janitor's expiry and timeout transitions run as the certificate's owner, and in-process callers (ELBv2 listeners, IoT domain configurations) act as the account in the ARN they were given, so same-account attaches keep working. Proof: TestARNAddressedOperationsCheckCallerAccount, TestCertExistsChecksCallerAccount, TestJanitorTransitionsCertificatesOfEveryAccount, TestELBv2CertificateResolverUsesListenerAccount.

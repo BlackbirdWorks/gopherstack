@@ -11,6 +11,17 @@ import (
 	"github.com/blackbirdworks/gopherstack/pkgs/page"
 )
 
+const defaultPolicyName = "default"
+
+// requireDefaultPolicyName accepts an omitted or default policy name; only the default policy can be attached.
+func requireDefaultPolicyName(name *string) error {
+	if name == nil || *name == defaultPolicyName {
+		return nil
+	}
+
+	return fmt.Errorf("%w: only the %s resource policy is supported", ErrInvalidParameter, defaultPolicyName)
+}
+
 // GetResourcePolicy retrieves the resource-based policy for a secret.
 func (b *InMemoryBackend) GetResourcePolicy(
 	ctx context.Context, input *GetResourcePolicyInput,
@@ -31,12 +42,17 @@ func (b *InMemoryBackend) GetResourcePolicy(
 		return nil, fmt.Errorf("%w: secret %s is deleted", ErrSecretDeleted, input.SecretID)
 	}
 
+	if input.PolicyName != nil && *input.PolicyName != defaultPolicyName {
+		return nil, fmt.Errorf("%w: resource policy %q", ErrSecretNotFound, *input.PolicyName)
+	}
+
 	policy := b.resourcePoliciesStoreRO(region)[name]
 
 	return &GetResourcePolicyOutput{
 		ARN:            secret.ARN,
 		Name:           secret.Name,
 		ResourcePolicy: policy,
+		PolicyName:     defaultPolicyName,
 	}, nil
 }
 
@@ -46,6 +62,10 @@ func (b *InMemoryBackend) PutResourcePolicy(
 ) (*PutResourcePolicyOutput, error) {
 	if input.ResourcePolicy == "" {
 		return nil, fmt.Errorf("%w: ResourcePolicy must not be empty", ErrInvalidParameter)
+	}
+
+	if err := requireDefaultPolicyName(input.PolicyName); err != nil {
+		return nil, err
 	}
 
 	region := getRegion(ctx, b.region)
@@ -75,8 +95,9 @@ func (b *InMemoryBackend) PutResourcePolicy(
 	b.resourcePoliciesStore(region)[name] = input.ResourcePolicy
 
 	return &PutResourcePolicyOutput{
-		ARN:  secret.ARN,
-		Name: secret.Name,
+		ARN:        secret.ARN,
+		Name:       secret.Name,
+		PolicyName: defaultPolicyName,
 	}, nil
 }
 
@@ -84,6 +105,10 @@ func (b *InMemoryBackend) PutResourcePolicy(
 func (b *InMemoryBackend) DeleteResourcePolicy(
 	ctx context.Context, input *DeleteResourcePolicyInput,
 ) (*DeleteResourcePolicyOutput, error) {
+	if err := requireDefaultPolicyName(input.PolicyName); err != nil {
+		return nil, err
+	}
+
 	region := getRegion(ctx, b.region)
 
 	b.mu.Lock("DeleteResourcePolicy")
@@ -103,8 +128,9 @@ func (b *InMemoryBackend) DeleteResourcePolicy(
 	delete(b.resourcePoliciesStore(region), name)
 
 	return &DeleteResourcePolicyOutput{
-		ARN:  secret.ARN,
-		Name: secret.Name,
+		ARN:        secret.ARN,
+		Name:       secret.Name,
+		PolicyName: defaultPolicyName,
 	}, nil
 }
 

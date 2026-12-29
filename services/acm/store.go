@@ -248,3 +248,13 @@ func arnRegion(a string) string {
 }
 
 const arnPartCount = 6
+
+// certFor finds an ARN-addressed certificate; one owned by another account is not found.
+func (b *InMemoryBackend) certFor(ctx context.Context, region, certARN string) (*Certificate, bool) {
+	c, ok := b.certs.Get(regionKey(region, certARN))
+	if !ok || arnAccount(c.ARN) != b.callerAccount(ctx) {
+		return nil, false
+	}
+
+	return c, true
+}

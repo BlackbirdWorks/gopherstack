@@ -10516,6 +10516,8 @@ S3.Backend.compressor	iface	set *s3.ZstdCompressor
 S3.Backend.compressor.encErr	iface	nil
 S3.Backend.compressor.decErr	iface	nil
 S3.Backend.serviceCtx	iface	set *cancelCtx
+S3.Backend.metadataTables	iface	set *s3MetadataTableProvisioner
+S3.Backend.metadataTables.tables	ptr	set *s3tables.Handler
 S3.Backend.serviceCancel	func	set
 S3.observer.v	unsafe	set
 S3.notifier	iface	set *s3.inMemoryNotificationDispatcher
@@ -10646,6 +10648,7 @@ STS.Backend.issuerKeys	iface	set *eks.Handler
 STS.Backend.accountSettingsLookup	iface	set *iam.InMemoryBackend
 STS.Backend.workloadLookup	iface	set stsWorkloadLookup
 STS.Backend.workloadLookup.iam	ptr	set *iam.InMemoryBackend
+STS.Backend.workloadLookup.org	ptr	set *organizations.InMemoryBackend
 STS.Backend.certIssuer	iface	set stsCertificateIssuer
 STS.Backend.certIssuer.pca	ptr	set *acmpca.InMemoryBackend
 STS.janitor	ptr	set *sts.Janitor

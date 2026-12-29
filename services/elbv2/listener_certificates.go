@@ -7,7 +7,7 @@ import (
 // validateCertificates checks every listener certificate's CertificateArn against
 // the wired CertificateResolver. Callers must hold b.mu. A nil certResolver (the
 // default) accepts every CertificateArn unvalidated.
-func (b *InMemoryBackend) validateCertificates(certs []Certificate) error {
+func (b *InMemoryBackend) validateCertificates(ownerARN string, certs []Certificate) error {
 	if b.certResolver == nil {
 		return nil
 	}
@@ -17,7 +17,7 @@ func (b *InMemoryBackend) validateCertificates(certs []Certificate) error {
 			continue
 		}
 
-		if !b.certResolver.ResolveCertificate(c.CertificateArn) {
+		if !b.certResolver.ResolveCertificate(ownerARN, c.CertificateArn) {
 			return fmt.Errorf("%w: %s", ErrCertificateNotFound, c.CertificateArn)
 		}
 	}
@@ -78,7 +78,7 @@ func (b *InMemoryBackend) AddListenerCertificates(listenerArn string, certs []Ce
 		return ErrListenerNotFound
 	}
 
-	if err := b.validateCertificates(certs); err != nil {
+	if err := b.validateCertificates(listenerArn, certs); err != nil {
 		return err
 	}
 
