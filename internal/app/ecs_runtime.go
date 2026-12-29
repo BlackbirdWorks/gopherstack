@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"strings"
 	"sync"
@@ -210,9 +211,20 @@ func wireECSRuntime(cli *CLI, byName map[string]service.Registerable) {
 		bk.SetEndpointURL(lambdaEndpointURL(cli.Lambda.DockerHost, cli.Port))
 
 		if os.Getenv("CONTAINER_RUNTIME") != string(container.RuntimeKubernetes) {
-			bk.SetHostCredentialsBase("http://" + net.JoinHostPort("127.0.0.1", strings.TrimPrefix(cli.Port, ":")))
+			bk.SetHostCredentialsBase(hostCredentialsBase(cli.Network.Host, cli.Port))
 		}
 	}
+}
+
+// hostCredentialsBase is the URL a host-network task reaches this server on: loopback for a wildcard listener,
+// otherwise the listener's own address.
+func hostCredentialsBase(listenHost, port string) string {
+	host := listenHost
+	if ip, err := netip.ParseAddr(listenHost); listenHost == "" || (err == nil && ip.IsUnspecified()) {
+		host = "127.0.0.1"
+	}
+
+	return "http://" + net.JoinHostPort(host, strings.TrimPrefix(port, ":"))
 }
 
 // registerECSTaskEndpoints serves the task-role credentials and task metadata v4 endpoints.

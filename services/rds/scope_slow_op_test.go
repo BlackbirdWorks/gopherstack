@@ -103,6 +103,11 @@ func TestSlowEngineOperationDoesNotBlockUnrelatedRequests(t *testing.T) {
 	require.NoError(t, err)
 	waitStatus(t, b, "slow", "available")
 
+	var releaseOnce sync.Once
+
+	release := func() { releaseOnce.Do(func() { close(rt.release) }) }
+	t.Cleanup(release)
+
 	rt.armed.Store(true)
 
 	snapshotDone := make(chan error, 1)
@@ -114,7 +119,13 @@ func TestSlowEngineOperationDoesNotBlockUnrelatedRequests(t *testing.T) {
 		snapshotDone <- serr
 	}()
 
-	<-rt.started
+	select {
+	case <-rt.started:
+	case serr := <-snapshotDone:
+		t.Fatalf("the snapshot finished before the dump started: %v", serr)
+	case <-time.After(30 * time.Second):
+		t.Fatal("the dump never started")
+	}
 
 	created := make(chan error, 1)
 
@@ -134,6 +145,6 @@ func TestSlowEngineOperationDoesNotBlockUnrelatedRequests(t *testing.T) {
 		t.Error("an unrelated CreateDBInstance is blocked behind a slow engine operation")
 	}
 
-	close(rt.release)
+	release()
 	assert.NoError(t, <-snapshotDone)
 }

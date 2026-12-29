@@ -21,7 +21,7 @@ func (b *InMemoryBackend) CreateDBClusterSnapshotAs(caller, snapshotID, clusterI
 	if clusterID == "" {
 		return nil, fmt.Errorf("%w: DBClusterIdentifier must not be empty", ErrInvalidParameter)
 	}
-	data, err := b.captureClusterData(clusterID)
+	data, err := b.forCaller(caller).captureClusterData(clusterID)
 	if err != nil {
 		return nil, err
 	}
@@ -33,6 +33,9 @@ func (b *InMemoryBackend) CreateDBClusterSnapshotAs(caller, snapshotID, clusterI
 	}
 	cluster, exists := b.clusterAsLocked(caller, normalizeID(clusterID))
 	if !exists {
+		return nil, fmt.Errorf("%w: cluster %s not found", ErrClusterNotFound, clusterID)
+	}
+	if !data.boundTo(cluster.ClusterCreateTime) {
 		return nil, fmt.Errorf("%w: cluster %s not found", ErrClusterNotFound, clusterID)
 	}
 	snap := b.newManualClusterSnapshotLocked(snapshotID, cluster)

@@ -395,16 +395,18 @@ func TestSplitContainerRef(t *testing.T) {
 	}
 }
 
-func TestKubernetesRuntime_LaunchPodPullSecretFailure(t *testing.T) {
+func TestKubernetesRuntime_LaunchPodFailureKeepsExistingPod(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name         string
 		preexisting  bool
+		collide      bool
 		wantPullKept bool
 	}{
 		{name: "create fails removes env secret"},
 		{name: "already exists keeps foreign pull secret", preexisting: true, wantPullKept: true},
+		{name: "pod name collision keeps the running pod", collide: true},
 	}
 
 	for _, tt := range tests {
@@ -414,11 +416,15 @@ func TestKubernetesRuntime_LaunchPodPullSecretFailure(t *testing.T) {
 			rt, cs := newK8s(t, nil, container.KubernetesConfig{})
 			pullName := container.PullSecretName("ecs-abc")
 
+			_, err := cs.CoreV1().Pods(testNS).Create(t.Context(),
+				&corev1.Pod{Name: "ecs-abc", Namespace: testNS}, metav1.CreateOptions{})
+			require.NoError(t, err)
+
 			if tt.preexisting {
 				existing := &corev1.Secret{Name: pullName, Namespace: testNS}
-				_, err := cs.CoreV1().Secrets(testNS).Create(t.Context(), existing, metav1.CreateOptions{})
+				_, err = cs.CoreV1().Secrets(testNS).Create(t.Context(), existing, metav1.CreateOptions{})
 				require.NoError(t, err)
-			} else {
+			} else if !tt.collide {
 				cs.PrependReactor("create", "secrets",
 					func(action k8stesting.Action) (bool, runtime.Object, error) {
 						ca, ok := action.(k8stesting.CreateAction)
@@ -432,11 +438,14 @@ func TestKubernetesRuntime_LaunchPodPullSecretFailure(t *testing.T) {
 					})
 			}
 
-			_, err := rt.LaunchPod(t.Context(), container.PodLaunch{
+			_, err = rt.LaunchPod(t.Context(), container.PodLaunch{
 				Name: "ecs-abc", Spec: twoContainerSpec(),
 				Secret: map[string][]byte{"k": []byte("v")}, PullSecret: []byte(`{"auths":{}}`),
 			})
 			require.Error(t, err)
+
+			_, podErr := cs.CoreV1().Pods(testNS).Get(t.Context(), "ecs-abc", metav1.GetOptions{})
+			require.NoError(t, podErr, "a failed launch must not delete the pod that already holds the name")
 
 			_, envErr := cs.CoreV1().Secrets(testNS).Get(t.Context(), "ecs-abc", metav1.GetOptions{})
 			assert.True(t, apierrors.IsNotFound(envErr), "env secret must not be orphaned")

@@ -23,7 +23,7 @@ func (b *InMemoryBackend) CreateDBSnapshotAs(caller, snapshotID, instanceID stri
 		return nil, fmt.Errorf("%w: DBInstanceIdentifier is required", ErrInvalidParameter)
 	}
 
-	data, err := b.captureInstanceData(instanceID)
+	data, err := b.forCaller(caller).captureInstanceData(instanceID)
 	if err != nil {
 		return nil, err
 	}
@@ -37,6 +37,10 @@ func (b *InMemoryBackend) CreateDBSnapshotAs(caller, snapshotID, instanceID stri
 
 	inst, exists := b.instanceAsLocked(caller, normalizeID(instanceID))
 	if !exists {
+		return nil, fmt.Errorf("%w: instance %s not found", ErrInstanceNotFound, instanceID)
+	}
+
+	if !data.boundTo(inst.InstanceCreateTime) {
 		return nil, fmt.Errorf("%w: instance %s not found", ErrInstanceNotFound, instanceID)
 	}
 

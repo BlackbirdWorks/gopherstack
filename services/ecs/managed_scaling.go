@@ -406,6 +406,7 @@ func (b *InMemoryBackend) placeAwaitingTasks() {
 				continue
 			}
 
+			td = effectiveTaskDefinition(td, task.Overrides)
 			clusterName := clusterKey(task.ClusterArn)
 			svc, _ := strings.CutPrefix(task.Group, "service:")
 

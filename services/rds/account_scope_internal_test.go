@@ -118,6 +118,13 @@ func TestForeignCallerBackendOpsReportNotFound(t *testing.T) {
 			}},
 	}
 
+	t.Cleanup(func() {
+		_, err := b.forCaller(scopeOwner).DescribeDBInstances("scoped-inst")
+		assert.NoError(t, err)
+		assert.Empty(t, b.ListTagsForResource(b.rdsARN(arnTypeInstance, "scoped-inst")),
+			"foreign calls changed nothing")
+	})
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -125,14 +132,6 @@ func TestForeignCallerBackendOpsReportNotFound(t *testing.T) {
 			require.ErrorIs(t, tt.call(b.forCaller(scopeForeign)), tt.wantErr)
 		})
 	}
-
-	t.Run("foreign calls changed nothing", func(t *testing.T) {
-		t.Parallel()
-
-		_, err := b.forCaller(scopeOwner).DescribeDBInstances("scoped-inst")
-		require.NoError(t, err)
-		require.Empty(t, b.ListTagsForResource(b.rdsARN(arnTypeInstance, "scoped-inst")))
-	})
 }
 
 func TestOwnerBackendOpsStillWork(t *testing.T) {
@@ -203,6 +202,130 @@ func TestSnapshotReferenceVisibility(t *testing.T) {
 			}
 
 			require.NoError(t, rerr)
+		})
+	}
+}
+
+func TestCreateInstanceNeedsVisibleCluster(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr error
+		name    string
+		caller  string
+		cluster string
+	}{
+		{name: "absent cluster", caller: scopeOwner, cluster: "no-such-cluster", wantErr: ErrClusterNotFound},
+		{name: "foreign cluster", caller: scopeForeign, cluster: "scoped-cluster", wantErr: ErrClusterNotFound},
+		{name: "own cluster", caller: scopeOwner, cluster: "scoped-cluster"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := newScopedBackend(t)
+
+			_, err := b.forCaller(tt.caller).CreateDBInstance(
+				"member", "aurora-postgresql", "db.r5.large", "", "admin", "", 1,
+				DBInstanceOptions{
+					CallerAccount: tt.caller, DBClusterIdentifier: tt.cluster, MasterUserPassword: "Passw0rd!x",
+				},
+			)
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+
+				_, descErr := b.DescribeDBInstances("member")
+				require.ErrorIs(t, descErr, ErrInstanceNotFound, "a rejected create must store nothing")
+
+				return
+			}
+
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestCapturedDataIsBoundToItsSource(t *testing.T) {
+	t.Parallel()
+
+	b := newScopedBackend(t)
+	owner := b.forCaller(scopeOwner)
+
+	instData, err := owner.captureInstanceData("scoped-inst")
+	require.NoError(t, err)
+	require.False(t, instData.source.IsZero())
+
+	clusterData, err := owner.captureClusterData("scoped-cluster")
+	require.NoError(t, err)
+	require.False(t, clusterData.source.IsZero())
+
+	foreign, err := b.forCaller(scopeForeign).captureInstanceData("scoped-inst")
+	require.NoError(t, err)
+	assert.True(t, foreign.source.IsZero(), "another account's instance is not captured")
+
+	_, err = owner.DeleteDBInstance("scoped-inst")
+	require.NoError(t, err)
+
+	_, err = b.forCaller(scopeForeign).CreateDBInstance("scoped-inst", "postgres", "db.t3.micro", "", "admin", "", 20,
+		DBInstanceOptions{CallerAccount: scopeForeign, MasterUserPassword: "Passw0rd!x"})
+	require.NoError(t, err)
+
+	_, err = b.forCaller(scopeForeign).deleteDBInstanceLocked("scoped-inst", false, "stale-final", false, instData)
+	require.ErrorIs(t, err, ErrInstanceNotFound, "data captured from the earlier instance must not reach the new one")
+
+	_, err = b.DescribeDBInstances("scoped-inst")
+	require.NoError(t, err, "the replacement instance survives the rejected delete")
+}
+
+func TestApplyMaintenanceActionOnlyConsumesTheNamedResourcesAction(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		ref     func(b *InMemoryBackend) string
+		wantErr error
+		name    string
+	}{
+		{name: "instance arn of another account", wantErr: ErrResourceNotFound,
+			ref: func(b *InMemoryBackend) string { return b.rdsARN(arnTypeInstance, "shared") }},
+		{name: "own cluster arn leaves the instance action",
+			ref: func(b *InMemoryBackend) string { return b.rdsARN(arnTypeCluster, "shared") }},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := NewInMemoryBackend("000000000000", "us-east-1")
+			t.Cleanup(b.Close)
+
+			inst, err := b.forCaller(scopeOwner).CreateDBInstance(
+				"shared", "postgres", "db.t3.micro", "", "admin", "", 20,
+				DBInstanceOptions{CallerAccount: scopeOwner, MasterUserPassword: "Passw0rd!x"},
+			)
+			require.NoError(t, err)
+
+			_, err = b.forCaller(scopeForeign).CreateDBCluster("shared", "aurora-postgresql", "admin", "", "", 0, nil,
+				DBClusterOptions{CallerAccount: scopeForeign, MasterUserPassword: "Passw0rd!x"})
+			require.NoError(t, err)
+
+			b.mu.Lock("test")
+			stored, _ := b.instanceUnscopedLocked(inst.DBInstanceIdentifier)
+			b.registerDBUpgradeActionLocked(stored)
+			b.mu.Unlock()
+
+			foreign := b.forCaller(scopeForeign)
+			_, err = foreign.ApplyPendingMaintenanceAction(tt.ref(b), pendingActionDBUpgrade, "immediate")
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+
+			assert.Len(t, b.DescribePendingMaintenanceActions(b.rdsARN(arnTypeInstance, "shared")), 1,
+				"the other account's instance action is still pending")
 		})
 	}
 }

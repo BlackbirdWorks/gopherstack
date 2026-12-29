@@ -19,7 +19,7 @@ func rdsUnscopedAllowed() []string {
 	return []string{
 		"DeleteDBClusterWithOptions", "ModifyDBClusterEndpoint", "PromoteReadReplica", "PromoteReadReplicaDBCluster",
 		"RestoreDBClusterFromS3", "RestoreDBClusterFromSnapshot", "RestoreDBClusterToPointInTime",
-		"RestoreDBInstanceFromS3", "RestoreDBInstanceToPointInTime", "cancelPauseLocked", "captureInstanceData",
+		"RestoreDBInstanceFromS3", "RestoreDBInstanceToPointInTime", "cancelPauseLocked",
 		"cascadeInstanceParameterGroupLocked", "checkNewClusterLocked", "checkNewInstanceIDLocked",
 		"checkNewInstanceLocked", "deleteDBInstanceLocked", "detachClusterReplicaLocked", "endpointMembersLocked",
 		"execPause", "execResume", "executeGroupRestore", "fillIAMTarget", "finalTenantSnapshotLocked",

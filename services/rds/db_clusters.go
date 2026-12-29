@@ -340,6 +340,13 @@ func (b *InMemoryBackend) DeleteDBCluster(id string) (*DBCluster, error) {
 	return b.DeleteDBClusterWithOptions(id, true, "", true)
 }
 
+// boundClusterLocked is the caller-visible cluster id, found only if d was captured from that same cluster.
+func (b *InMemoryBackend) boundClusterLocked(id string, d engineData) (*DBCluster, bool) {
+	c, found := b.clusterLocked(normalizeID(id))
+
+	return c, found && d.boundTo(c.ClusterCreateTime)
+}
+
 // DeleteDBClusterWithOptions removes the DB cluster with the given identifier,
 // honoring the AWS DeleteDBCluster parameter contract:
 //   - SkipFinalSnapshot=false (the AWS default) requires a non-empty
@@ -361,7 +368,7 @@ func (b *InMemoryBackend) DeleteDBClusterWithOptions(
 	// Resolve the target cluster before validating the snapshot parameter
 	// combination, matching AWS's behavior of returning DBClusterNotFoundFault
 	// for a nonexistent cluster even when the snapshot params are also invalid.
-	cluster, exists := b.clusterLocked(normalizeID(id))
+	cluster, exists := b.boundClusterLocked(id, final)
 	if !exists {
 		return nil, fmt.Errorf("%w: cluster %s not found", ErrClusterNotFound, id)
 	}

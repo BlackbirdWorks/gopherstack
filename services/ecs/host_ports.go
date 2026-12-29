@@ -268,6 +268,12 @@ func (b *InMemoryBackend) releaseTaskHostPortsLocked(clusterName string, task *T
 
 	task.HostPortsReleased = true
 
+	if td, err := b.findTaskDefinitionLocked(task.TaskDefinitionArn); err == nil {
+		if mode := effectiveEC2NetworkMode(td.NetworkMode); mode != networkModeBridge && mode != networkModeHost {
+			return
+		}
+	}
+
 	ci, found := b.containerInstances.Get(scopedKey(clusterName, task.ContainerInstanceArn))
 	if !found || ci.AllocatedPorts == nil {
 		return

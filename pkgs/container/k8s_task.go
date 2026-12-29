@@ -154,7 +154,7 @@ func (r *KubernetesRuntime) LaunchPod(ctx context.Context, l PodLaunch) (*corev1
 		}
 
 		if _, err := secrets.Create(ctx, sec, metav1.CreateOptions{}); err != nil {
-			_ = r.DeletePod(context.WithoutCancel(ctx), l.Name, madeSecrets...)
+			_ = r.deleteSecrets(context.WithoutCancel(ctx), madeSecrets)
 
 			return nil, fmt.Errorf("create pull secret %q: %w", sec.Name, err)
 		}
@@ -162,8 +162,14 @@ func (r *KubernetesRuntime) LaunchPod(ctx context.Context, l PodLaunch) (*corev1
 		madeSecrets = append(madeSecrets, sec.Name)
 	}
 
+	podMade := false
+
 	cleanup := func(cause error) error {
-		_ = r.DeletePod(context.WithoutCancel(ctx), l.Name, madeSecrets...)
+		if podMade {
+			_ = r.DeletePod(context.WithoutCancel(ctx), l.Name, madeSecrets...)
+		} else {
+			_ = r.deleteSecrets(context.WithoutCancel(ctx), madeSecrets)
+		}
 
 		return cause
 	}
@@ -180,6 +186,8 @@ func (r *KubernetesRuntime) LaunchPod(ctx context.Context, l PodLaunch) (*corev1
 	if err != nil {
 		return nil, cleanup(fmt.Errorf("create pod %q: %w", l.Name, err))
 	}
+
+	podMade = true
 
 	if hasSecret {
 		if err = r.ownSecret(ctx, created, created.Name); err != nil {
@@ -229,9 +237,13 @@ func (r *KubernetesRuntime) ownSecret(ctx context.Context, pod *corev1.Pod, secr
 // DeletePod deletes the Pod, giving its containers their terminationGracePeriodSeconds, and waits until it is gone.
 // secrets names the Secrets LaunchPod created for it; only those are deleted. A missing Pod or Secret is not an error.
 func (r *KubernetesRuntime) DeletePod(ctx context.Context, name string, secrets ...string) error {
-	err := r.deletePod(ctx, name, nil)
+	return errors.Join(r.deletePod(ctx, name, nil), r.deleteSecrets(ctx, secrets))
+}
 
-	for _, sn := range secrets {
+func (r *KubernetesRuntime) deleteSecrets(ctx context.Context, names []string) error {
+	var err error
+
+	for _, sn := range names {
 		serr := r.cs.CoreV1().Secrets(r.ns).Delete(ctx, sn, metav1.DeleteOptions{})
 		if serr != nil && !apierrors.IsNotFound(serr) {
 			err = errors.Join(err, fmt.Errorf("delete secret %q: %w", sn, serr))

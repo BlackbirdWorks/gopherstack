@@ -542,3 +542,54 @@ func TestStartOnInstances_KeepsEarlierResultsOnLaterError(t *testing.T) {
 		})
 	}
 }
+
+func TestReleaseTaskHostPorts_OnlyForPortReservingModes(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		networkMode string
+		wantHeld    bool
+	}{
+		{name: "bridge releases", networkMode: networkModeBridge},
+		{name: "awsvpc keeps another task's reservation", networkMode: "awsvpc", wantHeld: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := NewInMemoryBackend("123456789012", "us-west-2", &tdCapturingRunner{})
+			t.Cleanup(b.Close)
+
+			ci, err := b.RegisterContainerInstance("default", "i-release")
+			require.NoError(t, err)
+
+			td, err := b.RegisterTaskDefinition(RegisterTaskDefinitionInput{
+				Family: "release-" + tt.networkMode, NetworkMode: tt.networkMode,
+				ContainerDefinitions: []ContainerDefinition{
+					{Name: "app", Image: "nginx", PortMappings: []PortMapping{{ContainerPort: 8080, HostPort: 8080}}},
+				},
+			})
+			require.NoError(t, err)
+
+			b.mu.Lock("test")
+			defer b.mu.Unlock()
+
+			stored, found := b.containerInstances.Get(scopedKey("default", ci.ContainerInstanceArn))
+			require.True(t, found)
+
+			key := hostPortKey(transportTCP, 8080)
+			stored.AllocatedPorts = map[string]bool{key: true}
+
+			b.releaseTaskHostPortsLocked("default", &Task{
+				TaskDefinitionArn: td.TaskDefinitionArn, ContainerInstanceArn: ci.ContainerInstanceArn,
+				Containers: []Container{{NetworkBindings: []NetworkBinding{
+					{HostPort: 8080, ContainerPort: 8080, Protocol: transportTCP},
+				}}},
+			})
+
+			assert.Equal(t, tt.wantHeld, stored.AllocatedPorts[key])
+		})
+	}
+}

@@ -77,6 +77,32 @@ func vpcSecurityGroupMemberships(ids []string) []VpcSecurityGroupMembership {
 // keep the locked region out of the parent's funlen count; the parent still
 // needs the endpoint afterward to register it with the DNS registrar (which
 // must happen without the lock held).
+// requireClusterLocked fails unless the caller can see the cluster an instance asks to join.
+func (b *InMemoryBackend) requireClusterLocked(id string) error {
+	if id == "" {
+		return nil
+	}
+
+	if _, found := b.clusterLocked(normalizeID(id)); !found {
+		return fmt.Errorf("%w: cluster %s not found", ErrClusterNotFound, id)
+	}
+
+	return nil
+}
+
+// joinClusterLocked lists instance id as a member of its cluster; a no-op for a standalone instance.
+func (b *InMemoryBackend) joinClusterLocked(clusterID, id string) {
+	cluster, found := b.clusterLocked(normalizeID(clusterID))
+	if !found {
+		return
+	}
+
+	cluster.DBClusterMembers = append(cluster.DBClusterMembers, DBClusterMember{
+		DBInstanceIdentifier: id,
+		IsClusterWriter:      len(cluster.DBClusterMembers) == 0,
+	})
+}
+
 func (b *InMemoryBackend) createDBInstanceLocked(
 	id, engine, instanceClass, dbName, masterUser, paramGroupName string,
 	allocatedStorage int,
@@ -88,6 +114,10 @@ func (b *InMemoryBackend) createDBInstanceLocked(
 	b.reconcileInstancesLocked()
 	dbiResourceID, err := b.checkNewInstanceLocked(id, opts.PinnedDbiResourceID, quota)
 	if err != nil {
+		return nil, err
+	}
+
+	if err = b.requireClusterLocked(opts.DBClusterIdentifier); err != nil {
 		return nil, err
 	}
 
@@ -162,15 +192,7 @@ func (b *InMemoryBackend) createDBInstanceLocked(
 	b.instances.Put(inst)
 	b.publishInstanceEventLocked(id, "DB instance created")
 
-	// If joining a cluster, add this instance to the cluster's member list.
-	if opts.DBClusterIdentifier != "" {
-		if cluster, exists := b.clusterLocked(normalizeID(opts.DBClusterIdentifier)); exists {
-			cluster.DBClusterMembers = append(cluster.DBClusterMembers, DBClusterMember{
-				DBInstanceIdentifier: id,
-				IsClusterWriter:      len(cluster.DBClusterMembers) == 0,
-			})
-		}
-	}
+	b.joinClusterLocked(opts.DBClusterIdentifier, id)
 	b.maybeRegisterAutomatedBackup(id, engine, port, allocatedStorage, opts)
 	if !b.provisionInstanceLocked(inst, opts.MasterUserPassword) {
 		b.instanceReadyAt[id] = time.Now().Add(instanceTransitionDelay)
@@ -322,6 +344,10 @@ func (b *InMemoryBackend) deleteDBInstanceLocked(
 	}
 
 	if !skipFinalSnapshot {
+		if !final.boundTo(inst.InstanceCreateTime) {
+			return nil, fmt.Errorf("%w: instance %s not found", ErrInstanceNotFound, id)
+		}
+
 		if _, snapExists := b.snapshots.Get(normalizeID(finalSnapshotID)); snapExists {
 			return nil, fmt.Errorf("%w: snapshot %s already exists", ErrSnapshotAlreadyExists, finalSnapshotID)
 		}

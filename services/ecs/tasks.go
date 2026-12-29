@@ -1231,6 +1231,10 @@ func validateRunTaskSize(td *TaskDefinition, input RunTaskInput, launchType stri
 		return err
 	}
 
+	if err := rejectNegativeContainerSizes(ov.ContainerOverrides); err != nil {
+		return err
+	}
+
 	cpu, memory := firstNonEmpty(ov.CPU, td.CPU), firstNonEmpty(ov.Memory, td.Memory)
 
 	if launchType == launchTypeFargate && (ov.CPU != "" || ov.Memory != "") {
@@ -1244,6 +1248,16 @@ func validateRunTaskSize(td *TaskDefinition, input RunTaskInput, launchType stri
 	if ov.Memory != "" || ov.CPU != "" || overridden {
 		if err := validateContainersWithinTask(cpu, memory, defs, ErrInvalidParameter); err != nil {
 			return err
+		}
+	}
+
+	return nil
+}
+
+func rejectNegativeContainerSizes(ovs []ContainerOverride) error {
+	for _, o := range ovs {
+		if (o.CPU != nil && *o.CPU < 0) || (o.Memory != nil && *o.Memory < 0) {
+			return fmt.Errorf("%w: container override %q has a negative cpu or memory", ErrInvalidParameter, o.Name)
 		}
 	}
 

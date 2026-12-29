@@ -5,6 +5,7 @@ DECLARE
   path text := '/s3/' || aws_commons._urlenc(bucket) || '/' || aws_commons._urlenc(file_path, true);
   opts text := aws_commons._copy_options(options, '(format text)');
   cols text := '';
+  sel text := '*';
   found text[];
   head record;
 BEGIN
@@ -25,10 +26,11 @@ BEGIN
     IF cardinality(found) <> cardinality(columns) THEN
       RAISE EXCEPTION 'column list does not match the columns of the target table' USING ERRCODE = '42703';
     END IF;
-    cols := '(' || array_to_string(found, ', ') || ')';
+    sel := array_to_string(found, ', ');
+    cols := '(' || sel || ')';
   END IF;
   DROP TABLE IF EXISTS pg_temp.gs_import_stage;
-  EXECUTE format('CREATE TEMP TABLE pg_temp.gs_import_stage (LIKE %s)', relid::regclass);
+  EXECUTE format('CREATE TEMP TABLE pg_temp.gs_import_stage AS SELECT %s FROM %s WITH NO DATA', sel, relid::regclass);
   GRANT SELECT ON pg_temp.gs_import_stage TO PUBLIC;
   EXECUTE format('COPY pg_temp.gs_import_stage %s FROM PROGRAM %L WITH %s', cols,
                  'perl -e "$GS_AWS_HELPER" raw GET ' || quote_literal(path), opts);

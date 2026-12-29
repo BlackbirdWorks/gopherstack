@@ -35,14 +35,16 @@ RETURNS TABLE (status int, executed_version text, log_result text, function_erro
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
 DECLARE
   cmd text;
+  tbl text := 'gs_call_' || replace(gen_random_uuid()::text, '-', '');
 BEGIN
-  CREATE TEMP TABLE IF NOT EXISTS pg_temp.gs_call_out (status int, v text, l text, e text, n text, b text);
-  TRUNCATE pg_temp.gs_call_out;
+  EXECUTE format('CREATE TEMP TABLE pg_temp.%I (status int, v text, l text, e text, n text, b text) ON COMMIT DROP', tbl);
   cmd := 'perl -e "$GS_AWS_HELPER" json ' || p_method || ' ' || quote_literal(p_path) || ' ' ||
          quote_literal(p_headers) || ' ' || quote_literal(coalesce(p_body, ''));
-  EXECUTE format('COPY pg_temp.gs_call_out FROM PROGRAM %L', cmd);
-  RETURN QUERY SELECT o.status, @extschema@._unb64(o.v), @extschema@._unb64(o.l), @extschema@._unb64(o.e),
-                      @extschema@._unb64(o.n), o.b FROM pg_temp.gs_call_out o;
+  EXECUTE format('COPY pg_temp.%I FROM PROGRAM %L', tbl, cmd);
+  RETURN QUERY EXECUTE format(
+    'SELECT o.status, @extschema@._unb64(o.v), @extschema@._unb64(o.l), @extschema@._unb64(o.e), '
+    || '@extschema@._unb64(o.n), o.b FROM pg_temp.%I o', tbl);
+  EXECUTE format('DROP TABLE pg_temp.%I', tbl);
 END
 $fn$;
 
@@ -64,12 +66,14 @@ CREATE FUNCTION @extschema@._copy_options(p_options text, p_default text) RETURN
 LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $fn$
 DECLARE
   o text := btrim(coalesce(nullif(btrim(p_options), ''), p_default));
+  inner_opts text;
+  opt constant text := '(format|delimiter|null|header|quote|escape|encoding)(\s+(''([^'']|'''')*''|[A-Za-z0-9_]+))?';
 BEGIN
-  IF position(chr(92) in o) > 0
-     OR regexp_replace(o, '''([^'']|'''')*''', '', 'g') ~ '[^A-Za-z0-9_ ,()]' THEN
+  inner_opts := CASE WHEN o ~ '^\(.*\)$' THEN btrim(substr(o, 2, length(o) - 2)) ELSE o END;
+  IF position(chr(92) in o) > 0 OR inner_opts !~* ('^' || opt || '(\s*,\s*' || opt || ')*$') THEN
     RAISE EXCEPTION 'invalid COPY options: %', o USING ERRCODE = '22023';
   END IF;
-  RETURN CASE WHEN left(o, 1) = '(' THEN o ELSE '(' || o || ')' END;
+  RETURN '(' || inner_opts || ')';
 END
 $fn$;
 
