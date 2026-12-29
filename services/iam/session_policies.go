@@ -26,9 +26,13 @@ func applyCallerSessionPolicies(
 	docs := p.SessionPolicies
 
 	for _, arn := range p.SessionPolicyArns {
-		doc := ""
+		doc, resolved := "", false
 		if l, ok := backend.(managedPolicyLookup); ok {
-			doc, _ = l.ManagedPolicyDocument(arn)
+			doc, resolved = l.ManagedPolicyDocument(arn)
+		}
+
+		if !resolved {
+			return requestDecision{reason: reasonImplicitDeny}
 		}
 
 		docs = append(slices.Clip(docs), doc)
@@ -105,11 +109,26 @@ func applySessionPolicies(
 		return dec
 	}
 
+	denied := false
+	out := requestDecision{reason: reasonImplicitDeny}
+
 	for _, doc := range docs {
 		res, match := ExplainPolicies([]string{doc}, action, resource, condCtx)
-		if res != EvalAllow {
-			return requestDecision{reason: reasonImplicitDeny, match: match, explicit: res == EvalExplicitDeny}
+		if res == EvalAllow {
+			continue
 		}
+
+		if res == EvalExplicitDeny {
+			return requestDecision{reason: reasonImplicitDeny, match: match, explicit: true}
+		}
+
+		if !denied {
+			denied, out.match = true, match
+		}
+	}
+
+	if denied {
+		return out
 	}
 
 	return dec

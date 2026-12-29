@@ -33,7 +33,7 @@ func (b *InMemoryBackend) GetBucketMetadataConfiguration(
 		return "", err
 	}
 
-	cfg, err := b.metadataConfigSnapshot(bucket, "GetBucketMetadataConfiguration")
+	cfg, err := b.metadataConfigView(bucket, "GetBucketMetadataConfiguration")
 	if err != nil {
 		return "", err
 	}
@@ -91,38 +91,30 @@ func (b *InMemoryBackend) CreateBucketMetadataTableConfiguration(
 	})
 }
 
-// MetadataTableARN returns the ARN of the V1 destination table, or "" when none is provisioned.
-func (b *InMemoryBackend) MetadataTableARN(ctx context.Context, bucketName string) (string, error) {
-	if b.metadataTables == nil {
-		return "", nil
-	}
-
-	b.metadataMu.Lock("MetadataTableARN")
+// MetadataTableConfiguration returns the V1 configuration with the ARN of its provisioned destination
+// table ("" when none is wired), both read under one lock so they describe the same configuration.
+func (b *InMemoryBackend) MetadataTableConfiguration(
+	ctx context.Context, bucketName string,
+) (string, string, error) {
+	b.metadataMu.Lock("MetadataTableConfiguration")
 	defer b.metadataMu.Unlock()
 
-	b.mu.RLock("MetadataTableARN")
-	bucket, err := b.getBucket(bucketName)
-	b.mu.RUnlock()
-
-	if err != nil {
-		return "", err
+	configXML, err := b.GetBucketMetadataTableConfiguration(ctx, bucketName)
+	if err != nil || b.metadataTables == nil {
+		return configXML, "", err
 	}
 
-	bucket.mu.RLock("MetadataTableARN")
-	v1 := bucket.MetadataTableConfig
-	bucket.mu.RUnlock()
-
-	arnStr, table, ok := metadataDestination(v1)
+	arnStr, table, ok := metadataDestination(configXML)
 	if !ok {
-		return "", nil
+		return configXML, "", nil
 	}
 
 	t, err := b.metadataTables.EnsureDestinationTable(ctx, arnStr, table)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 
-	return t.ARN, nil
+	return configXML, t.ARN, nil
 }
 
 // GetBucketMetadataTableConfiguration returns the metadata table configuration for a bucket.

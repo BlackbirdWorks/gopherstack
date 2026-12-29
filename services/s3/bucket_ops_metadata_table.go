@@ -113,6 +113,19 @@ type getBucketMetadataTableConfigurationResponse struct {
 	Status string `xml:"Status"`
 }
 
+// metadataTableConfiguration reads the configuration and its table ARN from one snapshot when the backend can.
+func (h *S3Handler) metadataTableConfiguration(ctx context.Context, bucket string) (string, string, error) {
+	if p, ok := h.Backend.(interface {
+		MetadataTableConfiguration(ctx context.Context, bucket string) (string, string, error)
+	}); ok {
+		return p.MetadataTableConfiguration(ctx, bucket)
+	}
+
+	configXML, err := h.Backend.GetBucketMetadataTableConfiguration(ctx, bucket)
+
+	return configXML, "", err
+}
+
 func (h *S3Handler) getBucketMetadataTableConfiguration(
 	ctx context.Context,
 	w http.ResponseWriter,
@@ -120,7 +133,7 @@ func (h *S3Handler) getBucketMetadataTableConfiguration(
 	bucket string,
 ) {
 	h.setOperation(ctx, "GetBucketMetadataTableConfiguration")
-	configXML, err := h.Backend.GetBucketMetadataTableConfiguration(ctx, bucket)
+	configXML, tableARN, err := h.metadataTableConfiguration(ctx, bucket)
 	if err != nil {
 		WriteError(ctx, w, r, err)
 
@@ -141,19 +154,8 @@ func (h *S3Handler) getBucketMetadataTableConfiguration(
 	resp.Result.S3TablesDestinationResult.TableArn = stored.S3TablesDestination.TableBucketArn +
 		"/table/aws_s3_metadata/" + stored.S3TablesDestination.TableName
 
-	if p, ok := h.Backend.(interface {
-		MetadataTableARN(ctx context.Context, bucket string) (string, error)
-	}); ok {
-		tableARN, arnErr := p.MetadataTableARN(ctx, bucket)
-		if arnErr != nil {
-			WriteError(ctx, w, r, arnErr)
-
-			return
-		}
-
-		if tableARN != "" {
-			resp.Result.S3TablesDestinationResult.TableArn = tableARN
-		}
+	if tableARN != "" {
+		resp.Result.S3TablesDestinationResult.TableArn = tableARN
 	}
 
 	httputils.WriteXML(ctx, w, http.StatusOK, resp)

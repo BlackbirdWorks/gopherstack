@@ -231,11 +231,14 @@ func (h *Handler) IAMConditionKeys(r *http.Request) map[string]string {
 		return nil
 	}
 
-	if r.Header.Get("X-Amz-Target") == targetCreateGrant {
+	switch r.Header.Get("X-Amz-Target") {
+	case targetCreateGrant:
 		return grantRequestKeys(&req)
+	case targetReEncrypt:
+		return nil
+	default:
+		return contextKeys(req.EncryptionContext)
 	}
-
-	return contextKeys(req.EncryptionContext)
 }
 
 // iamRequestBody is the part of a KMS request the IAM layer reads.
@@ -280,7 +283,10 @@ func grantRequestKeys(req *iamRequestBody) map[string]string {
 
 	keys := contextKeys(equals)
 	for k, v := range subset {
-		keys[encCtxKeyPrefix+strings.ToLower(k)] = v
+		name := encCtxKeyPrefix + strings.ToLower(k)
+		if _, pinned := keys[name]; !pinned {
+			keys[name] = v
+		}
 	}
 
 	ops := slices.Clone(req.Operations)

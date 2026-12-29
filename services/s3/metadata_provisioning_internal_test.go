@@ -3,6 +3,7 @@ package s3
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -34,6 +35,7 @@ type recordingProvisioner struct {
 	tables       map[string]bool
 	gate         chan struct{}
 	entered      chan struct{}
+	failOn       string
 	mu           sync.Mutex
 	releaseCalls int
 }
@@ -61,6 +63,12 @@ func (p *recordingProvisioner) ensure(key, arnStr string) (MetadataTable, error)
 	}
 
 	p.mu.Lock()
+	if p.failOn != "" && strings.HasSuffix(key, "|"+p.failOn) {
+		p.mu.Unlock()
+
+		return MetadataTable{}, errProvisionFailed
+	}
+
 	p.tables[key] = true
 	p.mu.Unlock()
 
@@ -156,7 +164,7 @@ func TestMetadataTableConfigurationProvisionsDestination(t *testing.T) {
 				return
 			}
 
-			arnStr, err := b.MetadataTableARN(t.Context(), "v1bucket")
+			_, arnStr, err := b.MetadataTableConfiguration(t.Context(), "v1bucket")
 			require.NoError(t, err)
 			assert.Equal(t, "arn:aws:s3tables:us-east-1:000000000000:bucket/dest/table/real-meta", arnStr)
 
@@ -273,4 +281,131 @@ func TestMetadataProvisioningSerializesWithDeletion(t *testing.T) {
 	wg.Wait()
 
 	assert.Zero(t, p.tableCount(), "no table survives the deletion")
+}
+
+const v2InventoryXML = `<MetadataConfiguration><JournalTableConfiguration><RecordExpiration>` +
+	`<Expiration>DISABLED</Expiration></RecordExpiration></JournalTableConfiguration>` +
+	`<InventoryTableConfiguration><ConfigurationState>ENABLED</ConfigurationState>` +
+	`</InventoryTableConfiguration></MetadataConfiguration>`
+
+func TestPartiallyProvisionedMetadataStaysTracked(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		releaseErr error
+		name       string
+		wantTables int
+		wantStored bool
+	}{
+		{name: "partial tables are released"},
+		{
+			name: "failed release keeps the configuration", releaseErr: errProvisionFailed,
+			wantTables: 1, wantStored: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b, p := newProvisionedBackend(t, "partial")
+			p.failOn = "inventory"
+			p.releaseErr = tt.releaseErr
+
+			err := b.CreateBucketMetadataConfiguration(t.Context(), "partial", v2InventoryXML)
+			require.ErrorIs(t, err, errProvisionFailed)
+			assert.Equal(t, tt.wantTables, p.tableCount())
+
+			bk, _ := b.buckets.Get("partial")
+			assert.Equal(t, tt.wantStored, bk.MetadataConfig != "")
+
+			p.releaseErr = nil
+			_, err = b.DeleteBucket(t.Context(), &sdk_s3.DeleteBucketInput{Bucket: aws.String("partial")})
+			require.NoError(t, err)
+			assert.Zero(t, p.tableCount(), "deleting the bucket leaves no table behind")
+		})
+	}
+}
+
+func TestReplacingV1DestinationReleasesTheOldOne(t *testing.T) {
+	t.Parallel()
+
+	const (
+		other = `<MetadataTableConfiguration><S3TablesDestination>` +
+			`<TableBucketArn>arn:aws:s3tables:us-east-1:000000000000:bucket/dest2</TableBucketArn>` +
+			`<TableName>meta2</TableName></S3TablesDestination></MetadataTableConfiguration>`
+	)
+
+	tests := []struct {
+		releaseErr error
+		name       string
+		second     string
+		wantTables int
+		wantErr    bool
+	}{
+		{name: "same destination", second: v1ConfigXML, wantTables: 1},
+		{name: "new destination", second: other, wantTables: 1},
+		{name: "release failure keeps the old destination", second: other, releaseErr: errProvisionFailed,
+			wantTables: 1, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b, p := newProvisionedBackend(t, "swap")
+			require.NoError(t, b.CreateBucketMetadataTableConfiguration(t.Context(), "swap", v1ConfigXML))
+
+			p.releaseErr = tt.releaseErr
+			err := b.CreateBucketMetadataTableConfiguration(t.Context(), "swap", tt.second)
+			assert.Equal(t, tt.wantErr, err != nil)
+			assert.Equal(t, tt.wantTables, p.tableCount())
+
+			p.releaseErr = nil
+			require.NoError(t, b.DeleteBucketMetadataTableConfiguration(t.Context(), "swap"))
+			assert.Zero(t, p.tableCount(), "deleting the configuration leaves no destination table")
+		})
+	}
+}
+
+func TestMetadataTableConfigurationIsOneSnapshot(t *testing.T) {
+	t.Parallel()
+
+	const second = `<MetadataTableConfiguration><S3TablesDestination>` +
+		`<TableBucketArn>arn:aws:s3tables:us-east-1:000000000000:bucket/dest2</TableBucketArn>` +
+		`<TableName>meta2</TableName></S3TablesDestination></MetadataTableConfiguration>`
+
+	b, p := newProvisionedBackend(t, "snap")
+	require.NoError(t, b.CreateBucketMetadataTableConfiguration(t.Context(), "snap", v1ConfigXML))
+
+	p.mu.Lock()
+	p.gate, p.entered = make(chan struct{}), make(chan struct{})
+	entered, gate := p.entered, p.gate
+	p.mu.Unlock()
+
+	var (
+		wg            sync.WaitGroup
+		gotXML, gotTA string
+		getErr        error
+	)
+
+	wg.Go(func() {
+		gotXML, gotTA, getErr = b.MetadataTableConfiguration(t.Context(), "snap")
+	})
+
+	<-entered
+
+	wg.Go(func() {
+		_ = b.CreateBucketMetadataTableConfiguration(t.Context(), "snap", second)
+	})
+
+	require.Eventually(t, func() bool { return b.metadataMu.WriteWaiters() == 1 }, eventuallyWait, eventuallyTick,
+		"the replacement waits for the read in flight")
+
+	close(gate)
+	wg.Wait()
+
+	require.NoError(t, getErr)
+	assert.Equal(t, v1ConfigXML, gotXML)
+	assert.Contains(t, gotTA, "/dest/", "the ARN describes the configuration that was returned")
 }

@@ -30,16 +30,16 @@ func (b *InMemoryBackend) SetMetadataTableProvisioner(p MetadataTableProvisioner
 	b.metadataTables = p
 }
 
-type metadataConfigSnapshot struct {
+type metadataConfigView struct {
 	region, account, create, inventory, journal, annotation, destination string
 }
 
-func (b *InMemoryBackend) metadataConfigSnapshot(bucket *StoredBucket, op string) (metadataConfigSnapshot, error) {
+func (b *InMemoryBackend) metadataConfigView(bucket *StoredBucket, op string) (metadataConfigView, error) {
 	bucket.mu.RLock(op)
 	defer bucket.mu.RUnlock()
 
 	if bucket.MetadataConfig == "" {
-		return metadataConfigSnapshot{}, ErrNoMetadataConfig
+		return metadataConfigView{}, ErrNoMetadataConfig
 	}
 
 	account := bucket.OwnerAccountID
@@ -47,7 +47,7 @@ func (b *InMemoryBackend) metadataConfigSnapshot(bucket *StoredBucket, op string
 		account = mockAccountID
 	}
 
-	return metadataConfigSnapshot{
+	return metadataConfigView{
 		region:      bucket.Region,
 		account:     account,
 		create:      bucket.MetadataConfig,
@@ -59,7 +59,7 @@ func (b *InMemoryBackend) metadataConfigSnapshot(bucket *StoredBucket, op string
 }
 
 // wantedMetadataTables lists the tables the effective configuration keeps.
-func wantedMetadataTables(cfg metadataConfigSnapshot) []string {
+func wantedMetadataTables(cfg metadataConfigView) []string {
 	var body metadataConfigBodyXML
 	if xml.Unmarshal([]byte(cfg.create), &body) != nil {
 		return nil
@@ -86,7 +86,7 @@ func wantedMetadataTables(cfg metadataConfigSnapshot) []string {
 
 // ensureMetadataTables provisions the wanted tables; nil without a wired provisioner or any table.
 func (b *InMemoryBackend) ensureMetadataTables(
-	ctx context.Context, bucketName string, cfg metadataConfigSnapshot,
+	ctx context.Context, bucketName string, cfg metadataConfigView,
 ) (*metadataTables, error) {
 	if b.metadataTables == nil {
 		return nil, nil //nolint:nilnil // no provisioner: the caller renders the deterministic result
@@ -152,7 +152,7 @@ func (b *InMemoryBackend) provisionMetadataTables(ctx context.Context, bucketNam
 		}
 	}
 
-	cfg, err := b.metadataConfigSnapshot(bucket, "provisionMetadataTables")
+	cfg, err := b.metadataConfigView(bucket, "provisionMetadataTables")
 	if errors.Is(err, ErrNoMetadataConfig) {
 		return nil
 	}
@@ -190,7 +190,8 @@ func (bk *StoredBucket) setMetadataState(s metadataState) {
 }
 
 // changeMetadata applies mutate to the bucket's metadata configuration and provisions its tables as one
-// step; a provisioning failure restores the previous configuration.
+// step. A replaced V1 destination is released first, and a provisioning failure restores the previous
+// configuration, releasing tables a first-time configuration left behind.
 func (b *InMemoryBackend) changeMetadata(
 	ctx context.Context, op, bucketName string, mutate func(*StoredBucket),
 ) error {
@@ -208,9 +209,10 @@ func (b *InMemoryBackend) changeMetadata(
 	bucket.mu.Lock(op)
 	prev := bucket.metadataState()
 	mutate(bucket)
+	next := bucket.metadataState()
 	bucket.mu.Unlock()
 
-	if err = b.provisionMetadataTables(ctx, bucketName); err != nil {
+	if err = b.releaseSupersededDestination(ctx, prev, next); err != nil {
 		bucket.mu.Lock(op)
 		bucket.setMetadataState(prev)
 		bucket.mu.Unlock()
@@ -218,7 +220,50 @@ func (b *InMemoryBackend) changeMetadata(
 		return err
 	}
 
+	if err = b.provisionMetadataTables(ctx, bucketName); err != nil {
+		b.rollbackMetadata(ctx, op, bucket, prev)
+
+		return err
+	}
+
 	return nil
+}
+
+// releaseSupersededDestination releases the V1 destination a change replaces.
+func (b *InMemoryBackend) releaseSupersededDestination(ctx context.Context, prev, next metadataState) error {
+	if b.metadataTables == nil || prev.table == "" || prev.table == next.table {
+		return nil
+	}
+
+	oldARN, oldTable, ok := metadataDestination(prev.table)
+	if !ok {
+		return nil
+	}
+
+	if newARN, newTable, newOK := metadataDestination(next.table); newOK && newARN == oldARN && newTable == oldTable {
+		return nil
+	}
+
+	return b.metadataTables.ReleaseDestinationTable(ctx, oldARN, oldTable)
+}
+
+// rollbackMetadata restores prev after a failed change. A bucket that had no configuration has nothing
+// legitimate to keep, so its partially provisioned tables are released; if that fails the new configuration
+// stays so deletion can retry the release.
+func (b *InMemoryBackend) rollbackMetadata(ctx context.Context, op string, bucket *StoredBucket, prev metadataState) {
+	if b.metadataTables != nil && prev.config == "" && prev.table == "" {
+		bucket.mu.RLock(op)
+		region, name, v1 := bucket.Region, bucket.Name, bucket.MetadataTableConfig
+		bucket.mu.RUnlock()
+
+		if err := b.releaseMetadata(ctx, region, name, v1); err != nil {
+			return
+		}
+	}
+
+	bucket.mu.Lock(op)
+	bucket.setMetadataState(prev)
+	bucket.mu.Unlock()
 }
 
 // releaseMetadata removes the V2 tables and, when v1 names one, its destination table. Callers hold metadataMu.

@@ -122,6 +122,13 @@ func TestGrantCreateGrantStaysWithinParent(t *testing.T) {
 			want:   http.StatusOK,
 		},
 		{
+			name: "child equals contradicts the parent subset", ops: []string{"CreateGrant", "Encrypt"},
+			parent: &kms.GrantConstraints{EncryptionContextSubset: map[string]string{"a": "1"}},
+			child: `"Operations":["Encrypt"],"Constraints":{"EncryptionContextEquals":{"a":"2"},` +
+				`"EncryptionContextSubset":{"a":"1"}}`,
+			want: http.StatusBadRequest, wantErr: "AccessDeniedException",
+		},
+		{
 			name: "child loosens the constraint value", ops: []string{"CreateGrant", "Encrypt"},
 			parent: &kms.GrantConstraints{EncryptionContextSubset: map[string]string{"a": "1"}},
 			child:  `"Operations":["Encrypt"],"Constraints":{"EncryptionContextSubset":{"a":"2"}}`,
@@ -168,4 +175,52 @@ func TestGrantEncryptionContextConstraintSkipsContextFreeOperations(t *testing.T
 
 	assert.Equal(t, http.StatusOK, status)
 	assert.Empty(t, errType)
+}
+
+func TestGrantReEncryptIgnoresTopLevelEncryptionContext(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		encCtx  map[string]string
+		name    string
+		body    string
+		wantErr string
+		want    int
+	}{
+		{name: "stray top-level context", body: `"EncryptionContext":{"a":"1"},`,
+			want: http.StatusBadRequest, wantErr: "AccessDeniedException"},
+		{name: "real source and destination contexts", want: http.StatusOK,
+			encCtx: map[string]string{"a": "1"},
+			body:   `"SourceEncryptionContext":{"a":"1"},"DestinationEncryptionContext":{"a":"1"},`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := kms.NewInMemoryBackend()
+			h := kms.NewHandler(b)
+			srcArn, dstArn := newGrantKey(t, b), newGrantKey(t, b)
+			subset := &kms.GrantConstraints{EncryptionContextSubset: map[string]string{"a": "1"}}
+
+			enc, err := b.Encrypt(t.Context(), &kms.EncryptInput{
+				KeyID: srcArn, Plaintext: []byte("hi"), EncryptionContext: tt.encCtx,
+			})
+			require.NoError(t, err)
+
+			for key, op := range map[string]string{srcArn: "ReEncryptFrom", dstArn: "ReEncryptTo"} {
+				_, err = b.CreateGrant(t.Context(), &kms.CreateGrantInput{
+					KeyID: key, GranteePrincipal: grantGranteeArn, Operations: []string{op}, Constraints: subset,
+				})
+				require.NoError(t, err)
+			}
+
+			payload := `{` + tt.body + `"SourceKeyId":"` + srcArn + `","DestinationKeyId":"` + dstArn +
+				`","CiphertextBlob":"` + base64.StdEncoding.EncodeToString(enc.CiphertextBlob) + `"}`
+			status, errType := callGrantServer(t, newGrantServer(t, b, h), "ReEncrypt", payload)
+
+			assert.Equal(t, tt.want, status)
+			assert.Equal(t, tt.wantErr, errType)
+		})
+	}
 }

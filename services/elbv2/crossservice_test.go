@@ -304,6 +304,65 @@ func TestModifyListener_CertificateResolver(t *testing.T) {
 	assert.True(t, resolver.isInUseBy(certB, listenerArn), "swapping to certB must mark it")
 }
 
+func TestModifyListener_RejectedCertificateLeavesListenerUnchanged(t *testing.T) {
+	t.Parallel()
+
+	const (
+		certA = "arn:aws:acm:us-east-1:123456789012:certificate/a"
+		certC = "arn:aws:acm:us-east-1:123456789012:certificate/unknown"
+	)
+
+	tests := []struct {
+		name string
+		cert string
+		port int32
+		want int32
+	}{
+		{name: "unknown certificate keeps port", cert: certC, port: 8443, want: 443},
+		{name: "known certificate moves port", cert: certA, port: 8443, want: 8443},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			backend := newCrossServiceHandler(t)
+			backend.SetCertificateResolver(newFakeCertResolver(certA))
+			client := newTestELBv2Client(t, elbv2.NewHandler(backend))
+			ctx := t.Context()
+
+			lbArn := mustCreateALBListenerFixture(t, client, "lb-modify-atomic")
+
+			created, err := client.CreateListener(ctx, &elbv2sdk.CreateListenerInput{
+				LoadBalancerArn: aws.String(lbArn),
+				Protocol:        elbv2types.ProtocolEnumHttps,
+				Port:            aws.Int32(443),
+				Certificates:    []elbv2types.Certificate{{CertificateArn: aws.String(certA)}},
+				DefaultActions: []elbv2types.Action{{
+					Type:                elbv2types.ActionTypeEnumFixedResponse,
+					FixedResponseConfig: &elbv2types.FixedResponseActionConfig{StatusCode: aws.String("200")},
+				}},
+			})
+			require.NoError(t, err)
+
+			arnStr := aws.ToString(created.Listeners[0].ListenerArn)
+
+			_, _ = client.ModifyListener(ctx, &elbv2sdk.ModifyListenerInput{
+				ListenerArn:  aws.String(arnStr),
+				Port:         aws.Int32(tt.port),
+				Certificates: []elbv2types.Certificate{{CertificateArn: aws.String(tt.cert)}},
+			})
+
+			got, err := client.DescribeListeners(ctx, &elbv2sdk.DescribeListenersInput{
+				ListenerArns: []string{arnStr},
+			})
+			require.NoError(t, err)
+			require.Len(t, got.Listeners, 1)
+			assert.Equal(t, tt.want, aws.ToInt32(got.Listeners[0].Port))
+		})
+	}
+}
+
 func TestAddRemoveListenerCertificates_CertificateResolver(t *testing.T) {
 	t.Parallel()
 
