@@ -18,33 +18,42 @@ func TestListOfferings_RealClient_Filters(t *testing.T) {
 		input   medialivesdk.ListOfferingsInput
 		wantIDs []string
 	}{
-		{name: "none", input: medialivesdk.ListOfferingsInput{}, wantIDs: []string{"87654321", "12345678", "11223344"}},
+		{
+			name:    "none",
+			input:   medialivesdk.ListOfferingsInput{},
+			wantIDs: []string{"87654321", "12345678", "11223344", "87654322", "12345679", "11223345"},
+		},
 		{
 			name:    "codec hevc",
 			input:   medialivesdk.ListOfferingsInput{Codec: aws.String("HEVC")},
-			wantIDs: []string{"12345678"},
+			wantIDs: []string{"12345678", "12345679"},
 		},
 		{
 			name:    "resource type input",
 			input:   medialivesdk.ListOfferingsInput{ResourceType: aws.String("INPUT")},
-			wantIDs: []string{"11223344"},
+			wantIDs: []string{"11223344", "11223345"},
 		},
 		{
 			name: "bitrate and framerate",
 			input: medialivesdk.ListOfferingsInput{
 				MaximumBitrate: aws.String("MAX_20_MBPS"), ResourceType: aws.String("OUTPUT"),
 			},
-			wantIDs: []string{"87654321"},
+			wantIDs: []string{"87654321", "87654322"},
 		},
 		{
 			name:    "duration match",
 			input:   medialivesdk.ListOfferingsInput{Duration: aws.String("12")},
+			wantIDs: []string{"87654321", "12345678", "11223344", "87654322", "12345679", "11223345"},
+		},
+		{
+			name:    "channel class standard",
+			input:   medialivesdk.ListOfferingsInput{ChannelClass: aws.String("STANDARD")},
 			wantIDs: []string{"87654321", "12345678", "11223344"},
 		},
 		{
-			name:    "channel class has no match",
-			input:   medialivesdk.ListOfferingsInput{ChannelClass: aws.String("STANDARD")},
-			wantIDs: []string{},
+			name:    "channel class single pipeline",
+			input:   medialivesdk.ListOfferingsInput{ChannelClass: aws.String("SINGLE_PIPELINE")},
+			wantIDs: []string{"87654322", "12345679", "11223345"},
 		},
 		{
 			name:    "duration miss",

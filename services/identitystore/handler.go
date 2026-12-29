@@ -244,8 +244,27 @@ var identityStoreDispatch = map[string]func(*Handler, context.Context, *echo.Con
 	opUpdateIdentityStore:           (*Handler).handleUpdateIdentityStore,
 }
 
+func (h *Handler) sourceAllowed(ctx context.Context, c *echo.Context, body []byte) bool {
+	var req struct {
+		IdentityStoreID string `json:"IdentityStoreId"`
+	}
+	if json.Unmarshal(body, &req, jsonx.V1()) != nil || req.IdentityStoreID == "" {
+		return true
+	}
+
+	cfg := h.Backend.NetworkConfigurationFor(ctx, req.IdentityStoreID)
+	ip, _ := clientIP(c.Request().RemoteAddr)
+
+	return cfg.permits(ip)
+}
+
 func (h *Handler) dispatch(ctx context.Context, c *echo.Context, op string, body []byte) error {
 	if fn, ok := identityStoreDispatch[op]; ok {
+		if op != opListIdentityStores && !h.sourceAllowed(ctx, c, body) {
+			return h.writeError(c, http.StatusForbidden, "AccessDeniedException",
+				"the request source is not permitted by the identity store network configuration")
+		}
+
 		if strings.HasPrefix(op, "List") && !validNextToken(body) {
 			return h.writeError(c, http.StatusBadRequest, "ValidationException", "Invalid NextToken provided")
 		}

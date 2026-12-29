@@ -80,8 +80,7 @@ ops:
   DescribeReservedElasticsearchInstances: {wire: fixed, errors: ok, state: fixed, persist: ok, note: "FIXED 2026-09-18 (reqfielddiff tier-1): MaxResults/NextToken were parsed nowhere -- always returned every purchased reservation unbounded. Now paginated via pkgs/page, default 100 per the SDK doc."}
   PurchaseReservedElasticsearchInstanceOffering: {wire: ok, errors: fixed, state: fixed, persist: ok, note: "FIXED (2026-09-04 pass) -- never validated ReservedElasticsearchInstanceOfferingId against the known offering; an unknown offering ID silently created a reservation with zero-value InstanceType/FixedPrice/UsagePrice/Duration and 200 OK instead of the modelled ResourceNotFoundException. See Notes."}
 gaps: []
-items_still_open:
-  - "UpdateClone: the traffic shift and the cutover finish at once (Status Completed) because the emulator has no cluster to warm; the retention period starts at cutover and ends the upgrade when it elapses; no service-scheduled AutomaticCutoverToPrimaryCluster action is modelled before cutover"
+items_still_open: []
 structural_gaps:
   - "DescribeDomainAutoTunes MaxResults: auto-tune actions are produced by analysis of live cluster metrics; with no cluster there is no action history to page."
 deferred: []              # this pass's target deferred item (DescribeElasticsearchDomainConfig per-field OptionStatus) is now implemented; remaining edges tracked under gaps above
@@ -894,3 +893,7 @@ ElasticsearchClusterConfig is now read and written as ColdStorageOptions{Enabled
 - Cluster/EBS validation on create and UpdateElasticsearchDomainConfig: instance type shape, InstanceCount 1-80, DedicatedMasterCount 3 or 5, EBS volume type (standard/gp2/gp3/io1) and size 10-16384 GiB.
 - UpgradeElasticsearchDomain and CheckElasticsearchDomainUpgrade require a known TargetVersion newer than the current one.
 - Error messages no longer repeat the exception code and use the real `Domain not found: <name>` wording.
+
+## Emulator choices where the vendor is silent
+
+- UpdateClone: the traffic shift and the cutover complete within the call (Status Completed) because there is no cluster to warm, and the retention period starts at cutover. ClonedBlueGreenUpgradeDetails.ScheduledAction is documented only as "The action that the service takes automatically if you don't act before the scheduled time", with no deadline or trigger for AutomaticCutoverToPrimaryCluster, so the emulator schedules only DeletePrimaryCluster (retention expiry).
