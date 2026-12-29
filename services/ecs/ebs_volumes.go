@@ -204,6 +204,9 @@ func (b *InMemoryBackend) provisionTaskVolumesLocked(task *Task, cfgs []VolumeCo
 		}
 
 		created = append(created, id)
+
+		logFilesystemNote(context.Background(), task, id, e.FilesystemType)
+
 		mounts[c.Name] = ebsMount{volumeID: id, deleteOnTermination: del}
 		task.Attachments = append(task.Attachments, TaskAttachment{
 			ID: uuid.NewString(), Type: attachmentTypeEBS, Status: attachmentStatusAttaching,
@@ -219,6 +222,15 @@ func (b *InMemoryBackend) provisionTaskVolumesLocked(task *Task, cfgs []VolumeCo
 	task.ebsVolumes = mounts
 
 	return nil
+}
+
+func logFilesystemNote(ctx context.Context, task *Task, volumeID, fsType string) {
+	if fsType == "" {
+		return
+	}
+
+	logger.Load(ctx).InfoContext(ctx, "ECS managed EBS: would format the volume as "+fsType,
+		"volume", volumeID, "task", task.TaskArn)
 }
 
 func ebsSpecFor(region string, e *ManagedEBSVolume) EBSVolumeSpec {

@@ -171,7 +171,7 @@ func (b *InMemoryBackend) CreateDBClusterAutomatedBackup(
 	b.mu.Lock("CreateDBClusterAutomatedBackup")
 	defer b.mu.Unlock()
 
-	cluster, exists := b.clusters.Get(normalizeID(clusterID))
+	cluster, exists := b.clusterLocked(normalizeID(clusterID))
 	if !exists {
 		return nil
 	}
@@ -337,7 +337,7 @@ func (b *InMemoryBackend) StartDBInstanceAutomatedBackupsReplication(
 	// prefix), since callers can filter DescribeDBInstanceAutomatedBackups
 	// by either field.
 	dbiResourceID := instanceID
-	if inst, exists := b.instances.Get(normalizeID(instanceID)); exists {
+	if inst, exists := b.instanceLocked(normalizeID(instanceID)); exists {
 		dbiResourceID = inst.DbiResourceID
 	}
 

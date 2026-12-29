@@ -1,8 +1,11 @@
 package ecs
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"net/netip"
+	"net/url"
 	"strings"
 	"time"
 
@@ -124,6 +127,7 @@ func (b *InMemoryBackend) containerRuntimeEnv(task *Task, containerName string) 
 	b.mu.RLock("containerRuntimeEnv")
 	endpoint := b.endpointURL
 	issuer := b.credIssuer
+	hostBase := strings.TrimSuffix(b.hostCredentialsBase, "/")
 	b.mu.RUnlock()
 
 	env := []string{
@@ -137,10 +141,15 @@ func (b *InMemoryBackend) containerRuntimeEnv(task *Task, containerName string) 
 	}
 
 	base := strings.TrimSuffix(endpoint, "/")
+	mode := b.taskNetworkModeOf(task)
+	if mode == networkModeNone {
+		return env
+	}
+
 	taskID := taskIDFromARN(task.TaskArn)
 	metaBase := base
 
-	linkLocal := b.activeLinkLocal() != nil
+	linkLocal := mode != networkModeHost && b.activeLinkLocal() != nil
 	if linkLocal {
 		metaBase = "http://" + LinkLocalHost
 	}
@@ -153,12 +162,73 @@ func (b *InMemoryBackend) containerRuntimeEnv(task *Task, containerName string) 
 	if issuer != nil && task.TaskRoleArn != "" {
 		if linkLocal {
 			env = append(env, "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI="+credentialsPathPrefix+taskID)
+		} else if credBase, ok := fullURIBase(mode, base, hostBase); ok {
+			env = append(env, "AWS_CONTAINER_CREDENTIALS_FULL_URI="+credBase+credentialsPathPrefix+taskID)
 		} else {
-			env = append(env, "AWS_CONTAINER_CREDENTIALS_FULL_URI="+base+credentialsPathPrefix+taskID)
+			logger.Load(context.Background()).Warn("ecs: host-network task gets no task-role credentials: "+
+				"the server is not reachable on the task's loopback", "task", task.TaskArn)
 		}
 	}
 
 	return env
+}
+
+// fullURIBase picks the FULL_URI base for a task; host-network tasks must reach the server on their own loopback.
+func fullURIBase(mode, base, hostBase string) (string, bool) {
+	if mode != networkModeHost {
+		return base, true
+	}
+
+	credBase := cmp.Or(hostBase, base)
+
+	return credBase, sdkAcceptsCredentialsBase(credBase)
+}
+
+// sdkAcceptsCredentialsBase reports whether the AWS SDKs accept base as a plain-HTTP FULL_URI host: loopback or
+// the ECS/EKS credential addresses; https is not host-checked.
+func sdkAcceptsCredentialsBase(base string) bool {
+	u, err := url.Parse(base)
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+
+	if u.Scheme != "http" {
+		return true
+	}
+
+	host := u.Hostname()
+	if host == "localhost" {
+		return true
+	}
+
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+
+	return ip.IsLoopback() || host == LinkLocalHost || host == "169.254.170.23" || host == "fd00:ec2::23"
+}
+
+// SetHostCredentialsBase sets the SDK-accepted base URL a host-network task uses for task-role credentials; leave
+// it empty when the task's network namespace cannot reach the server on loopback.
+func (b *InMemoryBackend) SetHostCredentialsBase(u string) {
+	b.mu.Lock("SetHostCredentialsBase")
+	defer b.mu.Unlock()
+
+	b.hostCredentialsBase = u
+}
+
+// taskNetworkModeOf is the networkMode of the task's definition; unknown definitions count as bridge.
+func (b *InMemoryBackend) taskNetworkModeOf(task *Task) string {
+	b.mu.RLock("taskNetworkModeOf")
+	defer b.mu.RUnlock()
+
+	td, err := b.findTaskDefinitionLocked(task.TaskDefinitionArn)
+	if err != nil {
+		return networkModeBridge
+	}
+
+	return taskNetworkMode(td)
 }
 
 // issueTaskCredentials mints credentials for the task's role; the session name is the task ID.

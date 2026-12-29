@@ -12,7 +12,7 @@ import (
 
 // NewInMemoryBackend creates a new InMemoryBackend with a background reconciler.
 func NewInMemoryBackend(accountID, region string) *InMemoryBackend {
-	b := &InMemoryBackend{
+	b := &InMemoryBackend{backendCore: &backendCore{
 		registry:                  store.NewRegistry(),
 		quotaGate:                 &quotalimit.Gate{},
 		pause:                     make(map[string]*pauseTracker),
@@ -36,7 +36,7 @@ func NewInMemoryBackend(accountID, region string) *InMemoryBackend {
 		defaultCACertificateID:    defaultCACertificateID,
 		mu:                        lockmetrics.New("rds"),
 		stopCh:                    make(chan struct{}),
-	}
+	}}
 	registerAllTables(b)
 
 	return b
@@ -134,7 +134,7 @@ func (b *InMemoryBackend) reconcileInstancesLocked() {
 
 	for id, readyAt := range b.instanceReadyAt {
 		if !readyAt.IsZero() && now.After(readyAt) {
-			if inst, ok := b.instances.Get(normalizeID(id)); ok {
+			if inst, ok := b.instanceUnscopedLocked(normalizeID(id)); ok {
 				if inst.DBInstanceStatus == instanceStatusRebooting {
 					applyPendingModifications(inst)
 					b.clearDBUpgradeActionLocked(id)
@@ -148,7 +148,7 @@ func (b *InMemoryBackend) reconcileInstancesLocked() {
 
 	for id, readyAt := range b.clusterReadyAt {
 		if !readyAt.IsZero() && now.After(readyAt) {
-			c, ok := b.clusters.Get(normalizeID(id))
+			c, ok := b.clusterUnscopedLocked(normalizeID(id))
 			if ok && (c.Status == instanceStatusRebooting || c.Status == instanceStatusCreating) {
 				c.Status = instanceStatusAvailable
 				b.publishClusterEventLocked(id, "DB cluster is now available")

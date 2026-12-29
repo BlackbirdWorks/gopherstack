@@ -10,6 +10,7 @@ import (
 	awscfg "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	rdssdk "github.com/aws/aws-sdk-go-v2/service/rds"
+	"github.com/aws/smithy-go"
 	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -419,6 +420,103 @@ func TestSharedDBClusterSnapshots(t *testing.T) {
 			}
 
 			require.NoError(t, rerr)
+		})
+	}
+}
+
+func TestInstanceAccountScope(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		call     func(t *testing.T, s *shareStack) error
+		name     string
+		wantCode string
+	}{
+		{
+			name: "guest cannot modify owner instance",
+			call: func(t *testing.T, s *shareStack) error {
+				t.Helper()
+
+				_, err := s.clients[shareGuest].ModifyDBInstance(t.Context(), &rdssdk.ModifyDBInstanceInput{
+					DBInstanceIdentifier: aws.String("src"), ApplyImmediately: aws.Bool(true),
+				})
+
+				return err
+			},
+			wantCode: "DBInstanceNotFound",
+		},
+		{
+			name: "guest cannot delete owner instance",
+			call: func(t *testing.T, s *shareStack) error {
+				t.Helper()
+
+				_, err := s.clients[shareGuest].DeleteDBInstance(t.Context(), &rdssdk.DeleteDBInstanceInput{
+					DBInstanceIdentifier: aws.String("src"), SkipFinalSnapshot: aws.Bool(true),
+				})
+
+				return err
+			},
+			wantCode: "DBInstanceNotFound",
+		},
+		{
+			name: "guest cannot snapshot owner instance",
+			call: func(t *testing.T, s *shareStack) error {
+				t.Helper()
+
+				_, err := s.clients[shareGuest].CreateDBSnapshot(t.Context(), &rdssdk.CreateDBSnapshotInput{
+					DBInstanceIdentifier: aws.String("src"), DBSnapshotIdentifier: aws.String("stolen"),
+				})
+
+				return err
+			},
+			wantCode: "DBInstanceNotFound",
+		},
+		{
+			name: "guest sees only its own instances",
+			call: func(t *testing.T, s *shareStack) error {
+				t.Helper()
+
+				_, err := s.clients[shareGuest].RestoreDBInstanceFromDBSnapshot(t.Context(),
+					&rdssdk.RestoreDBInstanceFromDBSnapshotInput{
+						DBInstanceIdentifier: aws.String("guest-db"),
+						DBSnapshotIdentifier: aws.String(snapshotARN(shareOwner, "snap-shared")),
+					})
+				require.NoError(t, err)
+
+				out, err := s.clients[shareGuest].DescribeDBInstances(t.Context(), &rdssdk.DescribeDBInstancesInput{})
+				require.NoError(t, err)
+				require.Len(t, out.DBInstances, 1)
+				assert.Equal(t, "guest-db", aws.ToString(out.DBInstances[0].DBInstanceIdentifier))
+
+				own, err := s.clients[shareOwner].DescribeDBInstances(t.Context(), &rdssdk.DescribeDBInstancesInput{})
+				require.NoError(t, err)
+				require.Len(t, own.DBInstances, 1)
+				assert.Equal(t, "src", aws.ToString(own.DBInstances[0].DBInstanceIdentifier))
+
+				_, err = s.clients[shareOwner].DescribeDBInstances(t.Context(), &rdssdk.DescribeDBInstancesInput{
+					DBInstanceIdentifier: aws.String("guest-db"),
+				})
+
+				return err
+			},
+			wantCode: "DBInstanceNotFound",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := newShareStack(t)
+			s.seedSnapshots(t)
+
+			err := tt.call(t, s)
+			require.Error(t, err)
+
+			var apiErr smithy.APIError
+
+			require.ErrorAs(t, err, &apiErr)
+			assert.Equal(t, tt.wantCode, apiErr.ErrorCode())
 		})
 	}
 }

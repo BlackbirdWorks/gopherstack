@@ -136,7 +136,7 @@ func (b *InMemoryBackend) CreateDataGroup(in CreateDataGroupInput) (*DataGroup, 
 	b.mu.Lock("CreateDataGroup")
 	defer b.mu.Unlock()
 
-	c, ok := b.clusters.Get(normalizeID(refID(in.ClusterID)))
+	c, ok := b.clusterLocked(normalizeID(refID(in.ClusterID)))
 	if !ok {
 		return nil, fmt.Errorf("%w: cluster %s not found", ErrClusterNotFound, in.ClusterID)
 	}
@@ -285,7 +285,7 @@ func (b *InMemoryBackend) stepMoveLocked(dg *DataGroup, operation, target string
 		if dg.Status != dataGroupActive {
 			return fmt.Errorf("%w: data group %s is %s", ErrInvalidDataGroupState, dg.Identifier, dg.Status)
 		}
-		tc, ok := b.clusters.Get(normalizeID(refID(target)))
+		tc, ok := b.clusterUnscopedLocked(normalizeID(refID(target)))
 		if !ok {
 			return fmt.Errorf("%w: cluster %s not found", ErrClusterNotFound, target)
 		}
@@ -406,7 +406,7 @@ func (b *InMemoryBackend) windowFor(c *DBCluster, d *DataGroup, now time.Time) (
 func (b *InMemoryBackend) restoreWindowFor(
 	d *DataGroup, backupArn, ref string, at, now time.Time,
 ) (DataGroupRestoreWindow, bool) {
-	c, ok := b.clusters.Get(normalizeID(d.ClusterID))
+	c, ok := b.clusterUnscopedLocked(normalizeID(d.ClusterID))
 	if !ok || (ref != "" && d.Identifier != refID(ref)) {
 		return DataGroupRestoreWindow{}, false
 	}

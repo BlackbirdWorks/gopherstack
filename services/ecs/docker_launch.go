@@ -542,6 +542,8 @@ func (r *realDockerRunner) launchContainer(ctx context.Context, l *launch, cd Co
 	default:
 	}
 
+	logHardwareNotes(ctx, cd, l.task)
+
 	if err := r.prepareContainer(ctx, l, cd); err != nil {
 		return err
 	}
@@ -711,7 +713,7 @@ func (r *realDockerRunner) createContainer(ctx context.Context, l *launch, cd Co
 	}
 
 	applyVolumeIdentity(cfg, hostCfg, cd, l.plan)
-	maps.Copy(cfg.Labels, managedLabels(l, cd, len(diverted) > 0 || l.net != nil))
+	maps.Copy(cfg.Labels, managedLabels(l, cd, len(diverted) > 0))
 
 	resp, err := r.cli.ContainerCreate(ctx, cfg, hostCfg, nil, nil, "")
 	if err != nil {

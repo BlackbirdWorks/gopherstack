@@ -92,6 +92,27 @@ func TestEngineDockerSQLServerSnapshotRestore(t *testing.T) {
 	assert.Contains(t, edition, "Express")
 	assert.Equal(t, "master", login)
 
+	var sysadmin, canCreate int
+	require.NoError(t, db.QueryRowContext(dbCtx(t),
+		"SELECT IS_SRVROLEMEMBER('sysadmin'), HAS_PERMS_BY_NAME(NULL, NULL, 'CREATE ANY DATABASE')").
+		Scan(&sysadmin, &canCreate))
+	assert.Zero(t, sysadmin, "the RDS master user is not a sysadmin")
+	assert.Equal(t, 1, canCreate)
+
+	var canBulk int
+	require.NoError(t, db.QueryRowContext(dbCtx(t),
+		"SELECT HAS_PERMS_BY_NAME(NULL, NULL, 'ADMINISTER BULK OPERATIONS')").Scan(&canBulk))
+	assert.Equal(t, 1, canBulk)
+
+	for _, stmt := range []string{
+		"CREATE LOGIN delegate WITH PASSWORD = 'Dl3gate-pw-9', CHECK_POLICY = OFF",
+		"GRANT CREATE ANY DATABASE TO delegate",
+		"USE msdb; CREATE USER delegate FOR LOGIN delegate",
+	} {
+		_, err = db.ExecContext(dbCtx(t), stmt)
+		require.NoError(t, err, stmt)
+	}
+
 	for _, stmt := range []string{
 		"CREATE DATABASE appdb",
 		"CREATE TABLE appdb.dbo.items (id int primary key, name nvarchar(50))",
@@ -115,6 +136,12 @@ func TestEngineDockerSQLServerSnapshotRestore(t *testing.T) {
 	require.NoError(t, openSQLServerDB(t, restored, password).QueryRowContext(dbCtx(t),
 		"SELECT name FROM appdb.dbo.items WHERE id = 1").Scan(&name))
 	assert.Equal(t, "alpha", name)
+
+	var owner string
+
+	require.NoError(t, openSQLServerDB(t, restored, password).QueryRowContext(dbCtx(t),
+		"SELECT SUSER_SNAME(owner_sid) FROM sys.databases WHERE name = 'appdb'").Scan(&owner))
+	assert.Equal(t, "master", owner)
 
 	_, err = b.ModifyDBInstance("mssql1", "", 0,
 		rds.DBInstanceOptions{MasterUserPassword: "Another-pw-2", ApplyImmediately: true})

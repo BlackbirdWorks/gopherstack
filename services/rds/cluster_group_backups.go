@@ -771,7 +771,7 @@ func (b *InMemoryBackend) executeGroupRestore(
 		return nil, fmt.Errorf("%w: DB cluster group %s not found", ErrDBClusterGroupNotFound, plan.group.Identifier)
 	}
 	for _, m := range created {
-		if c, exists := b.clusters.Get(normalizeID(m.newID)); exists {
+		if c, exists := b.clusterUnscopedLocked(normalizeID(m.newID)); exists {
 			b.joinGroupLocked(g, c, minGroupUpgradeWave)
 			if m.provisioned != nil && len(m.provisioned.Tags) > 0 {
 				b.tags[c.DBClusterArn] = slices.Clone(m.provisioned.Tags)

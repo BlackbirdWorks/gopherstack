@@ -216,6 +216,7 @@ type startTaskInput struct {
 	PropagateTags        string                     `json:"propagateTags,omitempty"`
 	ContainerInstances   []string                   `json:"containerInstances"`
 	Tags                 []Tag                      `json:"tags,omitempty"`
+	VolumeConfigurations []VolumeConfiguration      `json:"volumeConfigurations,omitempty"`
 	EnableExecuteCommand bool                       `json:"enableExecuteCommand,omitempty"`
 	EnableECSManagedTags bool                       `json:"enableECSManagedTags,omitempty"`
 }
@@ -241,6 +242,7 @@ func (h *Handler) handleStartTask(
 		Overrides:            toTaskOverride(in.Overrides),
 		NetworkConfiguration: toNetworkConfiguration(in.NetworkConfiguration),
 		EnableExecuteCommand: in.EnableExecuteCommand,
+		VolumeConfigurations: in.VolumeConfigurations,
 	})
 	if err != nil {
 		return nil, err

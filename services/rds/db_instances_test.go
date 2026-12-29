@@ -203,6 +203,8 @@ func Test_DescribeDBInstances_Filters(t *testing.T) {
 
 			h := newRDSHandler(t)
 			postRDSForm(t, h,
+				"Action=CreateDBCluster&Version=2014-10-31&DBClusterIdentifier=filt-mysql-1-clu&Engine=mysql")
+			postRDSForm(t, h,
 				"Action=CreateDBInstance&Version=2014-10-31"+
 					"&DBInstanceIdentifier=filt-mysql-1&Engine=mysql"+
 					"&DBClusterIdentifier=filt-mysql-1-clu")
