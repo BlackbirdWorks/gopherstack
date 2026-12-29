@@ -30,6 +30,10 @@ func (b *InMemoryBackend) CreateWebFunction(
 		if err := b.checkKey(ctx, region, in.Name, in.Revision.KmsKeyArn); err != nil {
 			return nil, err
 		}
+
+		if err := b.sealEnvironment(ctx, region, in.Name, b.accountID, in.Revision); err != nil {
+			return nil, err
+		}
 	}
 
 	var fails map[string]string
@@ -70,7 +74,7 @@ func (b *InMemoryBackend) CreateWebFunction(
 
 	rev := b.newRevisionLocked(f, in.Revision, now)
 	b.revisions.Put(rev)
-	out.Revision = rev.clone()
+	out.Revision = b.revealLocked(rev)
 
 	if in.Endpoint != nil {
 		in.Endpoint.Weights = nil

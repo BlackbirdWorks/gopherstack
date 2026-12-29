@@ -16,6 +16,7 @@ import (
 	iambackend "github.com/blackbirdworks/gopherstack/services/iam"
 	kmsbackend "github.com/blackbirdworks/gopherstack/services/kms"
 	lambdabackend "github.com/blackbirdworks/gopherstack/services/lambda"
+	lambdawebbackend "github.com/blackbirdworks/gopherstack/services/lambdaweb"
 	s3backend "github.com/blackbirdworks/gopherstack/services/s3"
 	secretsmanagerbackend "github.com/blackbirdworks/gopherstack/services/secretsmanager"
 	signinbackend "github.com/blackbirdworks/gopherstack/services/signin"
@@ -93,6 +94,10 @@ func extractStorageResourcePolicyProvider(svc service.Registerable) iambackend.R
 	case *lambdabackend.Handler:
 		if _, ok := h.Backend.(lambdaPolicyBackend); ok {
 			return &lambdaPolicyAdapter{handler: h}
+		}
+	case *lambdawebbackend.Handler:
+		if b, ok := h.Backend.(lambdaWebPolicyBackend); ok {
+			return lambdaWebPolicyAdapter{backend: b}
 		}
 	}
 

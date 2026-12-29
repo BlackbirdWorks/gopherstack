@@ -1,6 +1,8 @@
 package stepfunctions
 
 import (
+	"maps"
+
 	"github.com/aws/aws-sdk-go-v2/aws"
 	xs3 "github.com/aws/aws-sdk-go-v2/service/s3"
 )
@@ -9,7 +11,7 @@ import (
 // served in-process; prefixes are the documented error-name prefixes. Services
 // without a build func are served by sdkwire from their Smithy schemas.
 func sdkServiceTable() map[string]sdkService {
-	return map[string]sdkService{
+	table := map[string]sdkService{
 		"dynamodb":                {prefix: "DynamoDb"},
 		"sqs":                     {prefix: "Sqs"},
 		"sns":                     {prefix: "Sns"},
@@ -68,4 +70,8 @@ func sdkServiceTable() map[string]sdkService {
 			return xs3.NewFromConfig(c, func(o *xs3.Options) { o.UsePathStyle = true })
 		}},
 	}
+
+	maps.Copy(table, moreSDKServices())
+
+	return table
 }

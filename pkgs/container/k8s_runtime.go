@@ -76,6 +76,7 @@ type KubernetesRuntime struct {
 	restCfg    *rest.Config
 	ns         string
 	fetchImage string
+	inject     *Injection
 	codeCfg    KubernetesConfig
 	start      time.Duration
 }
@@ -146,6 +147,7 @@ func newKubernetesRuntime(cfg Config) (*KubernetesRuntime, error) {
 		exec:       kc.Executor,
 		ns:         ns,
 		fetchImage: kc.FetchImage,
+		inject:     cfg.Injection,
 		start:      kc.StartTimeout,
 	}, nil
 }

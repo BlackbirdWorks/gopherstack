@@ -32,3 +32,13 @@ func (r *Runner) authorizeTarget(s *Schedule) error {
 func isPermanentTargetError(err error) bool {
 	return errors.Is(err, roleauth.ErrAccessDenied) || errors.Is(err, roleauth.ErrNotAssumable)
 }
+
+// authorizeDLQ checks the schedule's execution role may send the failed event to its dead-letter queue.
+func (r *Runner) authorizeDLQ(s *Schedule) error {
+	if r.auth == nil || s.Target.RoleARN == "" {
+		return nil
+	}
+
+	return r.auth.AuthorizeRole(roleauth.PrincipalScheduler, s.Target.RoleARN, "sqs:SendMessage",
+		s.Target.DeadLetterConfig.Arn)
+}

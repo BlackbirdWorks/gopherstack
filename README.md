@@ -102,7 +102,7 @@ Each service links to a page with its audited operations and known gaps, generat
 
 **Parity** is the grade from the latest audit. **PARITY Entries** counts the `ops:` entries in `PARITY.md` (not raw operations); a dash means the service is tracked by feature family.
 
-**266 services:** 181 A, 82 B, 1 C, 2 Removed.
+**266 services:** 182 A, 81 B, 1 C, 2 Removed.
 
 <details>
 <summary><strong>Compute</strong> (6 services)</summary>
@@ -114,7 +114,7 @@ Each service links to a page with its audited operations and known gaps, generat
 | [Batch](services/batch/README.md) | A | 48 | 3 structural gaps |
 | [EC2](services/ec2/README.md) | A | — | 22 families; 5 gaps; 18 structural gaps; 5 deferred |
 | [Elastic Beanstalk](services/elasticbeanstalk/README.md) | A | 47 | 4 structural gaps |
-| [Lambda](services/lambda/README.md) | A | — | 11 families; 3 gaps; 11 structural gaps |
+| [Lambda](services/lambda/README.md) | A | — | 11 families; 13 structural gaps |
 
 </details>
 
@@ -209,7 +209,7 @@ Each service links to a page with its audited operations and known gaps, generat
 | [SNS](services/sns/README.md) | A | 34 | 1 structural gap; 1 deferred |
 | [SQS](services/sqs/README.md) | A | 20 | 1 structural gap |
 | [SWF](services/swf/README.md) | A | 39 | clean |
-| [Step Functions](services/stepfunctions/README.md) | A | 37 | 2 gaps; 1 structural gap |
+| [Step Functions](services/stepfunctions/README.md) | A | 37 | 1 structural gap |
 | [WorkMail](services/workmail/README.md) | A | 92 | 3 structural gaps |
 
 </details>
@@ -499,7 +499,7 @@ Each service links to a page with its audited operations and known gaps, generat
 | [HealthOmics](services/omics/README.md) | A | — | 25 families; 5 structural gaps; 1 deferred |
 | [Kafkaconnect](services/kafkaconnect/README.md) | A | 21 | 1 gap; 3 structural gaps |
 | [Kinesisvideo](services/kinesisvideo/README.md) | A | 32 | 1 gap; 3 structural gaps |
-| [Lambdaweb](services/lambdaweb/README.md) | B | 20 | 3 gaps; 1 structural gap |
+| [Lambdaweb](services/lambdaweb/README.md) | A | 20 | 1 structural gap |
 | [Lightsail](services/lightsail/README.md) | A | — | 29 families; 6 structural gaps; 2 deferred |
 | [Managed Blockchain](services/managedblockchain/README.md) | A | 27 | 3 structural gaps |
 | [Marketplaceentitlementservice](services/marketplaceentitlementservice/README.md) | A | 1 | 1 structural gap |

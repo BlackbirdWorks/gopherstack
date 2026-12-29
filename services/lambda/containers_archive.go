@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -33,11 +34,13 @@ func (b *InMemoryBackend) deliversArchives() bool {
 }
 
 // startArchiveContainer starts the function through a runtime that unpacks code and layers itself.
-// Hot reload, EFS mounts, extensions and LAMBDA_DOCKER_FLAGS need host paths and are refused or skipped.
+// Hot reload and EFS mounts need host paths and are refused; LAMBDA_DOCKER_FLAGS that name host paths or
+// engine networks are dropped.
 func (b *InMemoryBackend) startArchiveContainer(
 	ctx context.Context,
 	fn *FunctionConfiguration,
 	env []string,
+	srv *runtimeServer,
 ) (string, error) {
 	if len(fn.FileSystemConfigs) > 0 {
 		return "", fmt.Errorf(
@@ -63,9 +66,22 @@ func (b *InMemoryBackend) startArchiveContainer(
 		return "", err
 	}
 
+	var extensions []string
+
 	for _, l := range b.collectLayerEntries(fn) {
 		spec.Archives = append(spec.Archives, container.Archive{Dest: optArchiveAt, Zip: l.zipData})
+		extensions = append(extensions, zipExtensions(l.zipData)...)
 	}
+
+	if srv != nil && fn.PackageType == PackageTypeZip {
+		srv.exts.setExternal(slices.Compact(slices.Sorted(slices.Values(extensions))))
+	}
+
+	if len(extensions) > 0 && fn.PackageType == PackageTypeZip {
+		wrapWithInlineLauncher(&spec)
+	}
+
+	b.applyArchiveDockerFlags(ctx, &spec)
 
 	spec.Platform = platformForArchitectures(fn.Architectures)
 	spec.OCIRuntime = b.ociRuntime

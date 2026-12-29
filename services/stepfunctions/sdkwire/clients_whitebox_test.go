@@ -4,128 +4,382 @@ package sdkwire
 
 import (
 	"github.com/aws/aws-sdk-go-v2/aws"
+	sdkaccessanalyzer "github.com/aws/aws-sdk-go-v2/service/accessanalyzer"
+	sdkaccount "github.com/aws/aws-sdk-go-v2/service/account"
 	sdkacm "github.com/aws/aws-sdk-go-v2/service/acm"
+	sdkacmpca "github.com/aws/aws-sdk-go-v2/service/acmpca"
+	sdkamp "github.com/aws/aws-sdk-go-v2/service/amp"
 	sdkamplify "github.com/aws/aws-sdk-go-v2/service/amplify"
 	sdkapigateway "github.com/aws/aws-sdk-go-v2/service/apigateway"
+	sdkapigatewaymanagementapi "github.com/aws/aws-sdk-go-v2/service/apigatewaymanagementapi"
 	sdkapigatewayv2 "github.com/aws/aws-sdk-go-v2/service/apigatewayv2"
 	sdkappconfig "github.com/aws/aws-sdk-go-v2/service/appconfig"
+	sdkappconfigdata "github.com/aws/aws-sdk-go-v2/service/appconfigdata"
+	sdkappintegrations "github.com/aws/aws-sdk-go-v2/service/appintegrations"
+	sdkapplicationautoscaling "github.com/aws/aws-sdk-go-v2/service/applicationautoscaling"
+	sdkappmesh "github.com/aws/aws-sdk-go-v2/service/appmesh"
+	sdkapprunner "github.com/aws/aws-sdk-go-v2/service/apprunner"
+	sdkappstream "github.com/aws/aws-sdk-go-v2/service/appstream"
 	sdkappsync "github.com/aws/aws-sdk-go-v2/service/appsync"
+	sdkarczonalshift "github.com/aws/aws-sdk-go-v2/service/arczonalshift"
 	sdkathena "github.com/aws/aws-sdk-go-v2/service/athena"
 	sdkautoscaling "github.com/aws/aws-sdk-go-v2/service/autoscaling"
+	sdkbackup "github.com/aws/aws-sdk-go-v2/service/backup"
 	sdkbatch "github.com/aws/aws-sdk-go-v2/service/batch"
+	sdkbcmdataexports "github.com/aws/aws-sdk-go-v2/service/bcmdataexports"
 	sdkbedrock "github.com/aws/aws-sdk-go-v2/service/bedrock"
+	sdkbedrockagent "github.com/aws/aws-sdk-go-v2/service/bedrockagent"
+	sdkbedrockagentcorecontrol "github.com/aws/aws-sdk-go-v2/service/bedrockagentcorecontrol"
 	sdkbedrockruntime "github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
+	sdkbudgets "github.com/aws/aws-sdk-go-v2/service/budgets"
+	sdkcleanrooms "github.com/aws/aws-sdk-go-v2/service/cleanrooms"
+	sdkcloudcontrol "github.com/aws/aws-sdk-go-v2/service/cloudcontrol"
 	sdkcloudformation "github.com/aws/aws-sdk-go-v2/service/cloudformation"
+	sdkcloudhsmv2 "github.com/aws/aws-sdk-go-v2/service/cloudhsmv2"
+	sdkcloudtrail "github.com/aws/aws-sdk-go-v2/service/cloudtrail"
 	sdkcloudwatch "github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	sdkcloudwatchlogs "github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
+	sdkcodeartifact "github.com/aws/aws-sdk-go-v2/service/codeartifact"
 	sdkcodebuild "github.com/aws/aws-sdk-go-v2/service/codebuild"
+	sdkcodecommit "github.com/aws/aws-sdk-go-v2/service/codecommit"
+	sdkcodeconnections "github.com/aws/aws-sdk-go-v2/service/codeconnections"
 	sdkcodedeploy "github.com/aws/aws-sdk-go-v2/service/codedeploy"
+	sdkcodegurureviewer "github.com/aws/aws-sdk-go-v2/service/codegurureviewer"
 	sdkcodepipeline "github.com/aws/aws-sdk-go-v2/service/codepipeline"
+	sdkcodestarconnections "github.com/aws/aws-sdk-go-v2/service/codestarconnections"
+	sdkcognitoidentity "github.com/aws/aws-sdk-go-v2/service/cognitoidentity"
 	sdkcognitoidentityprovider "github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
 	sdkcomprehend "github.com/aws/aws-sdk-go-v2/service/comprehend"
+	sdkconfigservice "github.com/aws/aws-sdk-go-v2/service/configservice"
+	sdkconnect "github.com/aws/aws-sdk-go-v2/service/connect"
+	sdkcostandusagereportservice "github.com/aws/aws-sdk-go-v2/service/costandusagereportservice"
+	sdkcostexplorer "github.com/aws/aws-sdk-go-v2/service/costexplorer"
+	sdkdatabasemigrationservice "github.com/aws/aws-sdk-go-v2/service/databasemigrationservice"
+	sdkdatabrew "github.com/aws/aws-sdk-go-v2/service/databrew"
+	sdkdatasync "github.com/aws/aws-sdk-go-v2/service/datasync"
+	sdkdax "github.com/aws/aws-sdk-go-v2/service/dax"
+	sdkdetective "github.com/aws/aws-sdk-go-v2/service/detective"
+	sdkdirectconnect "github.com/aws/aws-sdk-go-v2/service/directconnect"
+	sdkdirectoryservice "github.com/aws/aws-sdk-go-v2/service/directoryservice"
+	sdkdlm "github.com/aws/aws-sdk-go-v2/service/dlm"
+	sdkdocdb "github.com/aws/aws-sdk-go-v2/service/docdb"
+	sdkdsql "github.com/aws/aws-sdk-go-v2/service/dsql"
 	sdkdynamodb "github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	sdkdynamodbstreams "github.com/aws/aws-sdk-go-v2/service/dynamodbstreams"
 	sdkec2 "github.com/aws/aws-sdk-go-v2/service/ec2"
 	sdkecr "github.com/aws/aws-sdk-go-v2/service/ecr"
+	sdkecrpublic "github.com/aws/aws-sdk-go-v2/service/ecrpublic"
 	sdkecs "github.com/aws/aws-sdk-go-v2/service/ecs"
 	sdkefs "github.com/aws/aws-sdk-go-v2/service/efs"
 	sdkeks "github.com/aws/aws-sdk-go-v2/service/eks"
 	sdkelasticache "github.com/aws/aws-sdk-go-v2/service/elasticache"
+	sdkelasticbeanstalk "github.com/aws/aws-sdk-go-v2/service/elasticbeanstalk"
+	sdkelasticloadbalancing "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancing"
 	sdkelasticloadbalancingv2 "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
+	sdkelasticsearchservice "github.com/aws/aws-sdk-go-v2/service/elasticsearchservice"
 	sdkemr "github.com/aws/aws-sdk-go-v2/service/emr"
+	sdkemrserverless "github.com/aws/aws-sdk-go-v2/service/emrserverless"
 	sdkeventbridge "github.com/aws/aws-sdk-go-v2/service/eventbridge"
 	sdkfirehose "github.com/aws/aws-sdk-go-v2/service/firehose"
+	sdkfis "github.com/aws/aws-sdk-go-v2/service/fis"
+	sdkforecast "github.com/aws/aws-sdk-go-v2/service/forecast"
+	sdkfsx "github.com/aws/aws-sdk-go-v2/service/fsx"
+	sdkglobalaccelerator "github.com/aws/aws-sdk-go-v2/service/globalaccelerator"
 	sdkglue "github.com/aws/aws-sdk-go-v2/service/glue"
+	sdkgrafana "github.com/aws/aws-sdk-go-v2/service/grafana"
+	sdkguardduty "github.com/aws/aws-sdk-go-v2/service/guardduty"
 	sdkiam "github.com/aws/aws-sdk-go-v2/service/iam"
+	sdkidentitystore "github.com/aws/aws-sdk-go-v2/service/identitystore"
+	sdkinspector2 "github.com/aws/aws-sdk-go-v2/service/inspector2"
 	sdkiot "github.com/aws/aws-sdk-go-v2/service/iot"
+	sdkiotdataplane "github.com/aws/aws-sdk-go-v2/service/iotdataplane"
+	sdkiotwireless "github.com/aws/aws-sdk-go-v2/service/iotwireless"
 	sdkkafka "github.com/aws/aws-sdk-go-v2/service/kafka"
+	sdkkafkaconnect "github.com/aws/aws-sdk-go-v2/service/kafkaconnect"
 	sdkkinesis "github.com/aws/aws-sdk-go-v2/service/kinesis"
+	sdkkinesisanalytics "github.com/aws/aws-sdk-go-v2/service/kinesisanalytics"
+	sdkkinesisanalyticsv2 "github.com/aws/aws-sdk-go-v2/service/kinesisanalyticsv2"
+	sdkkinesisvideo "github.com/aws/aws-sdk-go-v2/service/kinesisvideo"
 	sdkkms "github.com/aws/aws-sdk-go-v2/service/kms"
+	sdklakeformation "github.com/aws/aws-sdk-go-v2/service/lakeformation"
 	sdklambda "github.com/aws/aws-sdk-go-v2/service/lambda"
+	sdklambdaweb "github.com/aws/aws-sdk-go-v2/service/lambdaweb"
+	sdklightsail "github.com/aws/aws-sdk-go-v2/service/lightsail"
+	sdkmacie2 "github.com/aws/aws-sdk-go-v2/service/macie2"
+	sdkmanagedblockchain "github.com/aws/aws-sdk-go-v2/service/managedblockchain"
+	sdkmarketplaceentitlementservice "github.com/aws/aws-sdk-go-v2/service/marketplaceentitlementservice"
+	sdkmarketplacemetering "github.com/aws/aws-sdk-go-v2/service/marketplacemetering"
+	sdkmediaconvert "github.com/aws/aws-sdk-go-v2/service/mediaconvert"
+	sdkmedialive "github.com/aws/aws-sdk-go-v2/service/medialive"
+	sdkmediapackage "github.com/aws/aws-sdk-go-v2/service/mediapackage"
+	sdkmediastore "github.com/aws/aws-sdk-go-v2/service/mediastore"
+	sdkmediatailor "github.com/aws/aws-sdk-go-v2/service/mediatailor"
+	sdkmemorydb "github.com/aws/aws-sdk-go-v2/service/memorydb"
+	sdkmgn "github.com/aws/aws-sdk-go-v2/service/mgn"
 	sdkmq "github.com/aws/aws-sdk-go-v2/service/mq"
+	sdkmwaa "github.com/aws/aws-sdk-go-v2/service/mwaa"
+	sdkneptune "github.com/aws/aws-sdk-go-v2/service/neptune"
+	sdknetworkfirewall "github.com/aws/aws-sdk-go-v2/service/networkfirewall"
+	sdknetworkmanager "github.com/aws/aws-sdk-go-v2/service/networkmanager"
+	sdknetworkmonitor "github.com/aws/aws-sdk-go-v2/service/networkmonitor"
+	sdkoam "github.com/aws/aws-sdk-go-v2/service/oam"
+	sdkomics "github.com/aws/aws-sdk-go-v2/service/omics"
 	sdkopensearch "github.com/aws/aws-sdk-go-v2/service/opensearch"
+	sdkopsworks "github.com/aws/aws-sdk-go-v2/service/opsworks"
 	sdkorganizations "github.com/aws/aws-sdk-go-v2/service/organizations"
+	sdkoutposts "github.com/aws/aws-sdk-go-v2/service/outposts"
+	sdkpersonalize "github.com/aws/aws-sdk-go-v2/service/personalize"
+	sdkpersonalizeruntime "github.com/aws/aws-sdk-go-v2/service/personalizeruntime"
+	sdkpinpoint "github.com/aws/aws-sdk-go-v2/service/pinpoint"
 	sdkpipes "github.com/aws/aws-sdk-go-v2/service/pipes"
+	sdkpolly "github.com/aws/aws-sdk-go-v2/service/polly"
+	sdkpricing "github.com/aws/aws-sdk-go-v2/service/pricing"
+	sdkquicksight "github.com/aws/aws-sdk-go-v2/service/quicksight"
+	sdkram "github.com/aws/aws-sdk-go-v2/service/ram"
 	sdkrds "github.com/aws/aws-sdk-go-v2/service/rds"
+	sdkrdsdata "github.com/aws/aws-sdk-go-v2/service/rdsdata"
 	sdkredshift "github.com/aws/aws-sdk-go-v2/service/redshift"
 	sdkredshiftdata "github.com/aws/aws-sdk-go-v2/service/redshiftdata"
+	sdkredshiftserverless "github.com/aws/aws-sdk-go-v2/service/redshiftserverless"
 	sdkrekognition "github.com/aws/aws-sdk-go-v2/service/rekognition"
+	sdkresiliencehub "github.com/aws/aws-sdk-go-v2/service/resiliencehub"
+	sdkresourceexplorer2 "github.com/aws/aws-sdk-go-v2/service/resourceexplorer2"
+	sdkresourcegroups "github.com/aws/aws-sdk-go-v2/service/resourcegroups"
+	sdkresourcegroupstaggingapi "github.com/aws/aws-sdk-go-v2/service/resourcegroupstaggingapi"
+	sdkrolesanywhere "github.com/aws/aws-sdk-go-v2/service/rolesanywhere"
 	sdkroute53 "github.com/aws/aws-sdk-go-v2/service/route53"
+	sdkroute53recoverycluster "github.com/aws/aws-sdk-go-v2/service/route53recoverycluster"
+	sdkroute53recoverycontrolconfig "github.com/aws/aws-sdk-go-v2/service/route53recoverycontrolconfig"
+	sdkroute53recoveryreadiness "github.com/aws/aws-sdk-go-v2/service/route53recoveryreadiness"
+	sdkroute53resolver "github.com/aws/aws-sdk-go-v2/service/route53resolver"
+	sdkrum "github.com/aws/aws-sdk-go-v2/service/rum"
+	sdks3files "github.com/aws/aws-sdk-go-v2/service/s3files"
+	sdks3vectors "github.com/aws/aws-sdk-go-v2/service/s3vectors"
 	sdksagemaker "github.com/aws/aws-sdk-go-v2/service/sagemaker"
+	sdksagemakerruntime "github.com/aws/aws-sdk-go-v2/service/sagemakerruntime"
 	sdkscheduler "github.com/aws/aws-sdk-go-v2/service/scheduler"
 	sdksecretsmanager "github.com/aws/aws-sdk-go-v2/service/secretsmanager"
+	sdksecurityhub "github.com/aws/aws-sdk-go-v2/service/securityhub"
+	sdkserverlessapplicationrepository "github.com/aws/aws-sdk-go-v2/service/serverlessapplicationrepository"
+	sdkservicecatalog "github.com/aws/aws-sdk-go-v2/service/servicecatalog"
+	sdkservicediscovery "github.com/aws/aws-sdk-go-v2/service/servicediscovery"
+	sdkservicequotas "github.com/aws/aws-sdk-go-v2/service/servicequotas"
 	sdkses "github.com/aws/aws-sdk-go-v2/service/ses"
 	sdksesv2 "github.com/aws/aws-sdk-go-v2/service/sesv2"
 	sdksfn "github.com/aws/aws-sdk-go-v2/service/sfn"
+	sdkshield "github.com/aws/aws-sdk-go-v2/service/shield"
+	sdksignin "github.com/aws/aws-sdk-go-v2/service/signin"
 	sdksns "github.com/aws/aws-sdk-go-v2/service/sns"
 	sdksqs "github.com/aws/aws-sdk-go-v2/service/sqs"
 	sdkssm "github.com/aws/aws-sdk-go-v2/service/ssm"
+	sdksso "github.com/aws/aws-sdk-go-v2/service/sso"
+	sdkssoadmin "github.com/aws/aws-sdk-go-v2/service/ssoadmin"
+	sdkssooidc "github.com/aws/aws-sdk-go-v2/service/ssooidc"
 	sdksts "github.com/aws/aws-sdk-go-v2/service/sts"
+	sdksupport "github.com/aws/aws-sdk-go-v2/service/support"
+	sdkswf "github.com/aws/aws-sdk-go-v2/service/swf"
 	sdktextract "github.com/aws/aws-sdk-go-v2/service/textract"
+	sdktimestreaminfluxdb "github.com/aws/aws-sdk-go-v2/service/timestreaminfluxdb"
 	sdktranscribe "github.com/aws/aws-sdk-go-v2/service/transcribe"
+	sdktransfer "github.com/aws/aws-sdk-go-v2/service/transfer"
 	sdktranslate "github.com/aws/aws-sdk-go-v2/service/translate"
+	sdkverifiedpermissions "github.com/aws/aws-sdk-go-v2/service/verifiedpermissions"
+	sdkvpclattice "github.com/aws/aws-sdk-go-v2/service/vpclattice"
+	sdkwaf "github.com/aws/aws-sdk-go-v2/service/waf"
+	sdkwafv2 "github.com/aws/aws-sdk-go-v2/service/wafv2"
+	sdkworkmail "github.com/aws/aws-sdk-go-v2/service/workmail"
+	sdkworkspaces "github.com/aws/aws-sdk-go-v2/service/workspaces"
+	sdkxray "github.com/aws/aws-sdk-go-v2/service/xray"
 )
 
 // sdkClients builds the real SDK client of each registered service.
 func sdkClients() map[string]func(aws.Config) any {
 	return map[string]func(aws.Config) any{
-		"acm":                     func(c aws.Config) any { return sdkacm.NewFromConfig(c) },
-		"amplify":                 func(c aws.Config) any { return sdkamplify.NewFromConfig(c) },
-		"apigateway":              func(c aws.Config) any { return sdkapigateway.NewFromConfig(c) },
-		"apigatewayv2":            func(c aws.Config) any { return sdkapigatewayv2.NewFromConfig(c) },
-		"appconfig":               func(c aws.Config) any { return sdkappconfig.NewFromConfig(c) },
-		"appsync":                 func(c aws.Config) any { return sdkappsync.NewFromConfig(c) },
-		"athena":                  func(c aws.Config) any { return sdkathena.NewFromConfig(c) },
-		"autoscaling":             func(c aws.Config) any { return sdkautoscaling.NewFromConfig(c) },
-		"batch":                   func(c aws.Config) any { return sdkbatch.NewFromConfig(c) },
-		"bedrock":                 func(c aws.Config) any { return sdkbedrock.NewFromConfig(c) },
-		"bedrockruntime":          func(c aws.Config) any { return sdkbedrockruntime.NewFromConfig(c) },
-		"cloudformation":          func(c aws.Config) any { return sdkcloudformation.NewFromConfig(c) },
-		"cloudwatch":              func(c aws.Config) any { return sdkcloudwatch.NewFromConfig(c) },
-		"cloudwatchlogs":          func(c aws.Config) any { return sdkcloudwatchlogs.NewFromConfig(c) },
-		"codebuild":               func(c aws.Config) any { return sdkcodebuild.NewFromConfig(c) },
-		"codedeploy":              func(c aws.Config) any { return sdkcodedeploy.NewFromConfig(c) },
-		"codepipeline":            func(c aws.Config) any { return sdkcodepipeline.NewFromConfig(c) },
-		"cognitoidentityprovider": func(c aws.Config) any { return sdkcognitoidentityprovider.NewFromConfig(c) },
-		"comprehend":              func(c aws.Config) any { return sdkcomprehend.NewFromConfig(c) },
-		"dynamodb":                func(c aws.Config) any { return sdkdynamodb.NewFromConfig(c) },
-		"ec2":                     func(c aws.Config) any { return sdkec2.NewFromConfig(c) },
-		"ecr":                     func(c aws.Config) any { return sdkecr.NewFromConfig(c) },
-		"ecs":                     func(c aws.Config) any { return sdkecs.NewFromConfig(c) },
-		"efs":                     func(c aws.Config) any { return sdkefs.NewFromConfig(c) },
-		"eks":                     func(c aws.Config) any { return sdkeks.NewFromConfig(c) },
-		"elasticache":             func(c aws.Config) any { return sdkelasticache.NewFromConfig(c) },
-		"elasticloadbalancingv2":  func(c aws.Config) any { return sdkelasticloadbalancingv2.NewFromConfig(c) },
-		"emr":                     func(c aws.Config) any { return sdkemr.NewFromConfig(c) },
-		"eventbridge":             func(c aws.Config) any { return sdkeventbridge.NewFromConfig(c) },
-		"firehose":                func(c aws.Config) any { return sdkfirehose.NewFromConfig(c) },
-		"glue":                    func(c aws.Config) any { return sdkglue.NewFromConfig(c) },
-		"iam":                     func(c aws.Config) any { return sdkiam.NewFromConfig(c) },
-		"iot":                     func(c aws.Config) any { return sdkiot.NewFromConfig(c) },
-		"kafka":                   func(c aws.Config) any { return sdkkafka.NewFromConfig(c) },
-		"kinesis":                 func(c aws.Config) any { return sdkkinesis.NewFromConfig(c) },
-		"kms":                     func(c aws.Config) any { return sdkkms.NewFromConfig(c) },
-		"lambda":                  func(c aws.Config) any { return sdklambda.NewFromConfig(c) },
-		"mq":                      func(c aws.Config) any { return sdkmq.NewFromConfig(c) },
-		"opensearch":              func(c aws.Config) any { return sdkopensearch.NewFromConfig(c) },
-		"organizations":           func(c aws.Config) any { return sdkorganizations.NewFromConfig(c) },
-		"pipes":                   func(c aws.Config) any { return sdkpipes.NewFromConfig(c) },
-		"rds":                     func(c aws.Config) any { return sdkrds.NewFromConfig(c) },
-		"redshift":                func(c aws.Config) any { return sdkredshift.NewFromConfig(c) },
-		"redshiftdata":            func(c aws.Config) any { return sdkredshiftdata.NewFromConfig(c) },
-		"rekognition":             func(c aws.Config) any { return sdkrekognition.NewFromConfig(c) },
-		"route53":                 func(c aws.Config) any { return sdkroute53.NewFromConfig(c) },
-		"sagemaker":               func(c aws.Config) any { return sdksagemaker.NewFromConfig(c) },
-		"scheduler":               func(c aws.Config) any { return sdkscheduler.NewFromConfig(c) },
-		"secretsmanager":          func(c aws.Config) any { return sdksecretsmanager.NewFromConfig(c) },
-		"ses":                     func(c aws.Config) any { return sdkses.NewFromConfig(c) },
-		"sesv2":                   func(c aws.Config) any { return sdksesv2.NewFromConfig(c) },
-		"sfn":                     func(c aws.Config) any { return sdksfn.NewFromConfig(c) },
-		"sns":                     func(c aws.Config) any { return sdksns.NewFromConfig(c) },
-		"sqs":                     func(c aws.Config) any { return sdksqs.NewFromConfig(c) },
-		"ssm":                     func(c aws.Config) any { return sdkssm.NewFromConfig(c) },
-		"sts":                     func(c aws.Config) any { return sdksts.NewFromConfig(c) },
-		"textract":                func(c aws.Config) any { return sdktextract.NewFromConfig(c) },
-		"transcribe":              func(c aws.Config) any { return sdktranscribe.NewFromConfig(c) },
-		"translate":               func(c aws.Config) any { return sdktranslate.NewFromConfig(c) },
+		"accessanalyzer":                  func(c aws.Config) any { return sdkaccessanalyzer.NewFromConfig(c) },
+		"account":                         func(c aws.Config) any { return sdkaccount.NewFromConfig(c) },
+		"acm":                             func(c aws.Config) any { return sdkacm.NewFromConfig(c) },
+		"acmpca":                          func(c aws.Config) any { return sdkacmpca.NewFromConfig(c) },
+		"amp":                             func(c aws.Config) any { return sdkamp.NewFromConfig(c) },
+		"amplify":                         func(c aws.Config) any { return sdkamplify.NewFromConfig(c) },
+		"apigateway":                      func(c aws.Config) any { return sdkapigateway.NewFromConfig(c) },
+		"apigatewaymanagementapi":         func(c aws.Config) any { return sdkapigatewaymanagementapi.NewFromConfig(c) },
+		"apigatewayv2":                    func(c aws.Config) any { return sdkapigatewayv2.NewFromConfig(c) },
+		"appconfig":                       func(c aws.Config) any { return sdkappconfig.NewFromConfig(c) },
+		"appconfigdata":                   func(c aws.Config) any { return sdkappconfigdata.NewFromConfig(c) },
+		"appintegrations":                 func(c aws.Config) any { return sdkappintegrations.NewFromConfig(c) },
+		"applicationautoscaling":          func(c aws.Config) any { return sdkapplicationautoscaling.NewFromConfig(c) },
+		"appmesh":                         func(c aws.Config) any { return sdkappmesh.NewFromConfig(c) },
+		"apprunner":                       func(c aws.Config) any { return sdkapprunner.NewFromConfig(c) },
+		"appstream":                       func(c aws.Config) any { return sdkappstream.NewFromConfig(c) },
+		"appsync":                         func(c aws.Config) any { return sdkappsync.NewFromConfig(c) },
+		"arczonalshift":                   func(c aws.Config) any { return sdkarczonalshift.NewFromConfig(c) },
+		"athena":                          func(c aws.Config) any { return sdkathena.NewFromConfig(c) },
+		"autoscaling":                     func(c aws.Config) any { return sdkautoscaling.NewFromConfig(c) },
+		"backup":                          func(c aws.Config) any { return sdkbackup.NewFromConfig(c) },
+		"batch":                           func(c aws.Config) any { return sdkbatch.NewFromConfig(c) },
+		"bcmdataexports":                  func(c aws.Config) any { return sdkbcmdataexports.NewFromConfig(c) },
+		"bedrock":                         func(c aws.Config) any { return sdkbedrock.NewFromConfig(c) },
+		"bedrockagent":                    func(c aws.Config) any { return sdkbedrockagent.NewFromConfig(c) },
+		"bedrockagentcorecontrol":         func(c aws.Config) any { return sdkbedrockagentcorecontrol.NewFromConfig(c) },
+		"bedrockruntime":                  func(c aws.Config) any { return sdkbedrockruntime.NewFromConfig(c) },
+		"budgets":                         func(c aws.Config) any { return sdkbudgets.NewFromConfig(c) },
+		"cleanrooms":                      func(c aws.Config) any { return sdkcleanrooms.NewFromConfig(c) },
+		"cloudcontrol":                    func(c aws.Config) any { return sdkcloudcontrol.NewFromConfig(c) },
+		"cloudformation":                  func(c aws.Config) any { return sdkcloudformation.NewFromConfig(c) },
+		"cloudhsmv2":                      func(c aws.Config) any { return sdkcloudhsmv2.NewFromConfig(c) },
+		"cloudtrail":                      func(c aws.Config) any { return sdkcloudtrail.NewFromConfig(c) },
+		"cloudwatch":                      func(c aws.Config) any { return sdkcloudwatch.NewFromConfig(c) },
+		"cloudwatchlogs":                  func(c aws.Config) any { return sdkcloudwatchlogs.NewFromConfig(c) },
+		"codeartifact":                    func(c aws.Config) any { return sdkcodeartifact.NewFromConfig(c) },
+		"codebuild":                       func(c aws.Config) any { return sdkcodebuild.NewFromConfig(c) },
+		"codecommit":                      func(c aws.Config) any { return sdkcodecommit.NewFromConfig(c) },
+		"codeconnections":                 func(c aws.Config) any { return sdkcodeconnections.NewFromConfig(c) },
+		"codedeploy":                      func(c aws.Config) any { return sdkcodedeploy.NewFromConfig(c) },
+		"codegurureviewer":                func(c aws.Config) any { return sdkcodegurureviewer.NewFromConfig(c) },
+		"codepipeline":                    func(c aws.Config) any { return sdkcodepipeline.NewFromConfig(c) },
+		"codestarconnections":             func(c aws.Config) any { return sdkcodestarconnections.NewFromConfig(c) },
+		"cognitoidentity":                 func(c aws.Config) any { return sdkcognitoidentity.NewFromConfig(c) },
+		"cognitoidentityprovider":         func(c aws.Config) any { return sdkcognitoidentityprovider.NewFromConfig(c) },
+		"comprehend":                      func(c aws.Config) any { return sdkcomprehend.NewFromConfig(c) },
+		"configservice":                   func(c aws.Config) any { return sdkconfigservice.NewFromConfig(c) },
+		"connect":                         func(c aws.Config) any { return sdkconnect.NewFromConfig(c) },
+		"costandusagereportservice":       func(c aws.Config) any { return sdkcostandusagereportservice.NewFromConfig(c) },
+		"costexplorer":                    func(c aws.Config) any { return sdkcostexplorer.NewFromConfig(c) },
+		"databasemigrationservice":        func(c aws.Config) any { return sdkdatabasemigrationservice.NewFromConfig(c) },
+		"databrew":                        func(c aws.Config) any { return sdkdatabrew.NewFromConfig(c) },
+		"datasync":                        func(c aws.Config) any { return sdkdatasync.NewFromConfig(c) },
+		"dax":                             func(c aws.Config) any { return sdkdax.NewFromConfig(c) },
+		"detective":                       func(c aws.Config) any { return sdkdetective.NewFromConfig(c) },
+		"directconnect":                   func(c aws.Config) any { return sdkdirectconnect.NewFromConfig(c) },
+		"directoryservice":                func(c aws.Config) any { return sdkdirectoryservice.NewFromConfig(c) },
+		"dlm":                             func(c aws.Config) any { return sdkdlm.NewFromConfig(c) },
+		"docdb":                           func(c aws.Config) any { return sdkdocdb.NewFromConfig(c) },
+		"dsql":                            func(c aws.Config) any { return sdkdsql.NewFromConfig(c) },
+		"dynamodb":                        func(c aws.Config) any { return sdkdynamodb.NewFromConfig(c) },
+		"dynamodbstreams":                 func(c aws.Config) any { return sdkdynamodbstreams.NewFromConfig(c) },
+		"ec2":                             func(c aws.Config) any { return sdkec2.NewFromConfig(c) },
+		"ecr":                             func(c aws.Config) any { return sdkecr.NewFromConfig(c) },
+		"ecrpublic":                       func(c aws.Config) any { return sdkecrpublic.NewFromConfig(c) },
+		"ecs":                             func(c aws.Config) any { return sdkecs.NewFromConfig(c) },
+		"efs":                             func(c aws.Config) any { return sdkefs.NewFromConfig(c) },
+		"eks":                             func(c aws.Config) any { return sdkeks.NewFromConfig(c) },
+		"elasticache":                     func(c aws.Config) any { return sdkelasticache.NewFromConfig(c) },
+		"elasticbeanstalk":                func(c aws.Config) any { return sdkelasticbeanstalk.NewFromConfig(c) },
+		"elasticloadbalancing":            func(c aws.Config) any { return sdkelasticloadbalancing.NewFromConfig(c) },
+		"elasticloadbalancingv2":          func(c aws.Config) any { return sdkelasticloadbalancingv2.NewFromConfig(c) },
+		"elasticsearchservice":            func(c aws.Config) any { return sdkelasticsearchservice.NewFromConfig(c) },
+		"emr":                             func(c aws.Config) any { return sdkemr.NewFromConfig(c) },
+		"emrserverless":                   func(c aws.Config) any { return sdkemrserverless.NewFromConfig(c) },
+		"eventbridge":                     func(c aws.Config) any { return sdkeventbridge.NewFromConfig(c) },
+		"firehose":                        func(c aws.Config) any { return sdkfirehose.NewFromConfig(c) },
+		"fis":                             func(c aws.Config) any { return sdkfis.NewFromConfig(c) },
+		"forecast":                        func(c aws.Config) any { return sdkforecast.NewFromConfig(c) },
+		"fsx":                             func(c aws.Config) any { return sdkfsx.NewFromConfig(c) },
+		"globalaccelerator":               func(c aws.Config) any { return sdkglobalaccelerator.NewFromConfig(c) },
+		"glue":                            func(c aws.Config) any { return sdkglue.NewFromConfig(c) },
+		"grafana":                         func(c aws.Config) any { return sdkgrafana.NewFromConfig(c) },
+		"guardduty":                       func(c aws.Config) any { return sdkguardduty.NewFromConfig(c) },
+		"iam":                             func(c aws.Config) any { return sdkiam.NewFromConfig(c) },
+		"identitystore":                   func(c aws.Config) any { return sdkidentitystore.NewFromConfig(c) },
+		"inspector2":                      func(c aws.Config) any { return sdkinspector2.NewFromConfig(c) },
+		"iot":                             func(c aws.Config) any { return sdkiot.NewFromConfig(c) },
+		"iotdataplane":                    func(c aws.Config) any { return sdkiotdataplane.NewFromConfig(c) },
+		"iotwireless":                     func(c aws.Config) any { return sdkiotwireless.NewFromConfig(c) },
+		"kafka":                           func(c aws.Config) any { return sdkkafka.NewFromConfig(c) },
+		"kafkaconnect":                    func(c aws.Config) any { return sdkkafkaconnect.NewFromConfig(c) },
+		"kinesis":                         func(c aws.Config) any { return sdkkinesis.NewFromConfig(c) },
+		"kinesisanalytics":                func(c aws.Config) any { return sdkkinesisanalytics.NewFromConfig(c) },
+		"kinesisanalyticsv2":              func(c aws.Config) any { return sdkkinesisanalyticsv2.NewFromConfig(c) },
+		"kinesisvideo":                    func(c aws.Config) any { return sdkkinesisvideo.NewFromConfig(c) },
+		"kms":                             func(c aws.Config) any { return sdkkms.NewFromConfig(c) },
+		"lakeformation":                   func(c aws.Config) any { return sdklakeformation.NewFromConfig(c) },
+		"lambda":                          func(c aws.Config) any { return sdklambda.NewFromConfig(c) },
+		"lambdaweb":                       func(c aws.Config) any { return sdklambdaweb.NewFromConfig(c) },
+		"lightsail":                       func(c aws.Config) any { return sdklightsail.NewFromConfig(c) },
+		"macie2":                          func(c aws.Config) any { return sdkmacie2.NewFromConfig(c) },
+		"managedblockchain":               func(c aws.Config) any { return sdkmanagedblockchain.NewFromConfig(c) },
+		"marketplaceentitlementservice":   func(c aws.Config) any { return sdkmarketplaceentitlementservice.NewFromConfig(c) },
+		"marketplacemetering":             func(c aws.Config) any { return sdkmarketplacemetering.NewFromConfig(c) },
+		"mediaconvert":                    func(c aws.Config) any { return sdkmediaconvert.NewFromConfig(c) },
+		"medialive":                       func(c aws.Config) any { return sdkmedialive.NewFromConfig(c) },
+		"mediapackage":                    func(c aws.Config) any { return sdkmediapackage.NewFromConfig(c) },
+		"mediastore":                      func(c aws.Config) any { return sdkmediastore.NewFromConfig(c) },
+		"mediatailor":                     func(c aws.Config) any { return sdkmediatailor.NewFromConfig(c) },
+		"memorydb":                        func(c aws.Config) any { return sdkmemorydb.NewFromConfig(c) },
+		"mgn":                             func(c aws.Config) any { return sdkmgn.NewFromConfig(c) },
+		"mq":                              func(c aws.Config) any { return sdkmq.NewFromConfig(c) },
+		"mwaa":                            func(c aws.Config) any { return sdkmwaa.NewFromConfig(c) },
+		"neptune":                         func(c aws.Config) any { return sdkneptune.NewFromConfig(c) },
+		"networkfirewall":                 func(c aws.Config) any { return sdknetworkfirewall.NewFromConfig(c) },
+		"networkmanager":                  func(c aws.Config) any { return sdknetworkmanager.NewFromConfig(c) },
+		"networkmonitor":                  func(c aws.Config) any { return sdknetworkmonitor.NewFromConfig(c) },
+		"oam":                             func(c aws.Config) any { return sdkoam.NewFromConfig(c) },
+		"omics":                           func(c aws.Config) any { return sdkomics.NewFromConfig(c) },
+		"opensearch":                      func(c aws.Config) any { return sdkopensearch.NewFromConfig(c) },
+		"opsworks":                        func(c aws.Config) any { return sdkopsworks.NewFromConfig(c) },
+		"organizations":                   func(c aws.Config) any { return sdkorganizations.NewFromConfig(c) },
+		"outposts":                        func(c aws.Config) any { return sdkoutposts.NewFromConfig(c) },
+		"personalize":                     func(c aws.Config) any { return sdkpersonalize.NewFromConfig(c) },
+		"personalizeruntime":              func(c aws.Config) any { return sdkpersonalizeruntime.NewFromConfig(c) },
+		"pinpoint":                        func(c aws.Config) any { return sdkpinpoint.NewFromConfig(c) },
+		"pipes":                           func(c aws.Config) any { return sdkpipes.NewFromConfig(c) },
+		"polly":                           func(c aws.Config) any { return sdkpolly.NewFromConfig(c) },
+		"pricing":                         func(c aws.Config) any { return sdkpricing.NewFromConfig(c) },
+		"quicksight":                      func(c aws.Config) any { return sdkquicksight.NewFromConfig(c) },
+		"ram":                             func(c aws.Config) any { return sdkram.NewFromConfig(c) },
+		"rds":                             func(c aws.Config) any { return sdkrds.NewFromConfig(c) },
+		"rdsdata":                         func(c aws.Config) any { return sdkrdsdata.NewFromConfig(c) },
+		"redshift":                        func(c aws.Config) any { return sdkredshift.NewFromConfig(c) },
+		"redshiftdata":                    func(c aws.Config) any { return sdkredshiftdata.NewFromConfig(c) },
+		"redshiftserverless":              func(c aws.Config) any { return sdkredshiftserverless.NewFromConfig(c) },
+		"rekognition":                     func(c aws.Config) any { return sdkrekognition.NewFromConfig(c) },
+		"resiliencehub":                   func(c aws.Config) any { return sdkresiliencehub.NewFromConfig(c) },
+		"resourceexplorer2":               func(c aws.Config) any { return sdkresourceexplorer2.NewFromConfig(c) },
+		"resourcegroups":                  func(c aws.Config) any { return sdkresourcegroups.NewFromConfig(c) },
+		"resourcegroupstaggingapi":        func(c aws.Config) any { return sdkresourcegroupstaggingapi.NewFromConfig(c) },
+		"rolesanywhere":                   func(c aws.Config) any { return sdkrolesanywhere.NewFromConfig(c) },
+		"route53":                         func(c aws.Config) any { return sdkroute53.NewFromConfig(c) },
+		"route53recoverycluster":          func(c aws.Config) any { return sdkroute53recoverycluster.NewFromConfig(c) },
+		"route53recoverycontrolconfig":    func(c aws.Config) any { return sdkroute53recoverycontrolconfig.NewFromConfig(c) },
+		"route53recoveryreadiness":        func(c aws.Config) any { return sdkroute53recoveryreadiness.NewFromConfig(c) },
+		"route53resolver":                 func(c aws.Config) any { return sdkroute53resolver.NewFromConfig(c) },
+		"rum":                             func(c aws.Config) any { return sdkrum.NewFromConfig(c) },
+		"s3files":                         func(c aws.Config) any { return sdks3files.NewFromConfig(c) },
+		"s3vectors":                       func(c aws.Config) any { return sdks3vectors.NewFromConfig(c) },
+		"sagemaker":                       func(c aws.Config) any { return sdksagemaker.NewFromConfig(c) },
+		"sagemakerruntime":                func(c aws.Config) any { return sdksagemakerruntime.NewFromConfig(c) },
+		"scheduler":                       func(c aws.Config) any { return sdkscheduler.NewFromConfig(c) },
+		"secretsmanager":                  func(c aws.Config) any { return sdksecretsmanager.NewFromConfig(c) },
+		"securityhub":                     func(c aws.Config) any { return sdksecurityhub.NewFromConfig(c) },
+		"serverlessapplicationrepository": func(c aws.Config) any { return sdkserverlessapplicationrepository.NewFromConfig(c) },
+		"servicecatalog":                  func(c aws.Config) any { return sdkservicecatalog.NewFromConfig(c) },
+		"servicediscovery":                func(c aws.Config) any { return sdkservicediscovery.NewFromConfig(c) },
+		"servicequotas":                   func(c aws.Config) any { return sdkservicequotas.NewFromConfig(c) },
+		"ses":                             func(c aws.Config) any { return sdkses.NewFromConfig(c) },
+		"sesv2":                           func(c aws.Config) any { return sdksesv2.NewFromConfig(c) },
+		"sfn":                             func(c aws.Config) any { return sdksfn.NewFromConfig(c) },
+		"shield":                          func(c aws.Config) any { return sdkshield.NewFromConfig(c) },
+		"signin":                          func(c aws.Config) any { return sdksignin.NewFromConfig(c) },
+		"sns":                             func(c aws.Config) any { return sdksns.NewFromConfig(c) },
+		"sqs":                             func(c aws.Config) any { return sdksqs.NewFromConfig(c) },
+		"ssm":                             func(c aws.Config) any { return sdkssm.NewFromConfig(c) },
+		"sso":                             func(c aws.Config) any { return sdksso.NewFromConfig(c) },
+		"ssoadmin":                        func(c aws.Config) any { return sdkssoadmin.NewFromConfig(c) },
+		"ssooidc":                         func(c aws.Config) any { return sdkssooidc.NewFromConfig(c) },
+		"sts":                             func(c aws.Config) any { return sdksts.NewFromConfig(c) },
+		"support":                         func(c aws.Config) any { return sdksupport.NewFromConfig(c) },
+		"swf":                             func(c aws.Config) any { return sdkswf.NewFromConfig(c) },
+		"textract":                        func(c aws.Config) any { return sdktextract.NewFromConfig(c) },
+		"timestreaminfluxdb":              func(c aws.Config) any { return sdktimestreaminfluxdb.NewFromConfig(c) },
+		"transcribe":                      func(c aws.Config) any { return sdktranscribe.NewFromConfig(c) },
+		"transfer":                        func(c aws.Config) any { return sdktransfer.NewFromConfig(c) },
+		"translate":                       func(c aws.Config) any { return sdktranslate.NewFromConfig(c) },
+		"verifiedpermissions":             func(c aws.Config) any { return sdkverifiedpermissions.NewFromConfig(c) },
+		"vpclattice":                      func(c aws.Config) any { return sdkvpclattice.NewFromConfig(c) },
+		"waf":                             func(c aws.Config) any { return sdkwaf.NewFromConfig(c) },
+		"wafv2":                           func(c aws.Config) any { return sdkwafv2.NewFromConfig(c) },
+		"workmail":                        func(c aws.Config) any { return sdkworkmail.NewFromConfig(c) },
+		"workspaces":                      func(c aws.Config) any { return sdkworkspaces.NewFromConfig(c) },
+		"xray":                            func(c aws.Config) any { return sdkxray.NewFromConfig(c) },
 	}
 }

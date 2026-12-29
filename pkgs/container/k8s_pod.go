@@ -5,7 +5,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
+	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -210,6 +213,10 @@ func (r *KubernetesRuntime) buildPod(spec Spec, name string, g grant) (*corev1.P
 
 	r.addArchives(pod, spec.Archives, g)
 
+	if err := r.addInjection(pod); err != nil {
+		return nil, err
+	}
+
 	return pod, nil
 }
 
@@ -276,4 +283,62 @@ func hasMount(mounts []corev1.VolumeMount, name string) bool {
 	}
 
 	return false
+}
+
+const (
+	podCAVolume    = "gopherstack-ca"
+	podCAContainer = "ca"
+	podCAPEMEnv    = "CA_PEM"
+	podCAScript    = `printf '%s\n' "$CA_PEM" > /ca/ca.pem`
+)
+
+// addInjection points the Pod at the injected DNS servers and delivers the injected CA bundle: an initContainer
+// writes the PEM into an emptyDir the function mounts read-only, so no host path or ConfigMap is needed.
+func (r *KubernetesRuntime) addInjection(pod *corev1.Pod) error {
+	inj := r.inject
+	if inj == nil {
+		return nil
+	}
+
+	if len(inj.DNS) > 0 {
+		if pod.Spec.DNSConfig == nil {
+			pod.Spec.DNSConfig = &corev1.PodDNSConfig{}
+		}
+
+		for _, s := range inj.DNS {
+			if !slices.Contains(pod.Spec.DNSConfig.Nameservers, s) {
+				pod.Spec.DNSConfig.Nameservers = append(pod.Spec.DNSConfig.Nameservers, s)
+			}
+		}
+	}
+
+	if inj.CAFile == "" {
+		return nil
+	}
+
+	pem, err := os.ReadFile(inj.CAFile)
+	if err != nil {
+		return fmt.Errorf("read injected CA %q: %w", inj.CAFile, err)
+	}
+
+	addVolume(pod, podCAVolume, path.Dir(InjectedCAPath), true, corev1.EmptyDirVolumeSource{})
+
+	pod.Spec.InitContainers = append(pod.Spec.InitContainers, corev1.Container{
+		Name:            podCAContainer,
+		Image:           r.fetchImage,
+		Command:         []string{"/bin/sh", "-c", podCAScript},
+		Env:             []corev1.EnvVar{{Name: podCAPEMEnv, Value: string(pem)}},
+		VolumeMounts:    []corev1.VolumeMount{{Name: podCAVolume, MountPath: "/ca"}},
+		SecurityContext: &corev1.SecurityContext{AllowPrivilegeEscalation: new(false)},
+	})
+
+	main := &pod.Spec.Containers[0]
+
+	for _, k := range []string{"AWS_CA_BUNDLE", "REQUESTS_CA_BUNDLE", "NODE_EXTRA_CA_CERTS", "CURL_CA_BUNDLE"} {
+		if !slices.ContainsFunc(main.Env, func(e corev1.EnvVar) bool { return e.Name == k }) {
+			main.Env = append(main.Env, corev1.EnvVar{Name: k, Value: InjectedCAPath})
+		}
+	}
+
+	return nil
 }

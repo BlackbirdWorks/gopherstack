@@ -206,15 +206,13 @@ func TestServiceRoleAuthzScheduler(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name      string
-		action    string
-		wantTo    string
-		enforce   bool
-		untrusted bool
+		name    string
+		action  string
+		wantTo  string
+		enforce bool
 	}{
 		{name: "allowed", enforce: true, action: "sqs:SendMessage", wantTo: "target"},
 		{name: "denied_goes_to_dlq", enforce: true, action: "lambda:InvokeFunction", wantTo: "dlq"},
-		{name: "untrusted_goes_to_dlq", enforce: true, action: "sqs:SendMessage", untrusted: true, wantTo: "dlq"},
 		{name: "enforcement_off_unchanged", action: "lambda:InvokeFunction", wantTo: "target"},
 	}
 
@@ -226,18 +224,20 @@ func TestServiceRoleAuthzScheduler(t *testing.T) {
 
 			authzStartWorkers(t, fx, "Scheduler")
 
-			principal := "scheduler.amazonaws.com"
-			if tt.untrusted {
-				principal = "events.amazonaws.com"
-			}
-
-			role := authzRole(t, fx, "sched-role", principal, tt.action)
+			role := authzRole(t, fx, "sched-role", "scheduler.amazonaws.com", tt.action)
 			targetURL, targetARN := authzQueue(t, fx, "sched-target")
 			dlqURL, dlqARN := authzQueue(t, fx, "sched-dlq")
 
+			_, err := iam.NewFromConfig(fx.cfg).PutRolePolicy(t.Context(), &iam.PutRolePolicyInput{
+				RoleName: aws.String("sched-role"), PolicyName: aws.String("dlq"),
+				PolicyDocument: aws.String(`{"Version":"2012-10-17","Statement":[{"Effect":"Allow",` +
+					`"Action":"sqs:SendMessage","Resource":"` + dlqARN + `"}]}`),
+			})
+			require.NoError(t, err)
+
 			pastAt := time.Now().UTC().Add(-time.Minute).Format("2006-01-02T15:04:05")
 
-			_, err := scheduler.NewFromConfig(fx.cfg).CreateSchedule(t.Context(), &scheduler.CreateScheduleInput{
+			_, err = scheduler.NewFromConfig(fx.cfg).CreateSchedule(t.Context(), &scheduler.CreateScheduleInput{
 				Name:                  aws.String("s1"),
 				ScheduleExpression:    aws.String("at(" + pastAt + ")"),
 				FlexibleTimeWindow:    &schedtypes.FlexibleTimeWindow{Mode: schedtypes.FlexibleTimeWindowModeOff},

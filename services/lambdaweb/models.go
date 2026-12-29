@@ -108,10 +108,14 @@ type Revision struct {
 	Description   string
 	KmsKeyArn     string
 	Runtime       string
+	EnvDataKey    string
 	State         string
 	StateReason   string
-	ServiceConfig ServiceConfig
 	Errors        []RevisionError
+	EnvCiphertext map[string]string
+	plainEnv      map[string]string
+	envErr        error
+	ServiceConfig ServiceConfig
 }
 
 // Endpoint is a network entry point routing traffic to a function's revisions.
@@ -168,6 +172,8 @@ func (r *Revision) clone() *Revision {
 	cp := *r
 	cp.Errors = slices.Clone(r.Errors)
 	cp.ServiceConfig.EnvironmentVariables = maps.Clone(r.ServiceConfig.EnvironmentVariables)
+	cp.EnvCiphertext = maps.Clone(r.EnvCiphertext)
+	cp.plainEnv = maps.Clone(r.plainEnv)
 
 	if r.ServiceConfig.Logging != nil {
 		lc := *r.ServiceConfig.Logging

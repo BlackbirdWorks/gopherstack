@@ -8,21 +8,17 @@
 | Metric | Value |
 | --- | --- |
 | Feature families | 11 (11 ok) |
-| Known gaps | 3 |
-| Structural gaps (can't be emulated) | 11 |
+| Known gaps | none |
+| Structural gaps (can't be emulated) | 13 |
 | Deferred items | 0 |
 | Resource leaks | ok |
-
-### Known gaps
-
-- CONTAINER_RUNTIME=kubernetes (Pod executor, gopherstack-49qct.87): EFS file systems, hot reload, layer extensions, LAMBDA_DOCKER_FLAGS and host DNS/CA injection are not supported on Pods; those functions fail to start or skip the feature. Tracked in gopherstack-49qct.88.
-- Telemetry/Logs API (gopherstack-49qct.91): not emitted -- platform.restoreStart/RuntimeDone/Report (SnapStart is stored as configuration only, no snapshot is taken or restored, handler_functions.go applySnapStart), platform.fault (Logs API; no documented trigger or record shape), and spans on init events (telemetry-schema-reference defines no init span names); extensions of image functions without /bin/sh are not started and unclassified internal/external
-- --lambda-isolation=firecracker is rejected at startup: no firecracker binary is installed on the build host, so no microVM runner exists. Design: export the function image with `docker export` into an ext4 rootfs, boot it under firecracker with a configured kernel image (--lambda-firecracker-kernel), and reach the Runtime API over vsock (or a TAP device) instead of the docker bridge. Needs /dev/kvm access and a firecracker binary to build and test (gopherstack-cefu7.7).
 
 ### Structural gaps
 
 These do not block an A grade — no implementation could produce real data here because the underlying data source cannot exist in an emulator.
 
+- CONTAINER_RUNTIME=kubernetes: EFS file systems and hot reload are refused with ErrLambdaUnavailable. The emulated EFS keeps its data in a directory of the emulator process and hot reload bind-mounts a live local directory; a Pod on another node reaches neither. Layers, layer extensions (launched through an inline sh launcher), LAMBDA_DOCKER_FLAGS (env, DNS, add-host, memory, cpus, platform; volume and network flags are dropped with a warning), the injected DNS servers and CA bundle (delivered by an initContainer) are applied on Pods. Image-function extensions need Pod exec, which the chart does not grant.
+- --lambda-isolation=firecracker is rejected at startup (owner decision 2026-10-31: micro-VM isolation is opt-in, the container executor stays the default). This build has no microVM runner, so the opt-in fails loudly instead of running containers; container, gvisor and kata work. A runner would export the image into an ext4 rootfs, boot it under firecracker with --lambda-firecracker-kernel and reach the Runtime API over vsock, and needs /dev/kvm and a firecracker binary (gopherstack-cefu7.7).
 - Stream ESM ParallelizationFactor/TumblingWindowInSeconds: records are hashed by partition key (Kinesis) or item key (DynamoDB) onto N ordered lanes, drained concurrently; a retrying lane pauses reads for the whole shard, tumbling state is kept per lane, and windows close on the clock only once the shard is caught up (Kinesis's up-to-2-minute idle wait is not modeled).
 - ESM SchemaRegistryErrorCount and EventPollerUnit metrics: no Glue/Confluent schema-registry integration or poller-unit billing model exist to measure (ProvisionedPollers is emitted for SQS mappings with ProvisionedPollerConfig).
 - Kafka ESM LoggingConfig DEBUG offsets are logged on every commit, not once a minute, and omit endOffset; INFO/WARN omit securityProtocol, saslMechanism, networkConfig, assignedPartitions (no VPC/auth/rebalance model).

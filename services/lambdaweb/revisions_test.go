@@ -1,6 +1,8 @@
 package lambdaweb_test
 
 import (
+	"archive/zip"
+	"bytes"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -174,4 +176,97 @@ func TestRevisionCleanup(t *testing.T) {
 
 	assert.Len(t, ids, 50, "revisions beyond the cleanup target are removed")
 	assert.True(t, ids[aws.ToString(created.Revision.RevisionId)], "a revision serving traffic is never cleaned up")
+}
+
+func zipDeclaring(t *testing.T, size uint64) []byte {
+	t.Helper()
+
+	var buf bytes.Buffer
+
+	zw := zip.NewWriter(&buf)
+	w, err := zw.CreateRaw(&zip.FileHeader{
+		Name: "index.js", Method: zip.Store, UncompressedSize64: size, CompressedSize64: 2,
+	})
+	require.NoError(t, err)
+
+	_, err = w.Write([]byte("ok"))
+	require.NoError(t, err)
+	require.NoError(t, zw.Close())
+
+	return buf.Bytes()
+}
+
+func TestCreateWebFunction_UnzippedSizeLimit(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		code string
+		size uint64
+	}{
+		{name: "at limit", size: 512 << 20},
+		{name: "over limit", size: 512<<20 + 1, code: "ValidationException"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := newTestEnv(t)
+			codes := newFakeCodes()
+			codes.objects["code/app.zip@v1"] = zipDeclaring(t, tc.size)
+			env.backend.SetCodeStore(codes)
+
+			rc := revisionConfig()
+			_, err := env.client.CreateWebFunction(t.Context(), &lwsdk.CreateWebFunctionInput{
+				FunctionName: aws.String("app"), RevisionConfig: rc, EndpointConfig: endpointConfig(),
+			})
+
+			if tc.code == "" {
+				require.NoError(t, err)
+
+				return
+			}
+
+			assertAPIErrorCode(t, err, tc.code)
+		})
+	}
+}
+
+func TestCreateWebFunction_BucketLocation(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		region string
+		code   string
+	}{
+		{name: "same region"},
+		{name: "other region", region: "eu-west-1"},
+		{name: "opt in region", region: "af-south-1", code: "ValidationException"},
+		{name: "other partition", region: "cn-north-1", code: "ValidationException"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := newTestEnv(t)
+			codes := newFakeCodes()
+			codes.regions = map[string]string{"code": tc.region}
+			env.backend.SetCodeStore(codes)
+
+			_, err := env.client.CreateWebFunction(t.Context(), &lwsdk.CreateWebFunctionInput{
+				FunctionName: aws.String("app"), RevisionConfig: revisionConfig(), EndpointConfig: endpointConfig(),
+			})
+
+			if tc.code == "" {
+				require.NoError(t, err)
+
+				return
+			}
+
+			assertAPIErrorCode(t, err, tc.code)
+		})
+	}
 }

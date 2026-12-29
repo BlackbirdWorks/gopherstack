@@ -1,13 +1,24 @@
 package lambdaweb_test
 
 import (
+	"bytes"
+	"context"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	lwsdk "github.com/aws/aws-sdk-go-v2/service/lambdaweb"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/gopherstack/pkgs/logger"
+	"github.com/blackbirdworks/gopherstack/services/lambdaweb"
 )
 
 const headLimit = 128 * 1024
@@ -73,4 +84,180 @@ func TestDataPlane_ConnectionNamedHeadersRemoved(t *testing.T) {
 	assert.Empty(t, seen.Header.Get("X-Hop"))
 	assert.Empty(t, seen.Header.Get("X-Other"))
 	assert.Equal(t, "3", seen.Header.Get("X-Keep"))
+}
+
+// gatedBody yields one chunk, then blocks until released.
+type gatedBody struct {
+	released chan struct{}
+	blocked  chan struct{}
+	sent     bool
+}
+
+func (g *gatedBody) Read(p []byte) (int, error) {
+	if !g.sent {
+		g.sent = true
+
+		return copy(p, "first-"), nil
+	}
+
+	close(g.blocked)
+	<-g.released
+
+	return copy(p, "second"), io.EOF
+}
+
+// upstream records what reaches the execution environment.
+type upstream struct {
+	body  atomic.Value
+	calls atomic.Int32
+	size  atomic.Int64
+}
+
+func (u *upstream) RoundTrip(r *http.Request) (*http.Response, error) {
+	u.calls.Add(1)
+
+	b, _ := io.ReadAll(r.Body)
+	u.body.Store(string(b))
+	u.size.Store(r.ContentLength)
+
+	return &http.Response{
+		StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("ok")),
+		Request: r,
+	}, nil
+}
+
+type fixedEnv struct{}
+
+func (fixedEnv) Addr() (string, int)   { return "127.0.0.1", 1 }
+func (fixedEnv) Close(context.Context) {}
+
+type fixedLauncher struct{}
+
+func (fixedLauncher) Launch(context.Context, lambdaweb.LaunchSpec) (lambdaweb.Environment, error) {
+	return fixedEnv{}, nil
+}
+
+func TestDataPlane_RequestBodyDeliveredInFull(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		want string
+	}{
+		{name: "app sees nothing until body complete", want: "first-second"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := newTestEnv(t)
+			up := &upstream{}
+			env.backend.SetLauncher(fixedLauncher{})
+			env.backend.SetUpstreamTransport(up)
+
+			created := env.createFunction(t, "app")
+			env.settle()
+
+			domain := aws.ToString(created.Endpoint.DomainName)
+
+			g := &gatedBody{released: make(chan struct{}), blocked: make(chan struct{})}
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", g)
+			r.Host = domain
+			r.ContentLength = -1
+			w := httptest.NewRecorder()
+
+			done := make(chan struct{})
+
+			go func() {
+				defer close(done)
+
+				env.backend.ServeEndpoint(w, r)
+			}()
+
+			<-g.blocked
+			assert.Zero(t, up.calls.Load(), "app reached before body complete")
+
+			close(g.released)
+			<-done
+
+			assert.Equal(t, http.StatusOK, w.Code)
+			assert.Equal(t, tc.want, up.body.Load())
+			assert.Equal(t, int64(len(tc.want)), up.size.Load())
+		})
+	}
+}
+
+func TestDataPlane_EgressConnectorLogged(t *testing.T) {
+	t.Parallel()
+
+	const connector = "arn:aws:lambda:us-east-1:123456789012:network-connector:nc:1"
+
+	tests := []struct {
+		name      string
+		connector string
+		wantLog   bool
+	}{
+		{name: "connector set", connector: connector, wantLog: true},
+		{name: "no connector"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := newTestEnv(t)
+			env.backend.SetLauncher(fixedLauncher{})
+			env.backend.SetUpstreamTransport(&upstream{})
+
+			rc := revisionConfig()
+			rc.ServiceConfig.EgressNetworkConnectorArn = aws.String(tc.connector)
+
+			if tc.connector == "" {
+				rc.ServiceConfig.EgressNetworkConnectorArn = nil
+			}
+
+			created, err := env.client.CreateWebFunction(t.Context(), &lwsdk.CreateWebFunctionInput{
+				FunctionName: aws.String("app"), RevisionConfig: rc, EndpointConfig: endpointConfig(),
+			})
+			require.NoError(t, err)
+			env.settle()
+
+			var buf syncBuffer
+
+			ctx := logger.Save(t.Context(), slog.New(slog.NewTextHandler(&buf, nil)))
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
+			r.Host = aws.ToString(created.Endpoint.DomainName)
+			w := httptest.NewRecorder()
+
+			require.True(t, env.backend.ServeEndpoint(w, r))
+			require.Equal(t, http.StatusOK, w.Code)
+
+			got := buf.String()
+			assert.Equal(t, tc.wantLog, strings.Contains(got, "would attach VPC network connector"), got)
+
+			if tc.wantLog {
+				assert.Contains(t, got, tc.connector)
+			}
+		})
+	}
+}
+
+type syncBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.buf.String()
 }

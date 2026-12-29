@@ -22,6 +22,8 @@ func TestSDKCallFor(t *testing.T) {
 			SDKCall{Service: "eventbridge", Action: "putEvents", Optimized: true}, true},
 		{"optimized_states_v2", "arn:aws:states:::states:startExecution.sync:2",
 			SDKCall{Service: "sfn", Action: "startExecution", Pattern: "sync:2", Optimized: true}, true},
+		{"optimized_bedrock_customization_job", "arn:aws:states:::bedrock:createModelCustomizationJob.sync",
+			SDKCall{Service: "bedrock", Action: "createModelCustomizationJob", Pattern: "sync", Optimized: true}, true},
 		{"optimized_athena_sync", "arn:aws:states:::athena:startQueryExecution.sync",
 			SDKCall{Service: "athena", Action: "startQueryExecution", Pattern: "sync", Optimized: true}, true},
 		{"optimized_ecs_sync", "arn:aws:states:::ecs:runTask.sync",

@@ -325,3 +325,51 @@ func TestFirehose_KinesisSource_ListShardsError_NoBlock(t *testing.T) {
 		assert.Equal(t, int64(0), totalRecords(t, b, "error-stream"))
 	})
 }
+
+func TestFirehose_KinesisSource_RoleAuthorized(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		deny     map[string]bool
+		name     string
+		role     string
+		wantRecs int64
+	}{
+		{name: "role may read", role: "arn:aws:iam::123456789012:role/src", wantRecs: 1},
+		{name: "no role", wantRecs: 1},
+		{name: "get records denied", role: "arn:aws:iam::123456789012:role/src",
+			deny: map[string]bool{"kinesis:GetRecords": true}},
+		{name: "untrusted role", role: "arn:aws:iam::123456789012:role/untrusted"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				b := newFirehoseBackend(t)
+				kinesis := &mockKinesisReader{}
+				kinesis.addRecords([]byte("record-1"))
+
+				b.SetKinesisBackend(kinesis)
+				b.SetRoleAuthorizer(denyAuthorizer{deny: tt.deny})
+
+				_, err := b.CreateDeliveryStream(context.TODO(), firehose.CreateDeliveryStreamInput{
+					Name:               "authz-stream",
+					DeliveryStreamType: "KinesisStreamAsSource",
+					Source: &firehose.SourceDescription{
+						KinesisStreamSourceDescription: &firehose.KinesisStreamSourceDescription{
+							KinesisStreamARN: "arn:aws:kinesis:us-east-1:123456789012:stream/s",
+							RoleARN:          tt.role,
+						},
+					},
+				})
+				require.NoError(t, err)
+
+				synctest.Wait()
+
+				assert.Equal(t, tt.wantRecs, totalRecords(t, b, "authz-stream"))
+			})
+		})
+	}
+}

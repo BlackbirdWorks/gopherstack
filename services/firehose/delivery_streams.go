@@ -45,6 +45,7 @@ func (b *InMemoryBackend) CreateDeliveryStream(
 		region                 string
 		result                 *DeliveryStream
 		kinesisStreamARN       string
+		kinesisRoleARN         string
 		shouldPoll             bool
 		kinesisBackendNotWired bool
 		err                    error
@@ -109,6 +110,7 @@ func (b *InMemoryBackend) CreateDeliveryStream(
 
 		if shouldPoll {
 			kinesisStreamARN = input.Source.KinesisStreamSourceDescription.KinesisStreamARN
+			kinesisRoleARN = input.Source.KinesisStreamSourceDescription.RoleARN
 		}
 
 		result = streamCopy(s)
@@ -119,7 +121,7 @@ func (b *InMemoryBackend) CreateDeliveryStream(
 	}
 
 	if shouldPoll {
-		b.launchKinesisPoller(region, input.Name, kinesisStreamARN)
+		b.launchKinesisPoller(region, input.Name, kinesisStreamARN, kinesisRoleARN)
 	}
 
 	if kinesisBackendNotWired {

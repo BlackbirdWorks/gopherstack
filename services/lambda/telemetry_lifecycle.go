@@ -64,6 +64,7 @@ type phaseTracker struct {
 	reportQueue []string
 	initDone    bool
 	coldStart   bool
+	snapStart   bool
 }
 
 func newPhaseTracker() *phaseTracker {
@@ -72,6 +73,12 @@ func newPhaseTracker() *phaseTracker {
 		invs: make(map[string]*invocationTrack),
 		id:   hubIdentity{instanceID: uuid.NewString()},
 	}
+}
+
+func (t *phaseTracker) setSnapStart(on bool) {
+	t.mu.Lock("setSnapStart")
+	t.snapStart = on
+	t.mu.Unlock()
 }
 
 func (t *phaseTracker) setIdentity(id hubIdentity) {
@@ -97,9 +104,21 @@ func (h *telemetryHub) initStart(now time.Time) {
 	h.ph.mu.Lock("initStart")
 
 	h.ph.initAt = now
-	id := h.ph.id
+	id, snapStart := h.ph.id, h.ph.snapStart
 
 	h.ph.mu.Unlock()
+
+	if snapStart {
+		h.publish(hubEvent{
+			at: now, category: typePlatform, initPhase: true,
+			telType: "platform.restoreStart", telRec: recRestoreStart{
+				FunctionName: id.functionName, FunctionVersion: id.version,
+				InstanceID: id.instanceID, InstanceMaxMemory: id.memoryMB,
+			},
+		})
+
+		return
+	}
 
 	rec := recInitStart{
 		InitializationType: initTypeOnDemand, Phase: phaseInit,
@@ -132,11 +151,27 @@ func (h *telemetryHub) initFinished(now time.Time, errType string) {
 		h.ph.initMs = &ms
 	}
 
+	restored := h.ph.snapStart
+
 	h.ph.mu.Unlock()
 
 	status := statusSuccess
 	if errType != "" {
 		status = statusFailure
+	}
+
+	if restored {
+		h.publish(hubEvent{
+			at: now, category: typePlatform, initPhase: true,
+			telType: "platform.restoreRuntimeDone", telRec: recRestoreRuntimeDone{Status: status, ErrorType: errType},
+		})
+		h.publish(hubEvent{
+			at: now, category: typePlatform, initPhase: true,
+			telType: "platform.restoreReport",
+			telRec:  recRestoreReport{Status: status, ErrorType: errType, Metrics: recInitMetrics{DurationMs: ms}},
+		})
+
+		return
 	}
 
 	h.publish(hubEvent{
@@ -325,9 +360,10 @@ func (h *telemetryHub) invokePhaseEnded(ctx context.Context, now time.Time) {
 	memMB := h.ph.id.memoryMB
 
 	type item struct {
-		cold *float64
-		id   string
-		tr   invocationTrack
+		cold     *float64
+		id       string
+		tr       invocationTrack
+		restored bool
 	}
 
 	items := make([]item, 0, len(queue))
@@ -341,6 +377,7 @@ func (h *telemetryHub) invokePhaseEnded(ctx context.Context, now time.Time) {
 		it := item{tr: *tr, id: id}
 		if h.ph.coldStart {
 			it.cold, h.ph.coldStart = h.ph.initMs, false
+			it.restored = h.ph.snapStart
 		}
 
 		items = append(items, it)
@@ -381,6 +418,9 @@ func (h *telemetryHub) invokePhaseEnded(ctx context.Context, now time.Time) {
 		metrics := recReportMetrics{
 			DurationMs: roundMs(dur), BilledDuration: int64(math.Ceil(float64(dur) / float64(time.Millisecond))),
 			MemorySizeMB: memMB, MaxMemoryUsedMB: usedMB, InitDurationMs: it.cold,
+		}
+		if it.restored {
+			metrics.InitDurationMs, metrics.RestoreDurationMs = nil, it.cold
 		}
 		rec := recReport{
 			RequestID: it.id, Status: it.tr.status, ErrorType: it.tr.errorType,

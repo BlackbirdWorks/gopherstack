@@ -501,6 +501,11 @@ func enforceIAMPolicy(c *echo.Context, next echo.HandlerFunc, backend Enforcemen
 
 	cfg.record(c, dec, action, matchResource, condCtx.PrincipalARN, callerName)
 
+	dec, scpMsg = cfg.applyDependent(c, dec, scpMsg, dependentInput{
+		accountID: accountID, region: region, callerName: callerName,
+		policyDocs: policyDocs, boundaryDoc: boundaryDoc, condCtx: condCtx,
+	})
+
 	return cfg.finish(c, next, dec, scope, scpMsg, callerName, action, matchResource)
 }
 

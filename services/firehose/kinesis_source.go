@@ -17,7 +17,7 @@ const (
 
 // launchKinesisPoller starts one goroutine per shard for the given Kinesis source stream.
 // It stores the cancel func in b.pollerCancel[region][streamName] so DeleteDeliveryStream can stop it.
-func (b *InMemoryBackend) launchKinesisPoller(region, firehoseStream, kinesisStreamARN string) {
+func (b *InMemoryBackend) launchKinesisPoller(region, firehoseStream, kinesisStreamARN, roleARN string) {
 	ctx, cancel := context.WithCancel(b.svcCtx)
 
 	func() {
@@ -27,14 +27,21 @@ func (b *InMemoryBackend) launchKinesisPoller(region, firehoseStream, kinesisStr
 		b.pollerStore(region)[firehoseStream] = cancel
 	}()
 
-	go b.pollKinesisStream(ctx, region, firehoseStream, kinesisStreamARN)
+	go b.pollKinesisStream(ctx, region, firehoseStream, kinesisStreamARN, roleARN)
 }
 
 // pollKinesisStream lists shards and starts a per-shard polling loop.
 func (b *InMemoryBackend) pollKinesisStream(
 	ctx context.Context,
-	region, firehoseStream, kinesisStreamARN string,
+	region, firehoseStream, kinesisStreamARN, roleARN string,
 ) {
+	if code := b.authorizeKinesisRead(roleARN, kinesisStreamARN); code != "" {
+		logger.Load(ctx).WarnContext(ctx, "firehose kinesis poller: source role denied",
+			"region", region, "stream", firehoseStream, "kinesis", kinesisStreamARN, "code", code)
+
+		return
+	}
+
 	streamName := kinesisStreamNameFromARN(kinesisStreamARN)
 	if streamName == "" {
 		streamName = kinesisStreamARN

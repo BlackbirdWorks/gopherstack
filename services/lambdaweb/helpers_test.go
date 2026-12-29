@@ -45,6 +45,7 @@ func (c *fakeClock) Advance(d time.Duration) { c.ns.Add(int64(d)) }
 type fakeCodes struct {
 	objects map[string][]byte
 	buckets map[string]bool
+	regions map[string]string
 }
 
 func newFakeCodes() *fakeCodes {
@@ -73,6 +74,15 @@ func (f *fakeCodes) ResolveObject(_ context.Context, bucket, key, version string
 	}
 
 	return version, nil
+}
+
+// BucketRegion lets tests place a bucket; unlisted buckets are in us-east-1.
+func (f *fakeCodes) BucketRegion(_ context.Context, bucket string) (string, error) {
+	if r, ok := f.regions[bucket]; ok {
+		return r, nil
+	}
+
+	return "us-east-1", nil
 }
 
 func (f *fakeCodes) GetObject(_ context.Context, bucket, key, version string) ([]byte, error) {

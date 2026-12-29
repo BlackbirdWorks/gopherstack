@@ -6,6 +6,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
@@ -54,6 +55,12 @@ func (c lambdaWebCode) ResolveObject(ctx context.Context, bucket, key, versionID
 	}
 
 	return aws.ToString(head.VersionId), nil
+}
+
+func (c lambdaWebCode) BucketRegion(ctx context.Context, bucket string) (string, error) {
+	region, _, _, err := c.backend.GetBucketMetadata(ctx, bucket)
+
+	return region, err
 }
 
 func (c lambdaWebCode) GetObject(ctx context.Context, bucket, key, versionID string) ([]byte, error) {
@@ -109,6 +116,32 @@ func (k lambdaWebKeys) CheckKey(ctx context.Context, region, keyARN string) erro
 	return nil
 }
 
+func (k lambdaWebKeys) GenerateDataKey(
+	ctx context.Context, region, keyARN string, encContext map[string]string,
+) ([]byte, []byte, error) {
+	out, err := k.backend.GenerateDataKey(kmsbackend.WithRegion(ctx, region), &kmsbackend.GenerateDataKeyInput{
+		KeyID: keyARN, KeySpec: "AES_256", EncryptionContext: encContext,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return out.Plaintext, out.CiphertextBlob, nil
+}
+
+func (k lambdaWebKeys) Decrypt(
+	ctx context.Context, region, keyARN string, ciphertext []byte, encContext map[string]string,
+) ([]byte, error) {
+	out, err := k.backend.Decrypt(kmsbackend.WithRegion(ctx, region), &kmsbackend.DecryptInput{
+		KeyID: keyARN, CiphertextBlob: ciphertext, EncryptionContext: encContext,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return out.Plaintext, nil
+}
+
 // wireLambdaWeb gives Lambda Web Functions its S3 code store, CloudWatch Logs sink, execution-role
 // credentials, emulator endpoint and the SigV4 secret IamAuth endpoints verify against.
 func wireLambdaWeb(cli *CLI, byName map[string]service.Registerable) {
@@ -137,6 +170,7 @@ func wireLambdaWeb(cli *CLI, byName map[string]service.Registerable) {
 	if kmsH, kmsOk := byName["KMS"].(*kmsbackend.Handler); kmsOk {
 		if kmsBk, bkOk := kmsH.Backend.(*kmsbackend.InMemoryBackend); bkOk {
 			bk.SetKeyChecker(lambdaWebKeys{backend: kmsBk})
+			bk.SetKeyCrypter(lambdaWebKeys{backend: kmsBk})
 		}
 	}
 
@@ -161,4 +195,25 @@ func wireLambdaWeb(cli *CLI, byName map[string]service.Registerable) {
 			bk.SetEndpointURL(lambdaEndpointURL(cli.Lambda.DockerHost, cli.Port))
 		}
 	}
+}
+
+type lambdaWebPolicyBackend interface {
+	GetResourcePolicy(resourceARN string) (*lambdawebbackend.ResourcePolicy, error)
+}
+
+// lambdaWebPolicyAdapter serves web function resource-based policies to IAM enforcement.
+type lambdaWebPolicyAdapter struct {
+	backend lambdaWebPolicyBackend
+}
+
+func (a lambdaWebPolicyAdapter) GetResourcePolicy(_ context.Context, resourceARN string) (string, error) {
+	if !strings.HasPrefix(resourceARN, "arn:") || !strings.Contains(resourceARN, ":web-function/") {
+		return "", nil
+	}
+
+	if out, err := a.backend.GetResourcePolicy(resourceARN); err == nil && out != nil {
+		return out.Policy, nil
+	}
+
+	return "", nil
 }

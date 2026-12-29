@@ -15,16 +15,18 @@ import (
 	"github.com/blackbirdworks/gopherstack/pkgs/awsid"
 	"github.com/blackbirdworks/gopherstack/pkgs/cwmetric"
 	"github.com/blackbirdworks/gopherstack/pkgs/lockmetrics"
+	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 )
 
 const (
-	teardownLimit      = 60 * time.Second
-	spinDownGrace      = time.Second
-	statsTimeout       = 2 * time.Second
-	bytesPerMiB        = 1 << 20
-	reportInterval     = time.Minute
-	sweepInterval      = 5 * time.Second
-	defaultIdleTimeout = 5 * time.Minute
+	teardownLimit        = 60 * time.Second
+	spinDownGrace        = time.Second
+	statsTimeout         = 2 * time.Second
+	spinDownSamplePeriod = 100 * time.Millisecond
+	bytesPerMiB          = 1 << 20
+	reportInterval       = time.Minute
+	sweepInterval        = 5 * time.Second
+	defaultIdleTimeout   = 5 * time.Minute
 	// defaultMaxConcurrentInits bounds environments initializing at once per endpoint; the docs give no number.
 	defaultMaxConcurrentInits = 100
 	vcpusPerEnv               = 2
@@ -414,7 +416,7 @@ func (r *runtimeState) tryAcquire(
 	if in == nil {
 		var th throttle
 
-		if in, th = r.scaleOutLocked(rev, serve, key, c); in == nil {
+		if in, th = r.scaleOutLocked(ctx, rev, serve, key, c); in == nil {
 			initializing := r.initializingLocked(c.scope)
 			r.mu.Unlock()
 
@@ -487,7 +489,9 @@ func (r *runtimeState) freeLocked(key string, perEnv int32) *instance {
 	return nil
 }
 
-func (r *runtimeState) scaleOutLocked(rev *Revision, serve, key string, c capacity) (*instance, throttle) {
+func (r *runtimeState) scaleOutLocked(
+	ctx context.Context, rev *Revision, serve, key string, c capacity,
+) (*instance, throttle) {
 	if c.initMax > 0 && r.initializingCountLocked(c.scope) >= c.initMax {
 		return nil, throttleInit
 	}
@@ -514,7 +518,8 @@ func (r *runtimeState) scaleOutLocked(rev *Revision, serve, key string, c capaci
 
 	launcher := r.launcher
 	r.startJanitorLocked()
-	r.wg.Go(func() { r.launch(launcher, in, c.preflight) })
+	logCtx := context.WithoutCancel(ctx)
+	r.wg.Go(func() { r.launch(logCtx, launcher, in, c.preflight) })
 
 	return in, throttleNone
 }
@@ -600,7 +605,7 @@ func (r *runtimeState) removeLocked(in *instance) bool {
 	return false
 }
 
-func (r *runtimeState) launch(l Launcher, in *instance, preflight func(*Revision) error) {
+func (r *runtimeState) launch(ctx context.Context, l Launcher, in *instance, preflight func(*Revision) error) {
 	defer close(in.ready)
 
 	start := r.now()
@@ -610,7 +615,7 @@ func (r *runtimeState) launch(l Launcher, in *instance, preflight func(*Revision
 		"initializationType": "native-http", "runtimeVersion": in.rev.Runtime,
 	})
 
-	env, err := r.start(l, in, preflight)
+	env, err := r.start(ctx, l, in, preflight)
 
 	initMetrics := map[string]any{keyTotalMs: msSince(r.now(), start)}
 	if err == nil {
@@ -658,11 +663,18 @@ func (r *runtimeState) launch(l Launcher, in *instance, preflight func(*Revision
 	}
 }
 
-func (r *runtimeState) start(l Launcher, in *instance, preflight func(*Revision) error) (Environment, error) {
+func (r *runtimeState) start(
+	ctx context.Context, l Launcher, in *instance, preflight func(*Revision) error,
+) (Environment, error) {
 	if preflight != nil {
 		if err := preflight(in.rev); err != nil {
 			return nil, err
 		}
+	}
+
+	if arn := in.rev.ServiceConfig.EgressNetworkConnectorArn; arn != "" {
+		logger.Load(ctx).InfoContext(ctx, "lambdaweb: would attach VPC network connector",
+			"function", in.rev.FunctionName, "revision", in.rev.ID, "connector", arn)
 	}
 
 	return l.Launch(
@@ -698,6 +710,43 @@ func teardown(env Environment) bool {
 	env.Close(ctx)
 
 	return true
+}
+
+// teardownSampled tears env down while sampling its CPU time, which is gone once the container has exited.
+func teardownSampled(env Environment, sample bool) (bool, time.Duration) {
+	if !sample {
+		return teardown(env), 0
+	}
+
+	var cpu time.Duration
+
+	stop, done := make(chan struct{}), make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		tick := time.NewTicker(spinDownSamplePeriod)
+		defer tick.Stop()
+
+		for {
+			if st, ok := sampleEnv(env); ok {
+				cpu = max(cpu, st.CPUTime)
+			}
+
+			select {
+			case <-stop:
+				return
+			case <-tick.C:
+			}
+		}
+	}()
+
+	exited := teardown(env)
+
+	close(stop)
+	<-done
+
+	return exited, cpu
 }
 
 func (s EnvStats) peak() uint64 { return max(s.MemoryBytes, s.PeakMemoryBytes) }
@@ -760,10 +809,11 @@ func (r *runtimeState) retire(in *instance) {
 		keyFunctionName: in.rev.FunctionName, keyRevisionID: in.rev.ID, keyInstanceID: in.id,
 	})
 
-	exited := teardown(in.env)
+	exited, cpu := teardownSampled(in.env, hasStats)
 
 	down := map[string]any{keyTotalMs: msSince(r.now(), now)}
 	if hasStats {
+		down["totalCpuTimeMs"] = durMs(max(cpu-in.cpu, 0))
 		down["maxMemoryUsageMb"] = memMiB(in.peakMem)
 	}
 

@@ -117,6 +117,10 @@ func (b *InMemoryBackend) preflight(rev *Revision) error {
 		}
 	}
 
+	if rev.envErr != nil {
+		return rev.envErr
+	}
+
 	if keys != nil && rev.KmsKeyArn != "" {
 		if err := keys.CheckKey(context.Background(), rev.Region, rev.KmsKeyArn); err != nil {
 			return fmt.Errorf("%w: %w", errKMSDecryption, err)

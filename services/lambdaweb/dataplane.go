@@ -1,11 +1,13 @@
 package lambdaweb
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"slices"
@@ -368,14 +370,7 @@ func (b *InMemoryBackend) proxy(
 		return
 	}
 
-	b.mu.RLock("proxyRevision")
-	rev, found := b.revisions.Get(revisionKey(ep.Region, ep.FunctionName, revID))
-
-	var cp *Revision
-	if found {
-		cp = rev.clone()
-	}
-	b.mu.RUnlock()
+	cp := b.revisionForLaunch(revisionKey(ep.Region, ep.FunctionName, revID))
 
 	if cp == nil || cp.State != stateActive {
 		platformError(w, http.StatusConflict, errRevisionNotActive, "")
@@ -409,7 +404,14 @@ func (b *InMemoryBackend) proxy(
 	env := lease.inst.env
 	host, port := env.Addr()
 
-	out, err := b.outbound(ctx, r, ep, reqID, net.JoinHostPort(host, strconv.Itoa(port)))
+	payload, err := bufferBody(r)
+	if err != nil {
+		platformError(w, http.StatusBadRequest, errMalformedRequest, "")
+
+		return
+	}
+
+	out, err := b.outbound(ctx, r, payload, ep, reqID, net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
 		platformError(w, http.StatusBadGateway, errTimeoutListen, "")
 
@@ -425,6 +427,38 @@ func (b *InMemoryBackend) proxy(
 	defer resp.Body.Close()
 
 	copyResponse(w, resp, reqID, lease.inst.stream)
+}
+
+// revisionForLaunch returns a copy of the revision with its environment in the clear, or nil when it is gone.
+func (b *InMemoryBackend) revisionForLaunch(key string) *Revision {
+	b.mu.RLock("proxyRevision")
+	rev, found := b.revisions.Get(key)
+
+	if found && (len(rev.EnvCiphertext) == 0 || rev.plainEnv != nil || rev.envErr != nil) {
+		cp := rev.clone()
+		if len(rev.EnvCiphertext) > 0 {
+			cp.ServiceConfig.EnvironmentVariables = maps.Clone(rev.plainEnv)
+		}
+
+		b.mu.RUnlock()
+
+		return cp
+	}
+
+	b.mu.RUnlock()
+
+	if !found {
+		return nil
+	}
+
+	b.mu.Lock("proxyRevisionHydrate")
+	defer b.mu.Unlock()
+
+	if rev, found = b.revisions.Get(key); !found {
+		return nil
+	}
+
+	return b.revealLocked(rev)
 }
 
 func scopeOf(ep *Endpoint, serve string) []string {
@@ -483,6 +517,17 @@ func upstreamFailed(ctx context.Context, w http.ResponseWriter, err error) {
 	}
 }
 
+// SetUpstreamTransport routes requests to execution environments through rt instead of the default transport.
+func (b *InMemoryBackend) SetUpstreamTransport(rt http.RoundTripper) {
+	b.run.mu.Lock("SetUpstreamTransport")
+	defer b.run.mu.Unlock()
+
+	b.run.client = &http.Client{
+		Transport:     rt,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
 func (b *InMemoryBackend) httpClient() *http.Client {
 	b.run.mu.Lock("httpClient")
 	defer b.run.mu.Unlock()
@@ -496,17 +541,43 @@ func (b *InMemoryBackend) httpClient() *http.Client {
 	return b.run.client
 }
 
+// maxPresizedBody caps the allocation made from a client-declared Content-Length.
+const maxPresizedBody = 8 << 20
+
+// bufferBody reads the whole request body: Lambda delivers it in full before the application responds.
+func bufferBody(r *http.Request) ([]byte, error) {
+	if r.Body == nil || r.Body == http.NoBody {
+		return nil, nil
+	}
+
+	if n := r.ContentLength; n > 0 && n <= maxPresizedBody {
+		buf := make([]byte, n)
+		if _, err := io.ReadFull(r.Body, buf); err != nil {
+			return nil, err //nolint:wrapcheck // surfaced as a 400 by the caller
+		}
+
+		return buf, nil
+	}
+
+	return io.ReadAll(r.Body) //nolint:wrapcheck // surfaced as a 400 by the caller
+}
+
 func (b *InMemoryBackend) outbound(
-	ctx context.Context, r *http.Request, ep *Endpoint, reqID, addr string,
+	ctx context.Context, r *http.Request, payload []byte, ep *Endpoint, reqID, addr string,
 ) (*http.Request, error) {
 	target := "http://" + addr + r.URL.RequestURI()
-	out, err := http.NewRequestWithContext(ctx, r.Method, target, r.Body) //nolint:gosec // addr is our own environment
+
+	var body io.Reader = http.NoBody
+	if len(payload) > 0 {
+		body = bytes.NewReader(payload)
+	}
+
+	out, err := http.NewRequestWithContext(ctx, r.Method, target, body) //nolint:gosec // addr is our own environment
 	if err != nil {
 		return nil, err //nolint:wrapcheck // surfaced as a 502 by the caller
 	}
 
 	out.Header = r.Header.Clone()
-	out.ContentLength = r.ContentLength
 
 	for _, v := range r.Header.Values("Connection") {
 		for name := range strings.SplitSeq(v, ",") {

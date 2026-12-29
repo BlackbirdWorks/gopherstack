@@ -202,5 +202,7 @@ func (s *runtimeServer) configureTelemetry(fn *FunctionConfiguration) {
 	s.tel.ph.setIdentity(hubIdentity{
 		functionName: fn.FunctionName, version: functionVersionOrLatest(fn.Version), memoryMB: fn.MemorySize,
 	})
+	s.tel.ph.setSnapStart(fn.SnapStart != nil && fn.SnapStart.OptimizationStatus == "On" &&
+		fn.Version != "" && fn.Version != latestVersion)
 	s.tel.setJSONLogs(fn.LoggingConfig != nil && fn.LoggingConfig.LogFormat == "JSON")
 }

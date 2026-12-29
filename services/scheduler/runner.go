@@ -545,6 +545,13 @@ func (r *Runner) sendToDLQ(ctx context.Context, s *Schedule, payload []byte, log
 		return
 	}
 
+	if err := r.authorizeDLQ(s); err != nil {
+		log.WarnContext(ctx, "scheduler: DLQ send denied for the schedule role",
+			"dlq", s.Target.DeadLetterConfig.Arn, "schedule", s.Name, "error", err)
+
+		return
+	}
+
 	if err := r.sqs.SendMessageToQueue(ctx, s.Target.DeadLetterConfig.Arn, string(payload)); err != nil {
 		log.WarnContext(
 			ctx,

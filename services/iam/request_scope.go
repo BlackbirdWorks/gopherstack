@@ -257,3 +257,70 @@ func entryAccount(entry string) string {
 
 	return ":" + acct + ":"
 }
+
+type dependentDenial struct {
+	action   string
+	resource string
+	dec      requestDecision
+}
+
+type dependentInput struct {
+	condCtx     ConditionContext
+	accountID   string
+	region      string
+	callerName  string
+	boundaryDoc string
+	policyDocs  []string
+}
+
+// applyDependent turns an allowed decision into a denial when the caller lacks a permission the request's service
+// asks of it on another resource, recording the denial.
+func (cfg EnforcementConfig) applyDependent(
+	c *echo.Context, dec requestDecision, msg string, in dependentInput,
+) (requestDecision, string) {
+	if !dec.allow {
+		return dec, msg
+	}
+
+	denied, ok := cfg.denyDependent(c.Request(), in)
+	if !ok {
+		return dec, msg
+	}
+
+	cfg.record(c, denied.dec, denied.action, denied.resource, in.condCtx.PrincipalARN, in.callerName)
+
+	return denied.dec, "User: " + in.condCtx.PrincipalARN + " is not authorized to perform: " + denied.action +
+		" on resource: " + denied.resource
+}
+
+// denyDependent evaluates the further permissions the request's service asks of its caller and returns the first
+// denied one.
+func (cfg EnforcementConfig) denyDependent(r *http.Request, in dependentInput) (dependentDenial, bool) {
+	checks := extractProviderDependentChecks(r, cfg.ActionExtractors, in.accountID, in.region)
+	if len(checks) == 0 {
+		return dependentDenial{}, false
+	}
+
+	var boundaryDocs []string
+	if in.boundaryDoc != "" {
+		boundaryDocs = []string{in.boundaryDoc}
+	}
+
+	ctx := r.Context()
+
+	for _, ch := range checks {
+		resource := arn.Canonical(ch.Resource)
+		if resource == "" {
+			resource = "*"
+		}
+
+		resourceDocs := canonicalDocs(collectResourcePolicies(ctx, cfg.ResourceProviders, ch.Resource))
+
+		dec := decideRequest(in.policyDocs, boundaryDocs, resourceDocs, ch.Action, resource, in.condCtx)
+		if !dec.allow {
+			return dependentDenial{action: ch.Action, resource: resource, dec: dec}, true
+		}
+	}
+
+	return dependentDenial{}, false
+}

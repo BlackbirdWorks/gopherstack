@@ -1,8 +1,11 @@
 package lambda
 
 import (
+	"archive/zip"
+	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/container"
 )
@@ -43,6 +46,37 @@ func listLayerExtensions(layerDir string) []string {
 	}
 
 	return out
+}
+
+// zipExtensions returns the executable files directly under extensions/ in a layer zip.
+func zipExtensions(zipData []byte) []string {
+	zr, err := zip.NewReader(bytes.NewReader(zipData), int64(len(zipData)))
+	if err != nil {
+		return nil
+	}
+
+	var out []string
+
+	for _, f := range zr.File {
+		name, ok := strings.CutPrefix(f.Name, extensionsDir+"/")
+		if ok && name != "" && !strings.Contains(name, "/") && f.Mode().IsRegular() &&
+			f.Mode().Perm()&executableBits != 0 {
+			out = append(out, name)
+		}
+	}
+
+	return out
+}
+
+// wrapWithInlineLauncher runs the extension launcher as a shell command line, for runtimes that cannot place the
+// launcher script under /opt.
+func wrapWithInlineLauncher(spec *container.Spec) {
+	inner := spec.Entrypoint
+	if len(inner) == 0 {
+		inner = []string{baseImageEntrypoint}
+	}
+
+	spec.Entrypoint = append([]string{shellPath, "-c", extensionLauncherShell, "launcher"}, inner...)
 }
 
 // wrapWithExtensionLauncher starts the layer's /opt/extensions/* executables
