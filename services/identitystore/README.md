@@ -9,13 +9,9 @@
 | --- | --- |
 | PARITY entries audited | 22 (22 ok) |
 | Feature families | 4 (4 ok) |
-| Known gaps | 1 |
+| Known gaps | none |
 | Deferred items | 1 |
 | Resource leaks | clean |
-
-### Known gaps
-
-- UpdateIdentityStore NetworkConfiguration (VpceAccessRequired, ApiAllowSourceIps, ApiRestrictSourceVpcs, ScimAllowSourceIps) is stored and returned by DescribeIdentityStore but not enforced against incoming requests: the emulator has no VPC endpoint or source-IP model for this service.
 
 ### Deferred
 
