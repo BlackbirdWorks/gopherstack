@@ -306,6 +306,8 @@ func (rc *ResourceCreator) Create(
 		)
 	}
 
+	rc.logUnprovisionedType(ctx, logicalID, resourceType)
+
 	if rc.backends == nil {
 		return logicalID + "-" + uuid.New().String()[:8], nil
 	}

@@ -228,8 +228,11 @@ func stackPolicyActionForChange(rc ResourceChange) (string, bool) {
 }
 
 // stackPolicyDependentChanges lists resources that CloudFormation updates in place only because they
-// reference a replaced resource; the stack policy gates them as Update:Modify.
-func stackPolicyDependentChanges(changes []Change, newTemplateBody string) []ResourceChange {
+// reference a replaced resource; the stack policy gates them as Update:Modify. Resources with a false
+// Condition and references in an unselected Fn::If branch do not count.
+func stackPolicyDependentChanges(
+	changes []Change, newTemplateBody string, params map[string]string,
+) []ResourceChange {
 	replaced := map[string]struct{}{}
 	touched := map[string]struct{}{}
 
@@ -250,6 +253,9 @@ func stackPolicyDependentChanges(changes []Change, newTemplateBody string) []Res
 		return nil
 	}
 
+	conds := evaluateConditions(tmpl.Conditions, params, nil)
+	pruneConditional(tmpl, params)
+
 	var out []ResourceChange
 
 	for _, id := range collections.SortedKeys(tmpl.Resources) {
@@ -258,7 +264,7 @@ func stackPolicyDependentChanges(changes []Change, newTemplateBody string) []Res
 		}
 
 		refs := map[string]struct{}{}
-		scanResourceRefs(tmpl.Resources[id].Properties, replaced, refs)
+		scanResourceRefs(selectIfBranches(tmpl.Resources[id].Properties, conds), replaced, refs)
 
 		if len(refs) > 0 {
 			out = append(out, ResourceChange{
@@ -268,4 +274,35 @@ func stackPolicyDependentChanges(changes []Change, newTemplateBody string) []Res
 	}
 
 	return out
+}
+
+// selectIfBranches replaces every Fn::If with the branch its condition selects.
+func selectIfBranches(v any, conds map[string]bool) any {
+	switch t := v.(type) {
+	case map[string]any:
+		if args, ok := t[fnIf].([]any); ok && len(args) == 3 {
+			name, _ := args[0].(string)
+			if conds[name] {
+				return selectIfBranches(args[1], conds)
+			}
+
+			return selectIfBranches(args[2], conds)
+		}
+
+		out := make(map[string]any, len(t))
+		for k, e := range t {
+			out[k] = selectIfBranches(e, conds)
+		}
+
+		return out
+	case []any:
+		out := make([]any, len(t))
+		for i, e := range t {
+			out[i] = selectIfBranches(e, conds)
+		}
+
+		return out
+	}
+
+	return v
 }

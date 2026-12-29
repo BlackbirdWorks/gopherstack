@@ -48,11 +48,12 @@ func TestTypePolicyOrganization(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		cond     func(orgID string) map[string]any
-		name     string
-		caller   string
-		wantCode string
-		noOrg    bool
+		cond             func(orgID string) map[string]any
+		name             string
+		caller           string
+		wantCode         string
+		noOrg            bool
+		accountPrincipal bool
 	}{
 		{name: "management account", caller: awsmeta.DefaultAccount},
 		{name: "member account", caller: "111122223333", wantCode: "AccessDenied"},
@@ -76,6 +77,13 @@ func TestTypePolicyOrganization(t *testing.T) {
 					"ForAnyValue:StringLike": map[string]any{"aws:PrincipalOrgPaths": id + "/r-ab12/ou-ab12-x/*"},
 				}
 			},
+		},
+		{
+			name: "foreign org id on an account principal", caller: awsmeta.DefaultAccount, wantCode: "ValidationError",
+			cond: func(string) map[string]any {
+				return map[string]any{"StringEquals": map[string]any{"aws:PrincipalOrgID": "o-foreign0001"}}
+			},
+			accountPrincipal: true,
 		},
 		{
 			name: "foreign org path", caller: awsmeta.DefaultAccount, wantCode: "ValidationError",
@@ -110,7 +118,10 @@ func TestTypePolicyOrganization(t *testing.T) {
 
 			doc := policyDoc(t, func(st map[string]any) {
 				if tt.cond != nil {
-					st["Principal"] = "*"
+					if !tt.accountPrincipal {
+						st["Principal"] = "*"
+					}
+
 					st["Condition"] = tt.cond(orgID)
 				}
 			}, arn)
@@ -135,6 +146,61 @@ func TestTypePolicyOrganization(t *testing.T) {
 			})
 			require.NoError(t, err)
 			assert.Equal(t, orgID, aws.ToString(got.OrganizationId))
+		})
+	}
+}
+
+type shiftingDirectory struct {
+	ids   []string
+	calls int
+}
+
+func (d *shiftingDirectory) ResolveAccountIDsUnderParent(string) ([]string, error) { return nil, nil }
+
+func (d *shiftingDirectory) OrganizationalUnitIDsForAccount(string) ([]string, error) {
+	return nil, nil
+}
+
+func (d *shiftingDirectory) OrganizationIdentity() (string, string, error) {
+	id := d.ids[min(d.calls, len(d.ids)-1)]
+	d.calls++
+
+	return id, awsmeta.DefaultAccount, nil
+}
+
+func TestGetTypePolicyOrganizationIsConsistent(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		want string
+		ids  []string
+	}{
+		{name: "stable", ids: []string{"o-aaaaaaaaaa"}, want: "o-aaaaaaaaaa"},
+		{name: "changes between reads", ids: []string{"o-aaaaaaaaaa", "o-bbbbbbbbbb"}, want: "o-bbbbbbbbbb"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			backend := cloudformation.NewInMemoryBackend()
+			client := orgTypePolicyClient(t, backend, awsmeta.DefaultAccount)
+			arn := registerPrivateType(t, client)
+
+			_, err := client.PutTypePolicy(t.Context(), &cfnsdk.PutTypePolicyInput{
+				Type: types.RegistryTypeResource, TypeName: aws.String("MyOrg::Storage::Bucket"),
+				PolicyDocument: aws.String(policyDoc(t, nil, arn)),
+			})
+			require.NoError(t, err)
+
+			backend.SetOrganizationsDirectory(&shiftingDirectory{ids: tt.ids})
+
+			got, err := client.GetTypePolicy(t.Context(), &cfnsdk.GetTypePolicyInput{
+				Type: types.RegistryTypeResource, TypeName: aws.String("MyOrg::Storage::Bucket"),
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, aws.ToString(got.OrganizationId))
 		})
 	}
 }

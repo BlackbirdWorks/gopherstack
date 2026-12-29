@@ -33,8 +33,10 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -54,10 +56,6 @@ func main() {
 	specPath := flag.String("spec", "", "path to the CloudFormation resource specification JSON")
 	srcDir := flag.String("src", "", "directory to scan for resTypeXxx constants")
 	outPath := flag.String("out", "", "output attribute-table JSON file path")
-	servicesOut := flag.String(
-		"services-out", "",
-		"also write the sorted list of known CloudFormation service namespaces here",
-	)
 	trimSpecOut := flag.String(
 		"trimspec-out", "",
 		"write a trimmed (types+attribute names only) copy of -spec here instead of generating the table",
@@ -66,7 +64,20 @@ func main() {
 		"types-out", "",
 		"also write the sorted list of resource types the provisioner references (Cloud Control coverage) here",
 	)
+	knownIn := flag.String("known-types", "", "every CloudFormation resource type, input to -resource-types-out")
+	resourceTypesOut := flag.String("resource-types-out", "", "write the known types plus provisioner literals here")
+	registryDir := flag.String("registry-dir", "", "directory of unpacked registry schemas, with -knowntypes-out")
+	knownOut := flag.String("knowntypes-out", "", "write the spec and registry type names here, then exit")
 	flag.Parse()
+
+	if *knownOut != "" {
+		if err := runKnownTypes(*specPath, *registryDir, *knownOut); err != nil {
+			fmt.Fprintln(os.Stderr, "cfnattrgen:", err)
+			os.Exit(1)
+		}
+
+		return
+	}
 
 	if *trimSpecOut != "" {
 		if *specPath == "" {
@@ -87,13 +98,13 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err := run(*specPath, *srcDir, *outPath, *servicesOut, *typesOut); err != nil {
+	if err := run(*specPath, *srcDir, *outPath, *typesOut, *knownIn, *resourceTypesOut); err != nil {
 		fmt.Fprintln(os.Stderr, "cfnattrgen:", err)
 		os.Exit(1)
 	}
 }
 
-func run(specPath, srcDir, outPath, servicesOut, typesOut string) error {
+func run(specPath, srcDir, outPath, typesOut, knownIn, resourceTypesOut string) error {
 	spec, err := loadSpec(specPath)
 	if err != nil {
 		return fmt.Errorf("load spec: %w", err)
@@ -117,14 +128,9 @@ func run(specPath, srcDir, outPath, servicesOut, typesOut string) error {
 		return fmt.Errorf("write %s: %w", outPath, writeErr)
 	}
 
-	if servicesOut != "" {
-		svcJSON, svcErr := renderServices(buildServices(spec, collectResourceTypeLiterals(files)))
-		if svcErr != nil {
-			return fmt.Errorf("render services: %w", svcErr)
-		}
-
-		if writeErr := os.WriteFile(servicesOut, svcJSON, 0o600); writeErr != nil {
-			return fmt.Errorf("write %s: %w", servicesOut, writeErr)
+	if resourceTypesOut != "" {
+		if err = writeResourceTypes(files, knownIn, resourceTypesOut); err != nil {
+			return err
 		}
 	}
 
@@ -329,36 +335,6 @@ func collectResourceTypeLiterals(files []*ast.File) map[string]struct{} {
 	return types
 }
 
-// buildServices returns the sorted "AWS::<Service>" namespaces named by the
-// spec or by any literal the provisioner references.
-func buildServices(spec *resourceSpec, literals map[string]struct{}) []string {
-	set := make(map[string]struct{})
-
-	add := func(typeName string) {
-		parts := strings.Split(typeName, "::")
-		if len(parts) >= minTypeNameParts && parts[0] == "AWS" && parts[1] != "" {
-			set[parts[1]] = struct{}{}
-		}
-	}
-
-	for name := range spec.ResourceTypes {
-		add(name)
-	}
-
-	for name := range literals {
-		add(name)
-	}
-
-	out := make([]string, 0, len(set))
-	for svc := range set {
-		out = append(out, svc)
-	}
-
-	sort.Strings(out)
-
-	return out
-}
-
 const minTypeNameParts = 3
 
 func renderServices(services []string) ([]byte, error) {
@@ -393,4 +369,85 @@ func buildProvisionableTypes(literals map[string]struct{}) []string {
 	sort.Strings(out)
 
 	return out
+}
+
+// writeResourceTypes writes the sorted union of the known-type list and every provisioner literal.
+func writeResourceTypes(files []*ast.File, knownIn, out string) error {
+	known, err := readNameList(knownIn)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", knownIn, err)
+	}
+
+	set := make(map[string]struct{}, len(known))
+	for _, n := range known {
+		set[n] = struct{}{}
+	}
+
+	for n := range collectResourceTypeLiterals(files) {
+		if len(strings.Split(n, "::")) == minTypeNameParts && !strings.HasSuffix(n, "::") {
+			set[n] = struct{}{}
+		}
+	}
+
+	body, err := renderServices(slices.Sorted(maps.Keys(set)))
+	if err != nil {
+		return fmt.Errorf("render resource types: %w", err)
+	}
+
+	return os.WriteFile(out, body, 0o600)
+}
+
+func readNameList(path string) ([]string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+
+	var names []string
+	if err = json.Unmarshal(data, &names, jsonx.V1()); err != nil {
+		return nil, err
+	}
+
+	return names, nil
+}
+
+// runKnownTypes lists every AWS:: or Alexa:: resource type named by the full spec or a registry schema.
+func runKnownTypes(specPath, registryDir, out string) error {
+	spec, err := loadSpec(specPath)
+	if err != nil {
+		return fmt.Errorf("load spec: %w", err)
+	}
+
+	set := make(map[string]struct{}, len(spec.ResourceTypes))
+	for n := range spec.ResourceTypes {
+		set[n] = struct{}{}
+	}
+
+	if registryDir != "" {
+		paths, gerr := filepath.Glob(filepath.Join(registryDir, "*.json"))
+		if gerr != nil {
+			return gerr
+		}
+
+		for _, p := range paths {
+			data, rerr := os.ReadFile(p)
+			if rerr != nil {
+				return rerr
+			}
+
+			var schema struct {
+				TypeName string `json:"typeName"`
+			}
+			if json.Unmarshal(data, &schema, jsonx.V1()) == nil && strings.HasPrefix(schema.TypeName, "AWS::") {
+				set[schema.TypeName] = struct{}{}
+			}
+		}
+	}
+
+	body, err := renderServices(slices.Sorted(maps.Keys(set)))
+	if err != nil {
+		return err
+	}
+
+	return os.WriteFile(out, body, 0o600)
 }

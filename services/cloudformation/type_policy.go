@@ -127,30 +127,42 @@ func (b *InMemoryBackend) requireManagement(caller string) (string, error) {
 }
 
 // GetTypePolicy returns the type's sharing policy, the account that owns it and the organization it applies to.
+// The organization is read before and after the policy and the read retried until both agree, so the pair is
+// consistent without holding the backend lock across the Organizations call.
 func (b *InMemoryBackend) GetTypePolicy(typeKind, typeName string) (TypePolicy, string, string, error) {
-	b.mu.RLock("GetTypePolicy")
-	dir := b.orgDirectory
-	b.mu.RUnlock()
+	for {
+		b.mu.RLock("GetTypePolicy")
+		dir := b.orgDirectory
+		b.mu.RUnlock()
 
-	var orgID string
-	if dir != nil {
-		orgID, _, _ = dir.OrganizationIdentity()
+		var before string
+		if dir != nil {
+			before, _, _ = dir.OrganizationIdentity()
+		}
+
+		b.mu.RLock("GetTypePolicy")
+		key, err := b.privateResourceTypeARNLocked(typeKind, typeName)
+		p, ok := b.typePolicies[key]
+		owner := b.accountID
+		b.mu.RUnlock()
+
+		if err != nil {
+			return TypePolicy{}, "", "", err
+		}
+
+		if !ok {
+			return TypePolicy{}, "", "", fmt.Errorf("%w: %s", ErrTypePolicyNotFound, typeName)
+		}
+
+		var after string
+		if dir != nil {
+			after, _, _ = dir.OrganizationIdentity()
+		}
+
+		if before == after {
+			return p, owner, after, nil
+		}
 	}
-
-	b.mu.RLock("GetTypePolicy")
-	defer b.mu.RUnlock()
-
-	key, err := b.privateResourceTypeARNLocked(typeKind, typeName)
-	if err != nil {
-		return TypePolicy{}, "", "", err
-	}
-
-	p, ok := b.typePolicies[key]
-	if !ok {
-		return TypePolicy{}, "", "", fmt.Errorf("%w: %s", ErrTypePolicyNotFound, typeName)
-	}
-
-	return p, b.accountID, orgID, nil
 }
 
 // DeleteTypePolicy drops the type's sharing policy; a type with none is left unchanged.
@@ -292,6 +304,10 @@ func validatePolicyPrincipal(principal any, cond map[string]any, orgID string) e
 		slices.ContainsFunc(ids, func(id string) bool { return !accountPrincipal.MatchString(id) }) {
 		return fmt.Errorf("%w: AWS principal must list 1 to %d account IDs or account root ARNs",
 			ErrTypePolicyInvalid, typePolicyMaxPrincipals)
+	}
+
+	if len(cond) > 0 {
+		return validateOrgCondition(cond, orgID)
 	}
 
 	return nil

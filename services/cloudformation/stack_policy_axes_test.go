@@ -111,3 +111,64 @@ func TestStackPolicyAxes(t *testing.T) {
 		})
 	}
 }
+
+func conditionalDependentTemplate(bucketName, depCondition, depName string) string {
+	return `{"Conditions":{"Never":{"Fn::Equals":["a","b"]},"Always":{"Fn::Equals":["a","a"]}},"Resources":{
+		"Bucket":{"Type":"AWS::S3::Bucket","Properties":{"BucketName":"` + bucketName + `"}},
+		"Dep":{` + depCondition + `"Type":"AWS::SQS::Queue","Properties":{"QueueName":` + depName + `}}
+	}}`
+}
+
+func TestStackPolicyDependentConditions(t *testing.T) {
+	t.Parallel()
+
+	denyDep := `{"Statement":[{"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"},
+		{"Effect":"Deny","Action":"Update:Modify","Principal":"*","Resource":"LogicalResourceId/Dep"}]}`
+
+	tests := []struct {
+		name      string
+		condition string
+		queueName string
+		wantDeny  bool
+	}{
+		{name: "false resource condition", condition: `"Condition":"Never",`, queueName: `{"Ref":"Bucket"}`},
+		{
+			name: "true resource condition", condition: `"Condition":"Always",`,
+			queueName: `{"Ref":"Bucket"}`, wantDeny: true,
+		},
+		{name: "inactive if branch", queueName: `{"Fn::If":["Never",{"Ref":"Bucket"},"fixed"]}`},
+		{name: "selected if branch", queueName: `{"Fn::If":["Always",{"Ref":"Bucket"},"fixed"]}`, wantDeny: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, client := newTestHandlerAndClientWithBackend(t)
+
+			_, err := client.CreateStack(t.Context(), &cfnsdk.CreateStackInput{
+				StackName:    aws.String("deps"),
+				TemplateBody: aws.String(conditionalDependentTemplate("orig", tt.condition, tt.queueName)),
+			})
+			require.NoError(t, err)
+
+			_, err = client.SetStackPolicy(t.Context(), &cfnsdk.SetStackPolicyInput{
+				StackName: aws.String("deps"), StackPolicyBody: aws.String(denyDep),
+			})
+			require.NoError(t, err)
+
+			_, err = client.UpdateStack(t.Context(), &cfnsdk.UpdateStackInput{
+				StackName:    aws.String("deps"),
+				TemplateBody: aws.String(conditionalDependentTemplate("renamed", tt.condition, tt.queueName)),
+			})
+
+			if tt.wantDeny {
+				require.ErrorContains(t, err, "Update:Modify on resource Dep")
+
+				return
+			}
+
+			require.NoError(t, err)
+		})
+	}
+}

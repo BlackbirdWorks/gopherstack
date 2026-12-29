@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json/v2"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,11 +13,12 @@ import (
 )
 
 const (
-	fixtureSpecPath       = "testdata/cfn_resource_spec.json"
-	cloudformationSrcDir  = "../../services/cloudformation"
-	committedTablePath    = "../../services/cloudformation/cfn_attributes.json"
-	committedServicesPath = "../../services/cloudformation/cfn_resource_services.json"
-	committedTypesPath    = "../../services/cloudformation/cfn_provisionable_types.json"
+	fixtureSpecPath            = "testdata/cfn_resource_spec.json"
+	cloudformationSrcDir       = "../../services/cloudformation"
+	committedTablePath         = "../../services/cloudformation/cfn_attributes.json"
+	knownTypesPath             = "testdata/cfn_known_types.json"
+	committedResourceTypesPath = "../../services/cloudformation/cfn_resource_types.json"
+	committedTypesPath         = "../../services/cloudformation/cfn_provisionable_types.json"
 )
 
 // TestGeneratedTableUpToDate guards gopherstack-erj2j: regenerating from the
@@ -96,26 +98,24 @@ func TestRenderJSON_Deterministic(t *testing.T) {
 	assert.Equal(t, table, roundTrip)
 }
 
-// TestGeneratedServicesUpToDate guards services/cloudformation's unrecognized
-// resource-type check: the namespace list must match the spec fixture plus
-// every resource-type literal the provisioner references.
-func TestGeneratedServicesUpToDate(t *testing.T) {
+// TestGeneratedResourceTypesUpToDate guards the unrecognized resource-type check.
+func TestGeneratedResourceTypesUpToDate(t *testing.T) {
 	t.Parallel()
-
-	spec, err := loadSpec(fixtureSpecPath)
-	require.NoError(t, err)
 
 	files, err := parseDir(cloudformationSrcDir)
 	require.NoError(t, err)
 
-	got, err := renderServices(buildServices(spec, collectResourceTypeLiterals(files)))
+	out := filepath.Join(t.TempDir(), "types.json")
+	require.NoError(t, writeResourceTypes(files, knownTypesPath, out))
+
+	got, err := os.ReadFile(out)
 	require.NoError(t, err)
 
-	want, err := os.ReadFile(committedServicesPath)
+	want, err := os.ReadFile(committedResourceTypesPath)
 	require.NoError(t, err)
 
 	assert.Equal(t, string(want), string(got),
-		"cfn_resource_services.json is stale -- run `task cfn-attrs-gen` and commit the result")
+		"cfn_resource_types.json is stale -- run `task cfn-attrs-gen` and commit the result")
 }
 
 // TestGeneratedProvisionableTypesUpToDate guards the Cloud Control type list.
