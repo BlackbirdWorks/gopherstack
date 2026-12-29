@@ -272,7 +272,7 @@ func (b *InMemoryBackend) restoredReplicaSourceLocked(inst *DBInstance) *liveDB 
 		return b.clusterUnitLocked(inst.ReplicaSourceDBClusterIdentifier)
 	}
 
-	src, ok := b.instances.Get(normalizeID(inst.ReplicaSourceDBInstanceIdentifier))
+	src, ok := b.instanceUnscopedLocked(normalizeID(inst.ReplicaSourceDBInstanceIdentifier))
 	if !ok {
 		return nil
 	}
@@ -294,7 +294,7 @@ func (b *InMemoryBackend) guardEngineModify(id, password string) error {
 
 	var key string
 
-	if inst, ok := b.instances.Get(normalizeID(id)); ok {
+	if inst, ok := b.instanceLocked(normalizeID(id)); ok {
 		if lb := b.instanceUnitLocked(inst); lb != nil {
 			key = lb.key
 			if !lb.ready {
@@ -318,6 +318,14 @@ func (b *InMemoryBackend) guardEngineModify(id, password string) error {
 // guardClusterModify applies a new master password to a cluster's running engine.
 func (b *InMemoryBackend) guardClusterModify(id, password string) error {
 	if password == "" {
+		return nil
+	}
+
+	b.mu.RLock("guardClusterModify")
+	_, visible := b.clusterLocked(normalizeID(id))
+	b.mu.RUnlock()
+
+	if !visible {
 		return nil
 	}
 

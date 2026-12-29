@@ -321,7 +321,7 @@ func (b *InMemoryBackend) captureInstanceData(id string) (engineData, error) {
 		in unitInfo
 	)
 
-	if inst, found := b.instances.Get(normalizeID(id)); found {
+	if inst, found := b.instanceUnscopedLocked(normalizeID(id)); found {
 		if lb = b.instanceUnitLocked(inst); lb != nil && lb.ready {
 			in = b.unitInfoLocked(lb)
 		} else {

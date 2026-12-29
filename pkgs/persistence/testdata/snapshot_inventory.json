@@ -15190,6 +15190,7 @@
       "Task.EphemeralStorage *EphemeralStorage `json:\"ephemeralStorage,omitempty\"`",
       "Task.Group string `json:\"group,omitempty\"`",
       "Task.HealthStatus string `json:\"healthStatus,omitempty\"`",
+      "Task.HostPortsReleased bool `json:\"hostPortsReleased,omitempty\"`",
       "Task.LastStatus string `json:\"lastStatus\"`",
       "Task.LaunchType string `json:\"launchType,omitempty\"`",
       "Task.Memory string `json:\"memory,omitempty\"`",

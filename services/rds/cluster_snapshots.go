@@ -31,7 +31,7 @@ func (b *InMemoryBackend) CreateDBClusterSnapshotAs(caller, snapshotID, clusterI
 	if _, exists := b.clusterSnapshots.Get(normalizeID(snapshotID)); exists {
 		return nil, fmt.Errorf("%w: cluster snapshot %s already exists", ErrClusterSnapshotAlreadyExists, snapshotID)
 	}
-	cluster, exists := b.clusters.Get(normalizeID(clusterID))
+	cluster, exists := b.clusterAsLocked(caller, normalizeID(clusterID))
 	if !exists {
 		return nil, fmt.Errorf("%w: cluster %s not found", ErrClusterNotFound, clusterID)
 	}

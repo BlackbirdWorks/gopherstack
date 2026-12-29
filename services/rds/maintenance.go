@@ -86,9 +86,9 @@ func (b *InMemoryBackend) ApplyPendingMaintenanceAction(
 
 	id := normalizeID(rdsIDFromARN(resourceID))
 
-	inst, instExists := b.instances.Get(id)
+	inst, instExists := b.instanceLocked(id)
 	if !instExists {
-		if _, clusterExists := b.clusters.Get(id); !clusterExists {
+		if _, clusterExists := b.clusterLocked(id); !clusterExists {
 			return "", fmt.Errorf("%w: resource %s not found", ErrResourceNotFound, resourceID)
 		}
 	}

@@ -1,6 +1,7 @@
 package rds
 
 import (
+	"cmp"
 	"fmt"
 	"net/url"
 	"strings"
@@ -30,18 +31,22 @@ func rdsARNRef(ref string) (string, string, bool) {
 func (b *InMemoryBackend) refInvisibleLocked(caller, ref, defaultType string, mutating bool) error {
 	typ, id, isARN := rdsARNRef(ref)
 	if !isARN {
-		typ, id = defaultType, ref
+		typ = defaultType
 	}
 
-	id = normalizeID(id)
+	if t, rest, slash := strings.Cut(typ, "/"); slash {
+		typ, id = t, rest
+	}
+
+	id = normalizeID(rdsIDFromARN(cmp.Or(id, ref)))
 
 	switch typ {
 	case arnTypeInstance:
-		if inst, ok := b.instances.Get(id); ok && !ownsSnapshot(caller, inst.OwnerAccountID) {
+		if inst, ok := b.instanceUnscopedLocked(id); ok && !ownsSnapshot(caller, inst.OwnerAccountID) {
 			return fmt.Errorf("%w: DBInstance %s not found", ErrInstanceNotFound, ref)
 		}
 	case arnTypeCluster:
-		if c, ok := b.clusters.Get(id); ok && !ownsSnapshot(caller, c.OwnerAccountID) {
+		if c, ok := b.clusterUnscopedLocked(id); ok && !ownsSnapshot(caller, c.OwnerAccountID) {
 			return fmt.Errorf("%w: DBCluster %s not found", ErrClusterNotFound, ref)
 		}
 	case arnTypeSnapshot:
@@ -87,14 +92,9 @@ func (b *InMemoryBackend) checkRefs(caller string, refs []scopedRef, mutating bo
 
 type scopedRef struct{ ref, defaultType string }
 
-// checkResourceScope hides every instance, cluster or snapshot another account owns, whether named by
-// identifier, by ARN or as the source of a copy, restore or replica.
-func (h *Handler) checkResourceScope(action string, vals url.Values) error {
-	caller := vals.Get(callerAccountParam)
-	if caller == "" {
-		return nil
-	}
-
+// scopedRefs lists every instance, cluster or snapshot a request names, whether by identifier, by ARN or as the
+// source of a copy, restore or replica.
+func scopedRefs(vals url.Values) []scopedRef {
 	var refs []scopedRef
 
 	collect := func(defaultType string, params ...string) {
@@ -109,10 +109,58 @@ func (h *Handler) checkResourceScope(action string, vals url.Values) error {
 	collect(arnTypeCluster, "DBClusterIdentifier", "SourceDBClusterIdentifier")
 	collect(arnTypeCluster, "ResourceArn", "ResourceName", "SourceArn", "ReplicationSourceIdentifier")
 
-	mutating := action == actionAddTagsToResource || action == actionRemoveTagsFromResource
-
-	return h.Backend.checkRefs(caller, refs, mutating)
+	return refs
 }
 
 // visibleTo reports whether an instance or cluster owner is visible to caller.
 func visibleTo(caller, owner string) bool { return ownsSnapshot(caller, owner) }
+
+// instanceUnscopedLocked reads an instance regardless of owner: for engine, reconciler and relational lookups, and
+// for identifier-uniqueness checks. Caller holds b.mu.
+func (b *InMemoryBackend) instanceUnscopedLocked(id string) (*DBInstance, bool) {
+	return b.instances.Get(id)
+}
+
+// clusterUnscopedLocked is instanceUnscopedLocked for clusters.
+func (b *InMemoryBackend) clusterUnscopedLocked(id string) (*DBCluster, bool) {
+	return b.clusters.Get(id)
+}
+
+// instanceAsLocked resolves an instance another account owns as absent. Caller holds b.mu.
+func (b *InMemoryBackend) instanceAsLocked(caller, id string) (*DBInstance, bool) {
+	inst, ok := b.instances.Get(id)
+	if !ok || !ownsSnapshot(caller, inst.OwnerAccountID) {
+		return nil, false
+	}
+
+	return inst, true
+}
+
+// clusterAsLocked is instanceAsLocked for clusters.
+func (b *InMemoryBackend) clusterAsLocked(caller, id string) (*DBCluster, bool) {
+	c, ok := b.clusters.Get(id)
+	if !ok || !ownsSnapshot(caller, c.OwnerAccountID) {
+		return nil, false
+	}
+
+	return c, true
+}
+
+// instanceLocked resolves id for the request's caller; the check shares the lock the caller already holds.
+func (b *InMemoryBackend) instanceLocked(id string) (*DBInstance, bool) {
+	return b.instanceAsLocked(b.caller, id)
+}
+
+// clusterLocked is instanceLocked for clusters.
+func (b *InMemoryBackend) clusterLocked(id string) (*DBCluster, bool) {
+	return b.clusterAsLocked(b.caller, id)
+}
+
+// forCaller returns a view of b whose lookups hide other accounts' instances and clusters.
+func (b *InMemoryBackend) forCaller(caller string) *InMemoryBackend {
+	if caller == "" || caller == b.caller {
+		return b
+	}
+
+	return &InMemoryBackend{backendCore: b.backendCore, caller: caller}
+}

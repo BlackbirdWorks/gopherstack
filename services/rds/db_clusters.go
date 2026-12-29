@@ -36,7 +36,7 @@ func (b *InMemoryBackend) CreateDBCluster(
 	var replicationSource *DBCluster
 	if opts.ReplicationSourceIdentifier != "" {
 		var srcExists bool
-		replicationSource, srcExists = b.clusters.Get(normalizeID(opts.ReplicationSourceIdentifier))
+		replicationSource, srcExists = b.clusterLocked(normalizeID(opts.ReplicationSourceIdentifier))
 		if !srcExists {
 			return nil, fmt.Errorf(
 				"%w: source cluster %s not found",
@@ -226,7 +226,7 @@ func (b *InMemoryBackend) DescribeDBClusters(id string) ([]DBCluster, error) {
 	b.mu.RLock("DescribeDBClusters")
 	defer b.mu.RUnlock()
 	if id != "" {
-		cluster, exists := b.clusters.Get(normalizeID(id))
+		cluster, exists := b.clusterLocked(normalizeID(id))
 		if !exists {
 			return nil, fmt.Errorf("%w: cluster %s not found", ErrClusterNotFound, id)
 		}
@@ -361,7 +361,7 @@ func (b *InMemoryBackend) DeleteDBClusterWithOptions(
 	// Resolve the target cluster before validating the snapshot parameter
 	// combination, matching AWS's behavior of returning DBClusterNotFoundFault
 	// for a nonexistent cluster even when the snapshot params are also invalid.
-	cluster, exists := b.clusters.Get(normalizeID(id))
+	cluster, exists := b.clusterLocked(normalizeID(id))
 	if !exists {
 		return nil, fmt.Errorf("%w: cluster %s not found", ErrClusterNotFound, id)
 	}
@@ -395,7 +395,7 @@ func (b *InMemoryBackend) DeleteDBClusterWithOptions(
 	cloneDBClusterMutableSlices(&cp)
 	// Clear the cluster association on any member instances so they appear standalone.
 	for _, member := range cluster.DBClusterMembers {
-		if inst, ok := b.instances.Get(normalizeID(member.DBInstanceIdentifier)); ok {
+		if inst, ok := b.instanceUnscopedLocked(normalizeID(member.DBInstanceIdentifier)); ok {
 			inst.DBClusterIdentifier = ""
 		}
 	}
@@ -409,7 +409,7 @@ func (b *InMemoryBackend) DeleteDBClusterWithOptions(
 
 	// Remove this cluster from its source's ReadReplicaIdentifiers.
 	if cluster.ReplicationSourceIdentifier != "" {
-		if src, srcExists := b.clusters.Get(normalizeID(cluster.ReplicationSourceIdentifier)); srcExists {
+		if src, srcExists := b.clusterUnscopedLocked(normalizeID(cluster.ReplicationSourceIdentifier)); srcExists {
 			src.ReadReplicaIdentifiers = slices.DeleteFunc(
 				src.ReadReplicaIdentifiers,
 				func(s string) bool {
@@ -591,7 +591,7 @@ func (b *InMemoryBackend) ModifyDBCluster(
 
 	b.mu.Lock("ModifyDBCluster")
 	defer b.mu.Unlock()
-	cluster, exists := b.clusters.Get(normalizeID(id))
+	cluster, exists := b.clusterLocked(normalizeID(id))
 	if !exists {
 		return nil, fmt.Errorf("%w: cluster %s not found", ErrClusterNotFound, id)
 	}
@@ -635,7 +635,7 @@ func (b *InMemoryBackend) ModifyDBCluster(
 // hold b.mu for writing.
 func (b *InMemoryBackend) cascadeInstanceParameterGroupLocked(cluster *DBCluster, groupName string) {
 	for _, m := range cluster.DBClusterMembers {
-		if inst, ok := b.instances.Get(normalizeID(m.DBInstanceIdentifier)); ok {
+		if inst, ok := b.instanceUnscopedLocked(normalizeID(m.DBInstanceIdentifier)); ok {
 			inst.DBParameterGroupName = groupName
 		}
 	}
@@ -648,7 +648,7 @@ func (b *InMemoryBackend) StartDBCluster(id string) (*DBCluster, error) {
 	}
 	b.mu.Lock("StartDBCluster")
 	defer b.mu.Unlock()
-	cluster, exists := b.clusters.Get(normalizeID(id))
+	cluster, exists := b.clusterLocked(normalizeID(id))
 	if !exists {
 		return nil, fmt.Errorf("%w: cluster %s not found", ErrClusterNotFound, id)
 	}
@@ -668,7 +668,7 @@ func (b *InMemoryBackend) StopDBCluster(id string) (*DBCluster, error) {
 	}
 	b.mu.Lock("StopDBCluster")
 	defer b.mu.Unlock()
-	cluster, exists := b.clusters.Get(normalizeID(id))
+	cluster, exists := b.clusterLocked(normalizeID(id))
 	if !exists {
 		return nil, fmt.Errorf("%w: cluster %s not found", ErrClusterNotFound, id)
 	}
@@ -695,7 +695,7 @@ func (b *InMemoryBackend) RestoreDBClusterFromSnapshot(
 	quota := b.quotaLimit(quotaDBClusters)
 	b.mu.Lock("RestoreDBClusterFromSnapshot")
 	defer b.mu.Unlock()
-	if _, exists := b.clusters.Get(normalizeID(clusterID)); exists {
+	if _, exists := b.clusterUnscopedLocked(normalizeID(clusterID)); exists {
 		return nil, fmt.Errorf("%w: cluster %s already exists", ErrClusterAlreadyExists, clusterID)
 	}
 	if err := b.checkClusterQuotaLocked(quota); err != nil {
@@ -746,13 +746,13 @@ func (b *InMemoryBackend) RestoreDBClusterToPointInTime(
 	quota := b.quotaLimit(quotaDBClusters)
 	b.mu.Lock("RestoreDBClusterToPointInTime")
 	defer b.mu.Unlock()
-	if _, exists := b.clusters.Get(normalizeID(clusterID)); exists {
+	if _, exists := b.clusterUnscopedLocked(normalizeID(clusterID)); exists {
 		return nil, fmt.Errorf("%w: cluster %s already exists", ErrClusterAlreadyExists, clusterID)
 	}
 	if err := b.checkClusterQuotaLocked(quota); err != nil {
 		return nil, err
 	}
-	source, exists := b.clusters.Get(normalizeID(sourceClusterID))
+	source, exists := b.clusterLocked(normalizeID(sourceClusterID))
 	if !exists {
 		return nil, fmt.Errorf(
 			"%w: source cluster %s not found",
@@ -825,7 +825,7 @@ func (b *InMemoryBackend) AddRoleToDBCluster(clusterID, roleARN, featureName str
 	b.mu.Lock("AddRoleToDBCluster")
 	defer b.mu.Unlock()
 
-	cluster, exists := b.clusters.Get(normalizeID(clusterID))
+	cluster, exists := b.clusterLocked(normalizeID(clusterID))
 	if !exists {
 		return fmt.Errorf("%w: cluster %s not found", ErrClusterNotFound, clusterID)
 	}
@@ -892,7 +892,7 @@ func (b *InMemoryBackend) ClusterAssociatedRoles(clusterID string) []DBClusterRo
 	b.mu.RLock("ClusterAssociatedRoles")
 	defer b.mu.RUnlock()
 
-	cluster, exists := b.clusters.Get(normalizeID(clusterID))
+	cluster, exists := b.clusterLocked(normalizeID(clusterID))
 	if !exists {
 		return nil
 	}
@@ -918,7 +918,7 @@ func (b *InMemoryBackend) BacktrackDBCluster(
 	b.mu.Lock("BacktrackDBCluster")
 	defer b.mu.Unlock()
 
-	cluster, exists := b.clusters.Get(normalizeID(clusterID))
+	cluster, exists := b.clusterLocked(normalizeID(clusterID))
 	if !exists {
 		return nil, fmt.Errorf("%w: cluster %s not found", ErrClusterNotFound, clusterID)
 	}
@@ -951,7 +951,7 @@ func (b *InMemoryBackend) RemoveRoleFromDBCluster(clusterID, roleARN, featureNam
 	b.mu.Lock("RemoveRoleFromDBCluster")
 	defer b.mu.Unlock()
 
-	cluster, exists := b.clusters.Get(normalizeID(clusterID))
+	cluster, exists := b.clusterLocked(normalizeID(clusterID))
 	if !exists {
 		return fmt.Errorf("%w: cluster %s not found", ErrClusterNotFound, clusterID)
 	}
@@ -1010,7 +1010,7 @@ func (b *InMemoryBackend) FailoverDBCluster(
 ) (*DBCluster, error) {
 	b.mu.Lock("FailoverDBCluster")
 	defer b.mu.Unlock()
-	cluster, exists := b.clusters.Get(normalizeID(clusterID))
+	cluster, exists := b.clusterLocked(normalizeID(clusterID))
 	if !exists {
 		return nil, fmt.Errorf("%w: cluster %s not found", ErrClusterNotFound, clusterID)
 	}
@@ -1065,7 +1065,7 @@ func (b *InMemoryBackend) RebootDBCluster(clusterID string) (*DBCluster, error) 
 		b.mu.Lock("RebootDBCluster")
 		defer b.mu.Unlock()
 
-		cluster, exists := b.clusters.Get(normalizeID(clusterID))
+		cluster, exists := b.clusterLocked(normalizeID(clusterID))
 		if !exists {
 			err = fmt.Errorf("%w: cluster %s not found", ErrClusterNotFound, clusterID)
 
@@ -1117,13 +1117,13 @@ func (b *InMemoryBackend) publishClusterEventLocked(clusterID, msg string) {
 func (b *InMemoryBackend) PromoteReadReplicaDBCluster(clusterID string) (*DBCluster, error) {
 	b.mu.Lock("PromoteReadReplicaDBCluster")
 	defer b.mu.Unlock()
-	cluster, ok := b.clusters.Get(normalizeID(clusterID))
+	cluster, ok := b.clusterLocked(normalizeID(clusterID))
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", ErrClusterNotFound, clusterID)
 	}
 
 	if cluster.ReplicationSourceIdentifier != "" {
-		if src, srcExists := b.clusters.Get(normalizeID(cluster.ReplicationSourceIdentifier)); srcExists {
+		if src, srcExists := b.clusterUnscopedLocked(normalizeID(cluster.ReplicationSourceIdentifier)); srcExists {
 			src.ReadReplicaIdentifiers = slices.DeleteFunc(
 				src.ReadReplicaIdentifiers,
 				func(s string) bool {
@@ -1148,7 +1148,7 @@ func (b *InMemoryBackend) DescribeDBClusterBacktracks(
 ) ([]DBClusterBacktrack, error) {
 	b.mu.RLock("DescribeDBClusterBacktracks")
 	defer b.mu.RUnlock()
-	cluster, ok := b.clusters.Get(normalizeID(clusterID))
+	cluster, ok := b.clusterLocked(normalizeID(clusterID))
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", ErrClusterNotFound, clusterID)
 	}
@@ -1227,7 +1227,7 @@ func (b *InMemoryBackend) ModifyCurrentDBClusterCapacity(
 ) (*DBCluster, error) {
 	b.mu.Lock("ModifyCurrentDBClusterCapacity")
 	defer b.mu.Unlock()
-	cluster, ok := b.clusters.Get(normalizeID(clusterID))
+	cluster, ok := b.clusterLocked(normalizeID(clusterID))
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", ErrClusterNotFound, clusterID)
 	}
@@ -1272,7 +1272,7 @@ func (b *InMemoryBackend) RestoreDBClusterFromS3(
 	quota := b.quotaLimit(quotaDBClusters)
 	b.mu.Lock("RestoreDBClusterFromS3")
 	defer b.mu.Unlock()
-	if _, exists := b.clusters.Get(normalizeID(id)); exists {
+	if _, exists := b.clusterUnscopedLocked(normalizeID(id)); exists {
 		return nil, fmt.Errorf("%w: %s", ErrClusterAlreadyExists, id)
 	}
 	if err := b.checkClusterQuotaLocked(quota); err != nil {

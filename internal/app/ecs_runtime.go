@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -206,6 +208,10 @@ func wireECSRuntime(cli *CLI, byName map[string]service.Registerable) {
 
 	if cli != nil && cli.Port != "" {
 		bk.SetEndpointURL(lambdaEndpointURL(cli.Lambda.DockerHost, cli.Port))
+
+		if os.Getenv("CONTAINER_RUNTIME") != string(container.RuntimeKubernetes) {
+			bk.SetHostCredentialsBase("http://" + net.JoinHostPort("127.0.0.1", strings.TrimPrefix(cli.Port, ":")))
+		}
 	}
 }
 

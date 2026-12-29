@@ -878,8 +878,8 @@ type DBClusterOptions struct {
 	DBClusterGroupUpgradeWave          int
 }
 
-// InMemoryBackend is the in-memory store for RDS resources.
-type InMemoryBackend struct {
+// backendCore is the state every view of one region's backend shares.
+type backendCore struct {
 	metrics                   cwmetric.Sink
 	dnsRegistrar              DNSRegistrar
 	secrets                   SecretsStore
@@ -948,4 +948,11 @@ type InMemoryBackend struct {
 	pauseRunning              bool
 	reconcilerRunning         bool
 	closed                    bool
+}
+
+// InMemoryBackend is the in-memory store for RDS resources. A view made by forCaller shares the same state and
+// resolves instances and clusters other accounts own as not found.
+type InMemoryBackend struct {
+	*backendCore
+	caller string
 }

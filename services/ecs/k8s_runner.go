@@ -32,7 +32,7 @@ const (
 // k8sCluster is the Pod API the runner needs; *container.KubernetesRuntime implements it.
 type k8sCluster interface {
 	LaunchPod(ctx context.Context, l container.PodLaunch) (*corev1.Pod, error)
-	DeletePod(ctx context.Context, name string, withSecret bool) error
+	DeletePod(ctx context.Context, name string, secrets ...string) error
 	FollowPod(ctx context.Context, name string, fn func(pod *corev1.Pod, gone bool) bool) error
 	StreamPodLogs(ctx context.Context, pod, containerName string, w io.Writer) error
 }
@@ -43,9 +43,9 @@ type k8sTask struct {
 	logs       context.CancelFunc
 	pod        string
 	ip         string
+	secrets    []string
 	containers []k8sContainer
 	logWG      sync.WaitGroup
-	hasSecret  bool
 }
 
 // k8sRunner is a TaskRunner that runs each task as one Pod: containers share its network namespace, as under
@@ -229,11 +229,11 @@ func (r *k8sRunner) RunTaskContext(parent context.Context, task *Task, td *TaskD
 
 	select {
 	case <-ls.abort:
-		r.deletePodQuietly(podName, plan.secret != nil || plan.pullSecret != nil)
+		r.deletePodQuietly(podName, plan.secretNames(podName)...)
 
 		return errTaskStoppedDuringLaunch
 	case <-ctx.Done():
-		r.deletePodQuietly(podName, plan.secret != nil || plan.pullSecret != nil)
+		r.deletePodQuietly(podName, plan.secretNames(podName)...)
 
 		return fmt.Errorf("%w: %w", errTaskStoppedDuringLaunch, ctx.Err())
 	default:
@@ -244,8 +244,8 @@ func (r *k8sRunner) RunTaskContext(parent context.Context, task *Task, td *TaskD
 	return nil
 }
 
-func (r *k8sRunner) deletePodQuietly(pod string, withSecret bool) {
-	if err := r.cluster.DeletePod(context.WithoutCancel(r.svcCtx), pod, withSecret); err != nil {
+func (r *k8sRunner) deletePodQuietly(pod string, secrets ...string) {
+	if err := r.cluster.DeletePod(context.WithoutCancel(r.svcCtx), pod, secrets...); err != nil {
 		logger.Load(r.svcCtx).WarnContext(r.svcCtx, "failed to delete pod", "pod", pod, "error", err)
 	}
 }
@@ -337,7 +337,7 @@ func (r *k8sRunner) adopt(task *Task, plan *k8sPlan, podName string, pod *corev1
 	logCtx, logCancel := context.WithCancel(r.svcCtx)
 
 	st := &k8sTask{
-		pod: podName, hasSecret: plan.secret != nil || plan.pullSecret != nil, containers: plan.containers,
+		pod: podName, secrets: plan.secretNames(podName), containers: plan.containers,
 		follow: followCancel, logs: logCancel, ip: pod.Status.PodIP,
 	}
 
@@ -527,7 +527,7 @@ func (r *k8sRunner) StopTask(task *Task) error {
 
 	st.follow()
 
-	if err := r.cluster.DeletePod(r.svcCtx, st.pod, st.hasSecret); err != nil {
+	if err := r.cluster.DeletePod(r.svcCtx, st.pod, st.secrets...); err != nil {
 		return fmt.Errorf("stop task %s: %w", task.TaskArn, err)
 	}
 

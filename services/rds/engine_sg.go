@@ -54,14 +54,14 @@ func (b *InMemoryBackend) unitSecurityGroupsLocked(lb *liveDB) ([]string, int) {
 	port := cmpPort(int(lb.dbPort.Load()), engineContainerPort(lb.kind))
 
 	if strings.HasPrefix(lb.key, unitInstancePrefix) {
-		if inst, ok := b.instances.Get(normalizeID(lb.resourceID)); ok {
+		if inst, ok := b.instanceUnscopedLocked(normalizeID(lb.resourceID)); ok {
 			return membershipIDs(inst.VpcSecurityGroups), port
 		}
 
 		return nil, port
 	}
 
-	if c, ok := b.clusters.Get(normalizeID(lb.resourceID)); ok {
+	if c, ok := b.clusterUnscopedLocked(normalizeID(lb.resourceID)); ok {
 		return membershipIDs(c.VpcSecurityGroups), port
 	}
 
@@ -72,14 +72,14 @@ func (b *InMemoryBackend) unitSecurityGroupsLocked(lb *liveDB) ([]string, int) {
 // host port clients dial.
 func (b *InMemoryBackend) recordedPortLocked(lb *liveDB) int {
 	if strings.HasPrefix(lb.key, unitInstancePrefix) {
-		if inst, ok := b.instances.Get(normalizeID(lb.resourceID)); ok {
+		if inst, ok := b.instanceUnscopedLocked(normalizeID(lb.resourceID)); ok {
 			return inst.Port
 		}
 
 		return 0
 	}
 
-	if c, ok := b.clusters.Get(normalizeID(lb.resourceID)); ok {
+	if c, ok := b.clusterUnscopedLocked(normalizeID(lb.resourceID)); ok {
 		return c.Port
 	}
 

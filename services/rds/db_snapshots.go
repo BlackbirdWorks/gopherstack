@@ -35,7 +35,7 @@ func (b *InMemoryBackend) CreateDBSnapshotAs(caller, snapshotID, instanceID stri
 		return nil, fmt.Errorf("%w: snapshot %s already exists", ErrSnapshotAlreadyExists, snapshotID)
 	}
 
-	inst, exists := b.instances.Get(normalizeID(instanceID))
+	inst, exists := b.instanceAsLocked(caller, normalizeID(instanceID))
 	if !exists {
 		return nil, fmt.Errorf("%w: instance %s not found", ErrInstanceNotFound, instanceID)
 	}

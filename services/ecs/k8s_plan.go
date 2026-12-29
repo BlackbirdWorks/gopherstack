@@ -771,3 +771,18 @@ func parseTaskMemoryMiB(s string) (int, bool) {
 
 	return n, err == nil && n > 0
 }
+
+// secretNames lists the Secrets the plan's launch creates for the Pod.
+func (p *k8sPlan) secretNames(pod string) []string {
+	var out []string
+
+	if p.secret != nil {
+		out = append(out, pod)
+	}
+
+	if p.pullSecret != nil {
+		out = append(out, container.PullSecretName(pod))
+	}
+
+	return out
+}

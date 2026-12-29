@@ -98,6 +98,134 @@ func TestAccountScopeHidesOtherAccountsResources(t *testing.T) {
 			},
 		},
 		{
+			name: "replica cluster source slash form", wantCode: "DBClusterNotFoundFault",
+			call: func(ctx context.Context, c *rdssdk.Client, _, _ string) error {
+				_, err := c.CreateDBInstanceReadReplica(ctx, &rdssdk.CreateDBInstanceReadReplicaInput{
+					DBInstanceIdentifier:      aws.String("g-replica-slash"),
+					SourceDBClusterIdentifier: aws.String(":cluster/scope-cluster"),
+				})
+
+				return err
+			},
+		},
+		{
+			name: "delete instance", wantCode: "DBInstanceNotFound",
+			call: func(ctx context.Context, c *rdssdk.Client, _, _ string) error {
+				_, err := c.DeleteDBInstance(ctx, &rdssdk.DeleteDBInstanceInput{
+					DBInstanceIdentifier: aws.String("scope-inst"), SkipFinalSnapshot: aws.Bool(true),
+				})
+
+				return err
+			},
+		},
+		{
+			name: "modify instance", wantCode: "DBInstanceNotFound",
+			call: func(ctx context.Context, c *rdssdk.Client, _, _ string) error {
+				_, err := c.ModifyDBInstance(ctx, &rdssdk.ModifyDBInstanceInput{
+					DBInstanceIdentifier: aws.String("scope-inst"), ApplyImmediately: aws.Bool(true),
+				})
+
+				return err
+			},
+		},
+		{
+			name: "reboot instance", wantCode: "DBInstanceNotFound",
+			call: func(ctx context.Context, c *rdssdk.Client, _, _ string) error {
+				_, err := c.RebootDBInstance(
+					ctx,
+					&rdssdk.RebootDBInstanceInput{DBInstanceIdentifier: aws.String("scope-inst")},
+				)
+
+				return err
+			},
+		},
+		{
+			name: "stop instance", wantCode: "DBInstanceNotFound",
+			call: func(ctx context.Context, c *rdssdk.Client, _, _ string) error {
+				_, err := c.StopDBInstance(
+					ctx,
+					&rdssdk.StopDBInstanceInput{DBInstanceIdentifier: aws.String("scope-inst")},
+				)
+
+				return err
+			},
+		},
+		{
+			name: "start instance", wantCode: "DBInstanceNotFound",
+			call: func(ctx context.Context, c *rdssdk.Client, _, _ string) error {
+				_, err := c.StartDBInstance(
+					ctx,
+					&rdssdk.StartDBInstanceInput{DBInstanceIdentifier: aws.String("scope-inst")},
+				)
+
+				return err
+			},
+		},
+		{
+			name: "promote replica", wantCode: "DBInstanceNotFound",
+			call: func(ctx context.Context, c *rdssdk.Client, _, _ string) error {
+				_, err := c.PromoteReadReplica(
+					ctx,
+					&rdssdk.PromoteReadReplicaInput{DBInstanceIdentifier: aws.String("scope-inst")},
+				)
+
+				return err
+			},
+		},
+		{
+			name: "delete cluster", wantCode: "DBClusterNotFoundFault",
+			call: func(ctx context.Context, c *rdssdk.Client, _, _ string) error {
+				_, err := c.DeleteDBCluster(ctx, &rdssdk.DeleteDBClusterInput{
+					DBClusterIdentifier: aws.String("scope-cluster"), SkipFinalSnapshot: aws.Bool(true),
+				})
+
+				return err
+			},
+		},
+		{
+			name: "modify cluster", wantCode: "DBClusterNotFoundFault",
+			call: func(ctx context.Context, c *rdssdk.Client, _, _ string) error {
+				_, err := c.ModifyDBCluster(ctx, &rdssdk.ModifyDBClusterInput{
+					DBClusterIdentifier: aws.String("scope-cluster"), ApplyImmediately: aws.Bool(true),
+				})
+
+				return err
+			},
+		},
+		{
+			name: "failover cluster", wantCode: "DBClusterNotFoundFault",
+			call: func(ctx context.Context, c *rdssdk.Client, _, _ string) error {
+				_, err := c.FailoverDBCluster(
+					ctx,
+					&rdssdk.FailoverDBClusterInput{DBClusterIdentifier: aws.String("scope-cluster")},
+				)
+
+				return err
+			},
+		},
+		{
+			name: "stop cluster", wantCode: "DBClusterNotFoundFault",
+			call: func(ctx context.Context, c *rdssdk.Client, _, _ string) error {
+				_, err := c.StopDBCluster(
+					ctx,
+					&rdssdk.StopDBClusterInput{DBClusterIdentifier: aws.String("scope-cluster")},
+				)
+
+				return err
+			},
+		},
+		{
+			name: "start cluster", wantCode: "DBClusterNotFoundFault",
+			call: func(ctx context.Context, c *rdssdk.Client, _, _ string) error {
+				_, err := c.StartDBCluster(
+					ctx,
+					&rdssdk.StartDBClusterInput{DBClusterIdentifier: aws.String("scope-cluster")},
+				)
+
+				return err
+			},
+		},
+		{
 			name: "cluster replication source arn", wantCode: "DBClusterNotFoundFault",
 			call: func(ctx context.Context, c *rdssdk.Client, _, clusterARN string) error {
 				_, err := c.CreateDBCluster(ctx, &rdssdk.CreateDBClusterInput{

@@ -782,14 +782,14 @@ func (e *dbEngine) awaitReady(ctx context.Context, login EngineLogin) error {
 // unitStatusesLocked applies fn to the instance and cluster records a unit backs.
 func (b *InMemoryBackend) unitStatusesLocked(lb *liveDB, onInstance func(*DBInstance), onCluster func(*DBCluster)) {
 	if strings.HasPrefix(lb.key, unitInstancePrefix) {
-		if inst, ok := b.instances.Get(normalizeID(lb.resourceID)); ok {
+		if inst, ok := b.instanceUnscopedLocked(normalizeID(lb.resourceID)); ok {
 			onInstance(inst)
 		}
 
 		return
 	}
 
-	if c, ok := b.clusters.Get(normalizeID(lb.resourceID)); ok {
+	if c, ok := b.clusterUnscopedLocked(normalizeID(lb.resourceID)); ok {
 		onCluster(c)
 	}
 

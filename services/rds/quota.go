@@ -69,7 +69,7 @@ func quotaExceededErr(sentinel error, kind string, limit quotalimit.Limit) error
 }
 
 func (b *InMemoryBackend) checkNewClusterLocked(id string, quota quotalimit.Limit) error {
-	if _, exists := b.clusters.Get(normalizeID(id)); exists {
+	if _, exists := b.clusterUnscopedLocked(normalizeID(id)); exists {
 		return fmt.Errorf("%w: cluster %s already exists", ErrClusterAlreadyExists, id)
 	}
 
@@ -81,7 +81,7 @@ func (b *InMemoryBackend) checkNewClusterLocked(id string, quota quotalimit.Limi
 }
 
 func (b *InMemoryBackend) checkNewInstanceIDLocked(id string, quota quotalimit.Limit) error {
-	if _, exists := b.instances.Get(normalizeID(id)); exists {
+	if _, exists := b.instanceUnscopedLocked(normalizeID(id)); exists {
 		return fmt.Errorf("%w: instance %s already exists", ErrInstanceAlreadyExists, id)
 	}
 

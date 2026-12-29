@@ -2,6 +2,7 @@ package ecs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -398,4 +399,146 @@ func TestRunTask_ContainerOverridesReachLaunch(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 256, stored.ContainerDefinitions[0].Memory)
 	assert.Equal(t, []string{"old"}, stored.ContainerDefinitions[0].Command)
+}
+
+func TestAsyncLaunch_StopAfterFailureKeepsReassignedPort(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		restart bool
+	}{
+		{name: "same process"},
+		{name: "after restart", restart: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			g := newGateRunner(&taskLaunchError{Reason: "Task failed to start"})
+			g.open()
+
+			b := NewInMemoryBackend("123456789012", "us-west-2", g)
+			t.Cleanup(b.Close)
+
+			ci, err := b.RegisterContainerInstance("default", "i-reassign1")
+			require.NoError(t, err)
+
+			td, err := b.RegisterTaskDefinition(RegisterTaskDefinitionInput{
+				Family: "reassign", NetworkMode: networkModeBridge,
+				ContainerDefinitions: []ContainerDefinition{
+					{Name: "app", Image: "nginx", PortMappings: []PortMapping{{ContainerPort: 8080, HostPort: 18080}}},
+				},
+			})
+			require.NoError(t, err)
+
+			failed, _, err := b.RunTask(RunTaskInput{TaskDefinition: td.TaskDefinitionArn, LaunchType: "EC2"})
+			require.NoError(t, err)
+			require.Len(t, failed, 1)
+			b.awaitLaunches()
+
+			b.runner = &tdCapturingRunner{}
+
+			second, failures, err := b.RunTask(RunTaskInput{TaskDefinition: td.TaskDefinitionArn, LaunchType: "EC2"})
+			require.NoError(t, err)
+			require.Empty(t, failures)
+			require.Len(t, second, 1)
+
+			if tt.restart {
+				data := b.Snapshot(t.Context())
+				b = NewInMemoryBackend("123456789012", "us-west-2", &tdCapturingRunner{})
+				t.Cleanup(b.Close)
+				require.NoError(t, b.Restore(t.Context(), data))
+			}
+
+			_, err = b.StopTask("default", failed[0].TaskArn, "late stop")
+			require.NoError(t, err)
+
+			third, failures, err := b.RunTask(RunTaskInput{TaskDefinition: td.TaskDefinitionArn, LaunchType: "EC2"})
+			require.NoError(t, err)
+			assert.Empty(t, third, "the port still belongs to the second task")
+			assert.NotEmpty(t, failures)
+
+			b.mu.RLock("test")
+			defer b.mu.RUnlock()
+
+			stored, found := b.containerInstances.Get(scopedKey("default", ci.ContainerInstanceArn))
+			require.True(t, found)
+			assert.True(t, stored.AllocatedPorts[hostPortKey(transportTCP, 18080)])
+		})
+	}
+}
+
+func TestTaskReservation_AppliesContainerOverrides(t *testing.T) {
+	t.Parallel()
+
+	mem := 768
+	td := &TaskDefinition{ContainerDefinitions: []ContainerDefinition{{Name: "app", Image: "nginx", Memory: 256}}}
+
+	tests := []struct {
+		overrides *TaskOverride
+		name      string
+		wantMem   float64
+	}{
+		{name: "no overrides", wantMem: 256},
+		{
+			name:      "container memory override",
+			overrides: &TaskOverride{ContainerOverrides: []ContainerOverride{{Name: "app", Memory: &mem}}},
+			wantMem:   768,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, got := taskReservation(&Task{Overrides: tt.overrides}, td)
+			assert.InDelta(t, tt.wantMem, got, 0)
+			assert.Equal(t, 256, td.ContainerDefinitions[0].Memory, "the registered definition is untouched")
+		})
+	}
+}
+
+var errBoom = errors.New("task definition gone")
+
+func TestStartOnInstances_KeepsEarlierResultsOnLaterError(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		failOn       string
+		wantTasks    int
+		wantFailures int
+		wantErr      bool
+	}{
+		{name: "later error keeps earlier task", failOn: "ci-2", wantTasks: 1, wantFailures: 1},
+		{name: "first error is returned", failOn: "ci-1", wantErr: true},
+		{name: "no error", wantTasks: 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			tasks, failures, err := startOnInstances([]string{"ci-1", "ci-2"},
+				func(ci string) ([]Task, []Failure, error) {
+					if ci == tt.failOn {
+						return nil, nil, errBoom
+					}
+
+					return []Task{{TaskArn: "task-" + ci}}, nil, nil
+				})
+
+			if tt.wantErr {
+				require.ErrorIs(t, err, errBoom)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Len(t, tasks, tt.wantTasks)
+			assert.Len(t, failures, tt.wantFailures)
+		})
+	}
 }

@@ -970,21 +970,16 @@ func (b *InMemoryBackend) StartTask(input StartTaskInput) ([]Task, []Failure, er
 		return nil, nil, startErr
 	}
 
-	tasks := make([]Task, 0, len(input.ContainerInstances))
-	failures := make([]Failure, 0, len(input.ContainerInstances))
-
-	for _, ciArn := range input.ContainerInstances {
+	return startOnInstances(input.ContainerInstances, func(ciArn string) ([]Task, []Failure, error) {
 		if !b.activeContainerInstance(clusterName, ciArn) {
-			failures = append(failures, Failure{
+			return nil, []Failure{{
 				Arn:    ciArn,
 				Reason: statusMissing,
 				Detail: fmt.Sprintf("container instance %s not found", ciArn),
-			})
-
-			continue
+			}}, nil
 		}
 
-		started, placeFailures, err := b.RunTask(RunTaskInput{
+		return b.RunTask(RunTaskInput{
 			Cluster:              input.Cluster,
 			TaskDefinition:       resolvedTD,
 			LaunchType:           launchTypeEC2,
@@ -999,8 +994,28 @@ func (b *InMemoryBackend) StartTask(input StartTaskInput) ([]Task, []Failure, er
 			EnableExecuteCommand: input.EnableExecuteCommand,
 			startOnInstance:      ciArn,
 		})
+	})
+}
+
+// startOnInstances runs start for each instance. Once a task has been created, a later instance's error is
+// reported as that instance's failure so the created tasks are still returned.
+func startOnInstances(
+	instances []string,
+	start func(ciArn string) ([]Task, []Failure, error),
+) ([]Task, []Failure, error) {
+	tasks := make([]Task, 0, len(instances))
+	failures := make([]Failure, 0, len(instances))
+
+	for _, ciArn := range instances {
+		started, placeFailures, err := start(ciArn)
 		if err != nil {
-			return nil, nil, err
+			if len(tasks) == 0 {
+				return nil, nil, err
+			}
+
+			failures = append(failures, Failure{Arn: ciArn, Reason: statusMissing, Detail: err.Error()})
+
+			continue
 		}
 
 		tasks = append(tasks, started...)

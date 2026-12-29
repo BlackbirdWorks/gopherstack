@@ -1093,6 +1093,9 @@ type Task struct {
 	// AwaitingCapacity marks a PROVISIONING task waiting for a managed-scaling provider to add instances.
 	AwaitingCapacity bool `json:"awaitingCapacity,omitempty"`
 	runtimeHealth    bool
+	// HostPortsReleased stops a second release freeing ports another task has since reserved; persisted so a
+	// restored task keeps it.
+	HostPortsReleased bool `json:"hostPortsReleased,omitempty"`
 }
 
 // CreateClusterInput holds input for CreateCluster.

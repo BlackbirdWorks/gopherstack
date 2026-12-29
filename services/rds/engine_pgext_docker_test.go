@@ -225,6 +225,8 @@ GRANT USAGE ON SCHEMA aws_s3, aws_commons, aws_lambda TO app_user`)
 				"SELECT aws_commons.create_s3_uri('b', 'k', 'us-east-1')",
 				"SELECT aws_commons._call('GET', '/x')",
 				"SELECT aws_lambda.invoke('f', '{}'::json)",
+				"SELECT * FROM aws_s3.query_export_to_s3('SELECT 1', 'b', 'k')",
+				"SELECT aws_s3.table_import_from_s3('t', '', '(format csv)', 'b', 'k', 'us-east-1')",
 			} {
 				_, qerr = conn.ExecContext(ctx, q)
 				require.ErrorContains(t, qerr, "permission denied for function", q)
@@ -237,6 +239,26 @@ GRANT USAGE ON SCHEMA aws_s3, aws_commons, aws_lambda TO app_user`)
 			_, qerr = conn.ExecContext(ctx, "SELECT aws_lambda.invoke('f', '{}'::json)")
 			if qerr != nil {
 				assert.NotContains(t, qerr.Error(), "permission denied", "a wrapper grant alone must delegate")
+			}
+
+			_, qerr = env.db.ExecContext(ctx, `CREATE TABLE secret_rows AS SELECT 1 AS id;
+GRANT EXECUTE ON FUNCTION aws_s3.query_export_to_s3(text, text, text, text, text, text),
+  aws_s3._export_stage(text, text, text, boolean) TO app_user`)
+			require.NoError(t, qerr)
+
+			const export = `SELECT * FROM aws_s3.query_export_to_s3('SELECT * FROM secret_rows', '` +
+				pgExtBucket + `', 'out/secret.csv', 'us-east-1', 'format csv')`
+
+			_, qerr = conn.ExecContext(ctx, export)
+			require.ErrorContains(t, qerr, "permission denied for table secret_rows",
+				"an export wrapper grant must not read tables the caller cannot")
+
+			_, qerr = env.db.ExecContext(ctx, "GRANT SELECT ON secret_rows TO app_user")
+			require.NoError(t, qerr)
+
+			_, qerr = conn.ExecContext(ctx, export)
+			if qerr != nil {
+				assert.NotContains(t, qerr.Error(), "permission denied", "SELECT plus the wrapper grant must export")
 			}
 		}},
 		{name: "s3_import", run: func(ctx context.Context, t *testing.T) {

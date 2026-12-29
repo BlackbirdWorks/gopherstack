@@ -137,6 +137,7 @@ func TestRuntimeEnvByNetworkMode(t *testing.T) {
 		name       string
 		mode       string
 		endpoint   string
+		hostBase   string
 		wantAbsent []string
 	}{
 		{
@@ -148,12 +149,19 @@ func TestRuntimeEnvByNetworkMode(t *testing.T) {
 			wantAbsent: []string{"AWS_CONTAINER_CREDENTIALS_FULL_URI"},
 		},
 		{
-			name: "host", mode: "host",
+			name: "host", mode: "host", hostBase: "http://127.0.0.1:8123",
 			wantKeys: map[string]string{
 				"AWS_CONTAINER_CREDENTIALS_FULL_URI": "http://127.0.0.1:8123/_gopherstack/ecs/credentials/0123abcd",
 				"ECS_CONTAINER_METADATA_URI_V4":      "http://172.17.0.1:8123/_gopherstack/ecs/metadata/0123abcd/app",
 			},
 			wantAbsent: []string{"AWS_CONTAINER_CREDENTIALS_RELATIVE_URI"},
+		},
+		{
+			name: "host-without-reachable-loopback", mode: "host",
+			wantAbsent: []string{"AWS_CONTAINER_CREDENTIALS_FULL_URI", "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI"},
+			wantKeys: map[string]string{
+				"ECS_CONTAINER_METADATA_URI_V4": "http://172.17.0.1:8123/_gopherstack/ecs/metadata/0123abcd/app",
+			},
 		},
 		{
 			name: "host-loopback-endpoint-kept", mode: "host", endpoint: "http://localhost:8123",
@@ -187,6 +195,7 @@ func TestRuntimeEnvByNetworkMode(t *testing.T) {
 			}
 
 			b.SetEndpointURL(endpoint)
+			b.SetHostCredentialsBase(tt.hostBase)
 			b.SetRoleCredentialIssuer(&stubIssuer{})
 			b.SetLinkLocal(&fakeLinkLocal{active: true})
 

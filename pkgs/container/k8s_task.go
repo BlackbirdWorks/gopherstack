@@ -125,6 +125,9 @@ func (r *KubernetesRuntime) LaunchPod(ctx context.Context, l PodLaunch) (*corev1
 	defer cancel()
 
 	hasSecret := len(l.Secret) > 0
+
+	var madeSecrets []string
+
 	secrets := r.cs.CoreV1().Secrets(r.ns)
 
 	if hasSecret {
@@ -137,6 +140,8 @@ func (r *KubernetesRuntime) LaunchPod(ctx context.Context, l PodLaunch) (*corev1
 		if _, err := secrets.Create(ctx, sec, metav1.CreateOptions{}); err != nil {
 			return nil, fmt.Errorf("create secret %q: %w", l.Name, err)
 		}
+
+		madeSecrets = append(madeSecrets, l.Name)
 	}
 
 	hasPull := len(l.PullSecret) > 0
@@ -149,16 +154,16 @@ func (r *KubernetesRuntime) LaunchPod(ctx context.Context, l PodLaunch) (*corev1
 		}
 
 		if _, err := secrets.Create(ctx, sec, metav1.CreateOptions{}); err != nil {
-			if hasSecret {
-				_ = secrets.Delete(context.WithoutCancel(ctx), l.Name, metav1.DeleteOptions{})
-			}
+			_ = r.DeletePod(context.WithoutCancel(ctx), l.Name, madeSecrets...)
 
 			return nil, fmt.Errorf("create pull secret %q: %w", sec.Name, err)
 		}
+
+		madeSecrets = append(madeSecrets, sec.Name)
 	}
 
 	cleanup := func(cause error) error {
-		_ = r.DeletePod(context.WithoutCancel(ctx), l.Name, hasSecret || hasPull)
+		_ = r.DeletePod(context.WithoutCancel(ctx), l.Name, madeSecrets...)
 
 		return cause
 	}
@@ -222,16 +227,14 @@ func (r *KubernetesRuntime) ownSecret(ctx context.Context, pod *corev1.Pod, secr
 }
 
 // DeletePod deletes the Pod, giving its containers their terminationGracePeriodSeconds, and waits until it is gone.
-// withSecret also deletes the Secret LaunchPod created. A missing Pod or Secret is not an error.
-func (r *KubernetesRuntime) DeletePod(ctx context.Context, name string, withSecret bool) error {
+// secrets names the Secrets LaunchPod created for it; only those are deleted. A missing Pod or Secret is not an error.
+func (r *KubernetesRuntime) DeletePod(ctx context.Context, name string, secrets ...string) error {
 	err := r.deletePod(ctx, name, nil)
 
-	if withSecret {
-		for _, sn := range []string{name, PullSecretName(name)} {
-			serr := r.cs.CoreV1().Secrets(r.ns).Delete(ctx, sn, metav1.DeleteOptions{})
-			if serr != nil && !apierrors.IsNotFound(serr) {
-				err = errors.Join(err, fmt.Errorf("delete secret %q: %w", sn, serr))
-			}
+	for _, sn := range secrets {
+		serr := r.cs.CoreV1().Secrets(r.ns).Delete(ctx, sn, metav1.DeleteOptions{})
+		if serr != nil && !apierrors.IsNotFound(serr) {
+			err = errors.Join(err, fmt.Errorf("delete secret %q: %w", sn, serr))
 		}
 	}
 

@@ -32,7 +32,7 @@ $$ SELECT convert_from(decode(v, 'base64'), 'UTF8') $$;
 
 CREATE FUNCTION @extschema@._call(p_method text, p_path text, p_headers text DEFAULT '', p_body text DEFAULT NULL)
 RETURNS TABLE (status int, executed_version text, log_result text, function_error text, content_length text, body text)
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
 DECLARE
   cmd text;
 BEGIN
@@ -47,7 +47,7 @@ END
 $fn$;
 
 CREATE FUNCTION @extschema@._check(feature text, has_credentials boolean) RETURNS void
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
 DECLARE
   r record;
 BEGIN
@@ -57,6 +57,19 @@ BEGIN
   ELSIF r.status <> 200 THEN
     RAISE EXCEPTION 'aws callout failed with HTTP %: %', r.status, @extschema@._unb64(r.body);
   END IF;
+END
+$fn$;
+
+CREATE FUNCTION @extschema@._copy_options(p_options text, p_default text) RETURNS text
+LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $fn$
+DECLARE
+  o text := btrim(coalesce(nullif(btrim(p_options), ''), p_default));
+BEGIN
+  IF position(chr(92) in o) > 0
+     OR regexp_replace(o, '''([^'']|'''')*''', '', 'g') ~ '[^A-Za-z0-9_ ,()]' THEN
+    RAISE EXCEPTION 'invalid COPY options: %', o USING ERRCODE = '22023';
+  END IF;
+  RETURN CASE WHEN left(o, 1) = '(' THEN o ELSE '(' || o || ')' END;
 END
 $fn$;
 

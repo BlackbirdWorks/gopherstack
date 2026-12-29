@@ -164,7 +164,7 @@ func (b *InMemoryBackend) createDBInstanceLocked(
 
 	// If joining a cluster, add this instance to the cluster's member list.
 	if opts.DBClusterIdentifier != "" {
-		if cluster, exists := b.clusters.Get(normalizeID(opts.DBClusterIdentifier)); exists {
+		if cluster, exists := b.clusterLocked(normalizeID(opts.DBClusterIdentifier)); exists {
 			cluster.DBClusterMembers = append(cluster.DBClusterMembers, DBClusterMember{
 				DBInstanceIdentifier: id,
 				IsClusterWriter:      len(cluster.DBClusterMembers) == 0,
@@ -312,7 +312,7 @@ func (b *InMemoryBackend) deleteDBInstanceLocked(
 	// SkipFinalSnapshot/FinalDBSnapshotIdentifier combination: deleting a
 	// nonexistent instance returns DBInstanceNotFoundFault even when the
 	// snapshot parameters are also missing/invalid.
-	inst, exists := b.instances.Get(normalizeID(id))
+	inst, exists := b.instanceLocked(normalizeID(id))
 	if !exists {
 		return nil, fmt.Errorf("%w: instance %s not found", ErrInstanceNotFound, id)
 	}
@@ -346,7 +346,7 @@ func (b *InMemoryBackend) deleteDBInstanceLocked(
 
 	// Remove this instance from its source's ReadReplicaIdentifiers.
 	if inst.ReplicaSourceDBInstanceIdentifier != "" {
-		if src, srcExists := b.instances.Get(normalizeID(inst.ReplicaSourceDBInstanceIdentifier)); srcExists {
+		if src, srcExists := b.instanceUnscopedLocked(normalizeID(inst.ReplicaSourceDBInstanceIdentifier)); srcExists {
 			src.ReadReplicaIdentifiers = slices.DeleteFunc(src.ReadReplicaIdentifiers, func(s string) bool {
 				return idEqual(s, canonicalID)
 			})
@@ -358,7 +358,7 @@ func (b *InMemoryBackend) deleteDBInstanceLocked(
 
 	// Remove this instance from its cluster's DBClusterMembers, if any.
 	if inst.DBClusterIdentifier != "" {
-		if cluster, clusterExists := b.clusters.Get(normalizeID(inst.DBClusterIdentifier)); clusterExists {
+		if cluster, clusterExists := b.clusterUnscopedLocked(normalizeID(inst.DBClusterIdentifier)); clusterExists {
 			cluster.DBClusterMembers = slices.DeleteFunc(cluster.DBClusterMembers, func(m DBClusterMember) bool {
 				return idEqual(m.DBInstanceIdentifier, canonicalID)
 			})
@@ -425,7 +425,7 @@ func (b *InMemoryBackend) DescribeDBInstances(id string) ([]DBInstance, error) {
 		defer b.mu.RUnlock()
 
 		if id != "" {
-			inst, exists := b.instances.Get(normalizeID(id))
+			inst, exists := b.instanceLocked(normalizeID(id))
 			if !exists {
 				err = fmt.Errorf("%w: instance %s not found", ErrInstanceNotFound, id)
 
@@ -765,7 +765,7 @@ func (b *InMemoryBackend) modifyDBInstanceLocked(
 	b.reconcileInstancesLocked()
 	defer b.mu.Unlock()
 
-	inst, exists := b.instances.Get(normalizeID(id))
+	inst, exists := b.instanceLocked(normalizeID(id))
 	if !exists {
 		return nil, fmt.Errorf("%w: instance %s not found", ErrInstanceNotFound, id)
 	}
@@ -834,7 +834,7 @@ func (b *InMemoryBackend) RestoreDBInstanceToPointInTime(
 
 		b.reconcileInstancesLocked()
 
-		if _, exists := b.instances.Get(normalizeID(id)); exists {
+		if _, exists := b.instanceUnscopedLocked(normalizeID(id)); exists {
 			err = fmt.Errorf("%w: instance %s already exists", ErrInstanceAlreadyExists, id)
 
 			return
@@ -844,7 +844,7 @@ func (b *InMemoryBackend) RestoreDBInstanceToPointInTime(
 			return
 		}
 
-		source, exists := b.instances.Get(normalizeID(sourceID))
+		source, exists := b.instanceLocked(normalizeID(sourceID))
 		if !exists {
 			err = fmt.Errorf("%w: source instance %s not found", ErrInstanceNotFound, sourceID)
 
@@ -938,7 +938,7 @@ func (b *InMemoryBackend) StartDBInstance(id string) (*DBInstance, error) {
 	b.reconcileInstancesLocked()
 	defer b.mu.Unlock()
 
-	inst, exists := b.instances.Get(normalizeID(id))
+	inst, exists := b.instanceLocked(normalizeID(id))
 	if !exists {
 		return nil, fmt.Errorf("%w: instance %s not found", ErrInstanceNotFound, id)
 	}
@@ -972,7 +972,7 @@ func (b *InMemoryBackend) StopDBInstance(id string) (*DBInstance, error) {
 	b.reconcileInstancesLocked()
 	defer b.mu.Unlock()
 
-	inst, exists := b.instances.Get(normalizeID(id))
+	inst, exists := b.instanceLocked(normalizeID(id))
 	if !exists {
 		return nil, fmt.Errorf("%w: instance %s not found", ErrInstanceNotFound, id)
 	}
@@ -1138,7 +1138,7 @@ func (b *InMemoryBackend) detachClusterReplicaLocked(inst *DBInstance) {
 	if inst.ReplicaSourceDBClusterIdentifier == "" {
 		return
 	}
-	if src, ok := b.clusters.Get(normalizeID(inst.ReplicaSourceDBClusterIdentifier)); ok {
+	if src, ok := b.clusterUnscopedLocked(normalizeID(inst.ReplicaSourceDBClusterIdentifier)); ok {
 		src.ReadReplicaIdentifiers = slices.DeleteFunc(src.ReadReplicaIdentifiers, func(s string) bool {
 			return idEqual(s, inst.DBInstanceIdentifier)
 		})
@@ -1165,7 +1165,7 @@ func (b *InMemoryBackend) resolveReplicaSourceLocked(
 				ErrInvalidParameterCombination,
 			)
 		}
-		cluster, ok := b.clusters.Get(normalizeID(rdsIDFromARN(sourceClusterID)))
+		cluster, ok := b.clusterLocked(normalizeID(rdsIDFromARN(sourceClusterID)))
 		if !ok {
 			return nil, nil, fmt.Errorf("%w: cluster %s not found", ErrClusterNotFound, sourceClusterID)
 		}
@@ -1177,7 +1177,7 @@ func (b *InMemoryBackend) resolveReplicaSourceLocked(
 
 		return nil, cluster, nil
 	}
-	if source, ok := b.instances.Get(normalizeID(sourceID)); ok {
+	if source, ok := b.instanceLocked(normalizeID(sourceID)); ok {
 		return source, nil, nil
 	}
 	if sourceRegion == "" {
@@ -1192,7 +1192,7 @@ func (b *InMemoryBackend) PromoteReadReplica(id string) (*DBInstance, error) {
 	b.mu.Lock("PromoteReadReplica")
 	b.reconcileInstancesLocked()
 	defer b.mu.Unlock()
-	inst, exists := b.instances.Get(normalizeID(id))
+	inst, exists := b.instanceLocked(normalizeID(id))
 	if !exists {
 		return nil, fmt.Errorf("%w: instance %s not found", ErrInstanceNotFound, id)
 	}
@@ -1202,7 +1202,7 @@ func (b *InMemoryBackend) PromoteReadReplica(id string) (*DBInstance, error) {
 	// casing was live when the replica was created, which can differ purely
 	// in case from the id this call was invoked with (see normalizeID).
 	if inst.ReplicaSourceDBInstanceIdentifier != "" {
-		if src, srcExists := b.instances.Get(normalizeID(inst.ReplicaSourceDBInstanceIdentifier)); srcExists {
+		if src, srcExists := b.instanceUnscopedLocked(normalizeID(inst.ReplicaSourceDBInstanceIdentifier)); srcExists {
 			src.ReadReplicaIdentifiers = slices.DeleteFunc(src.ReadReplicaIdentifiers, func(s string) bool {
 				return idEqual(s, inst.DBInstanceIdentifier)
 			})
@@ -1223,7 +1223,7 @@ func (b *InMemoryBackend) RebootDBInstance(id string) (*DBInstance, error) {
 	b.mu.Lock("RebootDBInstance")
 	b.reconcileInstancesLocked()
 	defer b.mu.Unlock()
-	inst, exists := b.instances.Get(normalizeID(id))
+	inst, exists := b.instanceLocked(normalizeID(id))
 	if !exists {
 		return nil, fmt.Errorf("%w: instance %s not found", ErrInstanceNotFound, id)
 	}
@@ -1248,7 +1248,7 @@ func (b *InMemoryBackend) RebootDBInstance(id string) (*DBInstance, error) {
 func (b *InMemoryBackend) DescribeValidDBInstanceModifications(id string) (*DBInstance, error) {
 	b.mu.RLock("DescribeValidDBInstanceModifications")
 	defer b.mu.RUnlock()
-	inst, exists := b.instances.Get(normalizeID(id))
+	inst, exists := b.instanceLocked(normalizeID(id))
 	if !exists {
 		return nil, fmt.Errorf("%w: instance %s not found", ErrInstanceNotFound, id)
 	}
@@ -1350,7 +1350,7 @@ func validMonitoringInterval(v int) bool {
 func (b *InMemoryBackend) SwitchoverReadReplica(instanceID string) (*DBInstance, error) {
 	b.mu.Lock("SwitchoverReadReplica")
 	defer b.mu.Unlock()
-	inst, ok := b.instances.Get(normalizeID(instanceID))
+	inst, ok := b.instanceLocked(normalizeID(instanceID))
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", ErrInstanceNotFound, instanceID)
 	}
@@ -1403,7 +1403,7 @@ func (b *InMemoryBackend) RestoreDBInstanceFromS3(
 	quota := b.quotaLimit(quotaDBInstances)
 	b.mu.Lock("RestoreDBInstanceFromS3")
 	defer b.mu.Unlock()
-	if _, exists := b.instances.Get(normalizeID(id)); exists {
+	if _, exists := b.instanceUnscopedLocked(normalizeID(id)); exists {
 		return nil, fmt.Errorf("%w: %s", ErrInstanceAlreadyExists, id)
 	}
 	if err := b.checkInstanceQuotaLocked(quota); err != nil {
@@ -1507,7 +1507,7 @@ var dbiResourceIDPattern = regexp.MustCompile(`^db-[A-Z0-9]{26}$`)
 
 // checkNewInstanceLocked rejects an existing identifier or a reached quota and returns the instance's DbiResourceId.
 func (b *InMemoryBackend) checkNewInstanceLocked(id, pinned string, quota quotalimit.Limit) (string, error) {
-	if _, exists := b.instances.Get(normalizeID(id)); exists {
+	if _, exists := b.instanceUnscopedLocked(normalizeID(id)); exists {
 		return "", fmt.Errorf("%w: instance %s already exists", ErrInstanceAlreadyExists, id)
 	}
 

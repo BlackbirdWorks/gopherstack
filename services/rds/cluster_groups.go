@@ -644,7 +644,7 @@ func (b *InMemoryBackend) AddDBClusterToDBClusterGroup(groupID, clusterID string
 	if err != nil {
 		return err
 	}
-	c, ok := b.clusters.Get(normalizeID(refID(clusterID)))
+	c, ok := b.clusterLocked(normalizeID(refID(clusterID)))
 	if !ok {
 		return fmt.Errorf("%w: cluster %s not found", ErrClusterNotFound, clusterID)
 	}
@@ -675,7 +675,7 @@ func (b *InMemoryBackend) RemoveDBClusterFromDBClusterGroup(groupID, clusterID s
 	if err != nil {
 		return err
 	}
-	c, ok := b.clusters.Get(normalizeID(refID(clusterID)))
+	c, ok := b.clusterLocked(normalizeID(refID(clusterID)))
 	if !ok {
 		return fmt.Errorf("%w: cluster %s not found", ErrClusterNotFound, clusterID)
 	}

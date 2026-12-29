@@ -125,6 +125,7 @@ func (b *InMemoryBackend) usageTargets() []usageTarget {
 func taskReservation(t *Task, td *TaskDefinition) (float64, float64) {
 	cpuStr, memStr := td.CPU, td.Memory
 	if t.Overrides != nil {
+		td = effectiveTaskDefinition(td, t.Overrides)
 		cpuStr = firstNonEmpty(t.Overrides.CPU, cpuStr)
 		memStr = firstNonEmpty(t.Overrides.Memory, memStr)
 	}
