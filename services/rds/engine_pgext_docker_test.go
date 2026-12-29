@@ -204,6 +204,32 @@ INSERT INTO vecs VALUES (1, '[1,1,1]'), (2, '[9,9,9]'), (3, '[1,2,1]')`)
 				"SELECT id FROM vecs ORDER BY embedding <-> '[8,8,8]' LIMIT 1").Scan(&id))
 			assert.Equal(t, 2, id)
 		}},
+		{name: "non_master_denied", run: func(ctx context.Context, t *testing.T) {
+			t.Helper()
+
+			_, qerr := env.db.ExecContext(ctx, `CREATE ROLE app_user NOLOGIN;
+GRANT USAGE ON SCHEMA aws_s3, aws_commons, aws_lambda TO app_user`)
+			require.NoError(t, qerr)
+
+			conn, qerr := env.db.Conn(ctx)
+			require.NoError(t, qerr)
+
+			defer conn.Close()
+
+			_, qerr = conn.ExecContext(ctx, "SET SESSION AUTHORIZATION DEFAULT; SET ROLE app_user")
+			require.NoError(t, qerr)
+
+			defer func() { _, _ = conn.ExecContext(context.WithoutCancel(ctx), "RESET ROLE") }()
+
+			for _, q := range []string{
+				"SELECT aws_commons.create_s3_uri('b', 'k', 'us-east-1')",
+				"SELECT aws_commons._call('GET', '/x')",
+				"SELECT aws_lambda.invoke('f', '{}'::json)",
+			} {
+				_, qerr = conn.ExecContext(ctx, q)
+				require.ErrorContains(t, qerr, "permission denied for function", q)
+			}
+		}},
 		{name: "s3_import", run: func(ctx context.Context, t *testing.T) {
 			t.Helper()
 

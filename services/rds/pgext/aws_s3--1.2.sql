@@ -81,3 +81,18 @@ CREATE FUNCTION @extschema@.query_export_to_s3(query text, s3_info aws_commons._
 RETURNS TABLE (rows_uploaded bigint, files_uploaded bigint, bytes_uploaded bigint)
 LANGUAGE sql AS
 $$ SELECT * FROM @extschema@._export(query, s3_info.bucket, s3_info.file_path, options, false) $$;
+
+DO $gs$
+DECLARE
+  f regprocedure;
+BEGIN
+  FOR f IN
+    SELECT p.oid::regprocedure FROM pg_proc p
+    JOIN pg_depend d ON d.objid = p.oid AND d.classid = 'pg_proc'::regclass AND d.deptype = 'e'
+    JOIN pg_extension e ON e.oid = d.refobjid WHERE e.extname = 'aws_s3'
+  LOOP
+    EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', f);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO %I', f, current_user);
+  END LOOP;
+END
+$gs$;

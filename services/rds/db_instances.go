@@ -1275,6 +1275,9 @@ func isKnownDBInstanceFilterName(name string) bool {
 // OR-matched against the corresponding instance field. An unrecognized filter
 // name returns InvalidParameterValue, matching real AWS.
 func applyDBInstanceFilters(vals url.Values, instances []DBInstance) ([]DBInstance, error) {
+	caller := vals.Get(callerAccountParam)
+	instances = slices.DeleteFunc(instances, func(i DBInstance) bool { return !visibleTo(caller, i.OwnerAccountID) })
+
 	filters := parseDescribeFilters(vals)
 	if len(filters) == 0 {
 		return instances, nil

@@ -409,7 +409,7 @@ func (b *InMemoryBackend) placeAwaitingTasks() {
 			clusterName := clusterKey(task.ClusterArn)
 			svc, _ := strings.CutPrefix(task.Group, "service:")
 
-			bindings, failure := b.tryPlaceTaskLocked(clusterName, task, td, td.PlacementConstraints, nil, svc)
+			bindings, failure := b.tryPlaceTaskLocked(clusterName, task, td, td.PlacementConstraints, nil, svc, "")
 			if failure != nil {
 				continue
 			}

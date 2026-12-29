@@ -476,7 +476,7 @@ func (b *InMemoryBackend) placeEC2TaskLocked(
 	constraints := mergeConstraints(td.PlacementConstraints, input.PlacementConstraints)
 
 	bindings, failure := b.tryPlaceTaskLocked(
-		clusterName, task, td, constraints, input.PlacementStrategy, input.serviceNameForTags,
+		clusterName, task, td, constraints, input.PlacementStrategy, input.serviceNameForTags, input.startOnInstance,
 	)
 	if failure == nil {
 		return bindings, false, nil
@@ -492,9 +492,18 @@ func (b *InMemoryBackend) placeEC2TaskLocked(
 // tryPlaceTaskLocked runs one placement attempt, committing the instance and ports on success.
 func (b *InMemoryBackend) tryPlaceTaskLocked(
 	clusterName string, task *Task, td *TaskDefinition,
-	constraints []PlacementConstraint, strategies []PlacementStrategy, serviceName string,
+	constraints []PlacementConstraint, strategies []PlacementStrategy, serviceName, only string,
 ) (map[string][]NetworkBinding, *Failure) {
 	skip := b.providerSkipLocked(clusterName, task.CapacityProviderName)
+
+	if only != "" {
+		for _, ci := range b.containerInstancesByCluster.Get(clusterName) {
+			if ci.ContainerInstanceArn != only {
+				skip[ci.ContainerInstanceArn] = true
+			}
+		}
+	}
+
 	portsBlocked := false
 	cpu, mem := taskReservation(task, td)
 	ledger := ledgerView{
@@ -919,7 +928,8 @@ func listTasksMatch(task *Task, input ListTasksInput, wantDesiredStatus string) 
 	}
 }
 
-// StartTask places tasks on specific container instances (as opposed to RunTask which auto-places).
+// StartTask places one task on each given container instance through the RunTask pipeline, so a started task
+// gets containers, host ports, volumes and a real launch. Unknown or INACTIVE instances become MISSING failures.
 func (b *InMemoryBackend) StartTask(input StartTaskInput) ([]Task, []Failure, error) {
 	if input.TaskDefinition == "" {
 		return nil, nil, fmt.Errorf("%w: taskDefinition is required", ErrInvalidParameter)
@@ -934,108 +944,74 @@ func (b *InMemoryBackend) StartTask(input StartTaskInput) ([]Task, []Failure, er
 
 	clusterName := clusterKey(b.resolveCluster(input.Cluster))
 
-	var (
-		ferr     error
-		tasks    []Task
-		failures []Failure
-		td       *TaskDefinition
-	)
+	b.mu.Lock("StartTask")
+	b.ensureClusterLocked(clusterName)
 
-	func() {
-		b.mu.Lock("StartTask")
-		defer b.mu.Unlock()
+	var startErr error
 
-		b.ensureClusterLocked(clusterName)
-
-		var err error
-
-		td, err = b.findTaskDefinitionLocked(input.TaskDefinition)
-		if err != nil {
-			ferr = err
-
-			return
-		}
-
-		clusterArn := arn.Build("ecs", b.region, b.accountID, fmt.Sprintf("cluster/%s", clusterName))
-
-		tasks = make([]Task, 0, len(input.ContainerInstances))
-		failures = make([]Failure, 0, len(input.ContainerInstances))
-
-		for _, ciArn := range input.ContainerInstances {
-			if ci, found := b.containerInstances.Get(scopedKey(clusterName, ciArn)); !found ||
-				ci.Status == statusInactive {
-				failures = append(failures, Failure{
-					Arn:    ciArn,
-					Reason: statusMissing,
-					Detail: fmt.Sprintf("container instance %s not found", ciArn),
-				})
-
-				continue
-			}
-
-			t := b.newStartedTaskLocked(clusterName, clusterArn, ciArn, td, input)
-
-			b.tasks.Put(t)
-			b.emitTaskStateLocked(t)
-			tasks = append(tasks, *t)
-		}
-	}()
-
-	if ferr != nil {
-		return nil, nil, ferr
+	if !b.clusters.Has(clusterName) {
+		startErr = fmt.Errorf("%w: %s", ErrClusterNotFound, input.Cluster)
+	} else {
+		_, startErr = b.findTaskDefinitionLocked(input.TaskDefinition)
 	}
 
-	for i := range tasks {
-		b.ensureAwslogsStreams(&tasks[i], td)
+	b.mu.Unlock()
+
+	if startErr != nil {
+		return nil, nil, startErr
+	}
+
+	tasks := make([]Task, 0, len(input.ContainerInstances))
+	failures := make([]Failure, 0, len(input.ContainerInstances))
+
+	for _, ciArn := range input.ContainerInstances {
+		if !b.activeContainerInstance(clusterName, ciArn) {
+			failures = append(failures, Failure{
+				Arn:    ciArn,
+				Reason: statusMissing,
+				Detail: fmt.Sprintf("container instance %s not found", ciArn),
+			})
+
+			continue
+		}
+
+		started, placeFailures, err := b.RunTask(RunTaskInput{
+			Cluster:              input.Cluster,
+			TaskDefinition:       input.TaskDefinition,
+			LaunchType:           launchTypeEC2,
+			Group:                input.Group,
+			StartedBy:            input.StartedBy,
+			PropagateTags:        input.PropagateTags,
+			Tags:                 input.Tags,
+			Overrides:            input.Overrides,
+			NetworkConfiguration: input.NetworkConfiguration,
+			VolumeConfigurations: input.VolumeConfigurations,
+			EnableECSManagedTags: input.EnableECSManagedTags,
+			EnableExecuteCommand: input.EnableExecuteCommand,
+			startOnInstance:      ciArn,
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+
+		tasks = append(tasks, started...)
+
+		for _, f := range placeFailures {
+			f.Arn = ciArn
+			failures = append(failures, f)
+		}
 	}
 
 	return tasks, failures, nil
 }
 
-// newStartedTaskLocked builds and tags one RUNNING task on a chosen container instance.
-func (b *InMemoryBackend) newStartedTaskLocked(
-	clusterName, clusterArn, ciArn string,
-	td *TaskDefinition,
-	input StartTaskInput,
-) *Task {
-	taskArn := arn.Build("ecs", b.region, b.accountID, fmt.Sprintf("task/%s/%s", clusterName, uuid.New().String()))
-	now := time.Now()
+func (b *InMemoryBackend) activeContainerInstance(clusterName, ciArn string) bool {
+	b.mu.RLock("StartTask-instance")
+	defer b.mu.RUnlock()
 
-	taskRoleArn := td.TaskRoleArn
-	if input.Overrides != nil && input.Overrides.TaskRoleArn != "" {
-		taskRoleArn = input.Overrides.TaskRoleArn
-	}
+	ci, found := b.containerInstances.Get(scopedKey(clusterName, ciArn))
 
-	resolvedTags := resolveTaskTags(
-		input.Tags, input.PropagateTags, input.EnableECSManagedTags,
-		clusterName, "", td, b.resourceTags[resourceTagKey(td.TaskDefinitionArn)], nil,
-	)
-
-	if len(resolvedTags) > 0 {
-		b.setResourceTagsLocked(taskArn, resolvedTags)
-	}
-
-	return &Task{
-		PropagateTags:        input.PropagateTags,
-		Tags:                 resolvedTags,
-		Overrides:            input.Overrides,
-		NetworkConfiguration: input.NetworkConfiguration,
-		EnableExecuteCommand: input.EnableExecuteCommand,
-		TaskRoleArn:          taskRoleArn,
-		TaskArn:              taskArn,
-		ClusterArn:           clusterArn,
-		TaskDefinitionArn:    td.TaskDefinitionArn,
-		LastStatus:           statusRunning,
-		DesiredStatus:        statusRunning,
-		CreatedAt:            &now,
-		Connectivity:         connectivityConnected,
-		ConnectivityAt:       &now,
-		Group:                input.Group,
-		LaunchType:           "EC2",
-		ContainerInstanceArn: ciArn,
-		StartedBy:            input.StartedBy,
-		StartedAt:            &now,
-	}
+	return found && ci.Status != statusInactive
 }
 
 // GetTaskProtection returns the protection state for the given tasks on a cluster.
@@ -1239,13 +1215,45 @@ func validateRunTaskSize(td *TaskDefinition, input RunTaskInput, launchType stri
 		}
 	}
 
-	if ov.Memory != "" || ov.CPU != "" {
-		if err := validateContainersWithinTask(cpu, memory, td.ContainerDefinitions, ErrInvalidParameter); err != nil {
+	defs, overridden := applyContainerSizeOverrides(td.ContainerDefinitions, ov.ContainerOverrides)
+
+	if ov.Memory != "" || ov.CPU != "" || overridden {
+		if err := validateContainersWithinTask(cpu, memory, defs, ErrInvalidParameter); err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+// applyContainerSizeOverrides returns defs with per-container cpu and memory overrides applied.
+func applyContainerSizeOverrides(defs []ContainerDefinition, ovs []ContainerOverride) ([]ContainerDefinition, bool) {
+	out := slices.Clone(defs)
+	changed := false
+
+	for _, o := range ovs {
+		if o.CPU == nil && o.Memory == nil {
+			continue
+		}
+
+		for i := range out {
+			if out[i].Name != o.Name {
+				continue
+			}
+
+			if o.CPU != nil {
+				out[i].CPU = *o.CPU
+			}
+
+			if o.Memory != nil {
+				out[i].Memory = *o.Memory
+			}
+
+			changed = true
+		}
+	}
+
+	return out, changed
 }
 
 // checkVolumeConfigurations validates volumeConfigurations and requires the EC2 service when any are given.

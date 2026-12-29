@@ -43,6 +43,8 @@ type k8sContainer struct {
 // k8sPlan is a task definition mapped onto a Pod.
 type k8sPlan struct {
 	secret map[string][]byte
+	// pullSecret is a dockerconfigjson document for the images' repositoryCredentials.
+	pullSecret []byte
 	// containers is in task definition order.
 	containers []k8sContainer
 	spec       corev1.PodSpec
@@ -55,6 +57,7 @@ type k8sPlanInput struct {
 	td        *TaskDefinition
 	podName   string
 	order     []ContainerDefinition
+	pullAuth  []byte
 }
 
 func unsupportedf(format string, args ...any) error {
@@ -161,7 +164,18 @@ func planK8sPod(in k8sPlanInput) (*k8sPlan, error) {
 		plan.secret = nil
 	}
 
+	plan.applyPullSecret(in)
+
 	return plan, nil
+}
+
+func (p *k8sPlan) applyPullSecret(in k8sPlanInput) {
+	if len(in.pullAuth) == 0 {
+		return
+	}
+
+	p.pullSecret = in.pullAuth
+	p.spec.ImagePullSecrets = []corev1.LocalObjectReference{{Name: container.PullSecretName(in.podName)}}
 }
 
 func inDefinitionOrder(planned []k8sContainer, defs []ContainerDefinition) []k8sContainer {
@@ -181,20 +195,21 @@ func inDefinitionOrder(planned []k8sContainer, defs []ContainerDefinition) []k8s
 func planPodLevel(plan *k8sPlan, td *TaskDefinition) error {
 	switch td.NetworkMode {
 	case networkModeHost:
-		return unsupportedf("networkMode host (a Pod has its own network namespace)")
+		plan.spec.HostNetwork = true
+		plan.spec.DNSPolicy = corev1.DNSClusterFirstWithHostNet
 	case "none":
 		return unsupportedf("networkMode none")
 	}
 
 	switch td.PidMode {
 	case networkModeHost:
-		return unsupportedf("pidMode host")
+		plan.spec.HostPID = true
 	case "task":
 		plan.spec.ShareProcessNamespace = new(true)
 	}
 
 	if td.IpcMode == "host" {
-		return unsupportedf("ipcMode host")
+		plan.spec.HostIPC = true
 	}
 
 	return nil
@@ -213,8 +228,6 @@ func planVolumes(plan *k8sPlan, td *TaskDefinition) (map[string]string, error) {
 			return nil, unsupportedf("volume %q: configuredAtLaunch", v.Name)
 		case v.DockerVolumeConfig != nil && v.DockerVolumeConfig.Scope == volumeScopeShared:
 			return nil, unsupportedf("volume %q: shared docker volume", v.Name)
-		case v.Host != nil && v.Host.SourcePath != "":
-			return nil, unsupportedf("volume %q: host path %q", v.Name, v.Host.SourcePath)
 		}
 
 		name := "vol-" + k8sLabelName(v.Name, used)
@@ -223,9 +236,13 @@ func planVolumes(plan *k8sPlan, td *TaskDefinition) (map[string]string, error) {
 		}
 
 		vols[v.Name] = name
-		plan.spec.Volumes = append(plan.spec.Volumes, corev1.Volume{
-			Name: name, EmptyDir: &corev1.EmptyDirVolumeSource{},
-		})
+
+		src := corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}
+		if v.Host != nil && v.Host.SourcePath != "" {
+			src = corev1.VolumeSource{HostPath: &corev1.HostPathVolumeSource{Path: v.Host.SourcePath}}
+		}
+
+		plan.spec.Volumes = append(plan.spec.Volumes, corev1.Volume{Name: name, VolumeSource: src})
 	}
 
 	return vols, nil
@@ -376,14 +393,10 @@ func buildK8sContainer(
 
 func rejectContainerFields(cd ContainerDefinition) error {
 	switch {
-	case cd.Privileged:
-		return unsupportedf("container %q: privileged", cd.Name)
 	case cd.DisableNetworking:
 		return unsupportedf("container %q: disableNetworking (containers share the Pod network)", cd.Name)
 	case cd.RestartPolicy != nil && cd.RestartPolicy.Enabled:
 		return unsupportedf("container %q: restartPolicy", cd.Name)
-	case cd.RepositoryCredentials != nil:
-		return unsupportedf("container %q: repositoryCredentials", cd.Name)
 	case cd.LinuxParameters != nil && len(cd.LinuxParameters.Devices) > 0:
 		return unsupportedf("container %q: linuxParameters.devices", cd.Name)
 	}
@@ -395,6 +408,11 @@ func containerSecurity(cd ContainerDefinition) (*corev1.SecurityContext, error) 
 	sc := &corev1.SecurityContext{
 		AllowPrivilegeEscalation: new(false),
 		ReadOnlyRootFilesystem:   new(cd.ReadonlyRootFilesystem),
+	}
+
+	if cd.Privileged {
+		sc.Privileged = new(true)
+		sc.AllowPrivilegeEscalation = new(true)
 	}
 
 	if cd.User != "" {

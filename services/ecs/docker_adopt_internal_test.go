@@ -2,9 +2,12 @@ package ecs
 
 import (
 	"context"
+	"net/netip"
 	"testing"
 	"time"
 
+	mobycontainer "github.com/moby/moby/api/types/container"
+	mobynetwork "github.com/moby/moby/api/types/network"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -274,6 +277,93 @@ func TestRestoredTasksAdoptedOrStopped(t *testing.T) {
 
 				return d[0].LastStatus == statusStopped
 			}, 2*time.Second, 10*time.Millisecond, "an adopted container exiting must stop the task")
+		})
+	}
+}
+
+type networkInspectingFake struct {
+	*inspectingFake
+	ip string
+}
+
+func (f *networkInspectingFake) ContainerInspect(
+	ctx context.Context, id string,
+) (dockertypes.InspectResponse, error) {
+	resp, err := f.inspectingFake.ContainerInspect(ctx, id)
+	if err != nil {
+		return resp, err
+	}
+
+	resp.NetworkSettings = &mobycontainer.NetworkSettings{Networks: map[string]*mobynetwork.EndpointSettings{
+		taskNetworkName(&Task{TaskArn: adoptTaskArn}): {
+			NetworkID: "net-1", IPAddress: netip.MustParseAddr(f.ip),
+		},
+	}}
+
+	return resp, nil
+}
+
+func TestAdoptTask_Awsvpc(t *testing.T) {
+	t.Parallel()
+
+	held := func(names ...string) map[string]container.ManagedContainer {
+		out := map[string]container.ManagedContainer{}
+		for _, n := range names {
+			out[ecsResourceKey(adoptTaskArn, n)] = container.ManagedContainer{ID: "id-" + n, Running: true}
+		}
+
+		return out
+	}
+
+	tests := []struct {
+		held        map[string]container.ManagedContainer
+		name        string
+		wantRemoved []string
+		wantAdopt   bool
+	}{
+		{name: "pause and containers", held: held("pause", "web", "side"), wantAdopt: true},
+		{
+			name: "pause missing", held: held("web", "side"),
+			wantRemoved: []string{"id-web", "id-side"},
+		},
+		{
+			name: "container missing", held: held("pause", "web"),
+			wantRemoved: []string{"id-pause", "id-web"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := &networkInspectingFake{
+				inspectingFake: &inspectingFake{
+					fakeDockerClient: &fakeDockerClient{},
+					images:           map[string]string{"id-web": "nginx", "id-side": "busybox", "id-pause": "pause"},
+				},
+				ip: "10.1.2.3",
+			}
+			r := newDockerRunnerWithClient(t.Context(), fake)
+			r.claim = claimsFrom(tt.held)
+
+			td := adoptTaskDef()
+			td.NetworkMode = networkModeAwsvpc
+
+			got := r.AdoptTask(t.Context(), &Task{TaskArn: adoptTaskArn}, td)
+
+			assert.Equal(t, tt.wantAdopt, got)
+			assert.ElementsMatch(t, tt.wantRemoved, fake.removed)
+
+			if !tt.wantAdopt {
+				assert.Nil(t, r.taskNets[adoptTaskArn])
+
+				return
+			}
+
+			assert.Equal(t, "10.1.2.3", r.TaskAddress(adoptTaskArn))
+			assert.Equal(t, "id-pause", r.taskNets[adoptTaskArn].pauseID)
+			assert.Equal(t, "net-1", r.taskNets[adoptTaskArn].networkID)
+			assert.Equal(t, []string{"id-pause", "id-web", "id-side"}, r.stopOrder[adoptTaskArn])
 		})
 	}
 }

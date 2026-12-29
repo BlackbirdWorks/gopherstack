@@ -137,10 +137,15 @@ func (b *InMemoryBackend) containerRuntimeEnv(task *Task, containerName string) 
 	}
 
 	base := strings.TrimSuffix(endpoint, "/")
+	mode := b.taskNetworkModeOf(task)
+	if mode == networkModeNone {
+		return env
+	}
+
 	taskID := taskIDFromARN(task.TaskArn)
 	metaBase := base
 
-	linkLocal := b.activeLinkLocal() != nil
+	linkLocal := mode != networkModeHost && b.activeLinkLocal() != nil
 	if linkLocal {
 		metaBase = "http://" + LinkLocalHost
 	}
@@ -159,6 +164,19 @@ func (b *InMemoryBackend) containerRuntimeEnv(task *Task, containerName string) 
 	}
 
 	return env
+}
+
+// taskNetworkModeOf is the networkMode of the task's definition; unknown definitions count as bridge.
+func (b *InMemoryBackend) taskNetworkModeOf(task *Task) string {
+	b.mu.RLock("taskNetworkModeOf")
+	defer b.mu.RUnlock()
+
+	td, err := b.findTaskDefinitionLocked(task.TaskDefinitionArn)
+	if err != nil {
+		return networkModeBridge
+	}
+
+	return taskNetworkMode(td)
 }
 
 // issueTaskCredentials mints credentials for the task's role; the session name is the task ID.

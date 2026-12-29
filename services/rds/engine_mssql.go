@@ -130,6 +130,13 @@ func openSQLServer(addr, user, password string) (*sql.DB, error) {
 	return sql.OpenDB(c), nil
 }
 
+// sqlServerMasterPermissions is the server-level grant set of the RDS master user (rds-sqlserver master-user
+// permissions); it is not a sysadmin.
+const sqlServerMasterPermissions = "ALTER ANY CONNECTION, ALTER ANY CREDENTIAL, ALTER ANY EVENT SESSION, " +
+	"ALTER ANY LINKED SERVER, ALTER ANY LOGIN, ALTER ANY SERVER AUDIT, ALTER ANY SERVER ROLE, " +
+	"ALTER SERVER STATE, ALTER TRACE, CREATE ANY DATABASE, VIEW ANY DATABASE, VIEW ANY DEFINITION, " +
+	"VIEW SERVER STATE"
+
 const ensureMasterLoginSQL = `
 DECLARE @s nvarchar(max);
 IF EXISTS (SELECT 1 FROM sys.server_principals WHERE name = @p1)
@@ -137,7 +144,12 @@ IF EXISTS (SELECT 1 FROM sys.server_principals WHERE name = @p1)
 ELSE
   SET @s = N'CREATE LOGIN ' + QUOTENAME(@p1) + N' WITH PASSWORD = ' + QUOTENAME(@p2, '''') + N', CHECK_POLICY = OFF';
 EXEC (@s);
-SET @s = N'ALTER SERVER ROLE sysadmin ADD MEMBER ' + QUOTENAME(@p1);
+IF IS_SRVROLEMEMBER('sysadmin', @p1) = 1
+BEGIN
+  SET @s = N'ALTER SERVER ROLE sysadmin DROP MEMBER ' + QUOTENAME(@p1);
+  EXEC (@s);
+END
+SET @s = N'GRANT ` + sqlServerMasterPermissions + ` TO ' + QUOTENAME(@p1);
 EXEC (@s);`
 
 // probeSQLServer provisions the master login through sa (idempotent), then proves it by logging in as it.
@@ -204,7 +216,7 @@ func listSQLServerDBs(ctx context.Context, db *sql.DB) ([]sqlServerDB, error) {
 func (e *dbEngine) dumpSQLServer(ctx context.Context, x EngineExecRuntime, in unitInfo) (string, error) {
 	l := in.login
 
-	db, err := openSQLServer(l.Addr, l.User, l.Password)
+	db, err := openSQLServer(l.Addr, sqlServerSAUser, l.AdminPassword)
 	if err != nil {
 		return "", err
 	}
@@ -256,7 +268,7 @@ func (e *dbEngine) backupSQLServerDB(
 func (e *dbEngine) loadSQLServerDump(ctx context.Context, x EngineExecRuntime, in unitInfo, dump string) error {
 	l := in.login
 
-	db, err := openSQLServer(l.Addr, l.User, l.Password)
+	db, err := openSQLServer(l.Addr, sqlServerSAUser, l.AdminPassword)
 	if err != nil {
 		return err
 	}

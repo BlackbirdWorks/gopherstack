@@ -15,6 +15,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/container"
+	"github.com/blackbirdworks/gopherstack/pkgs/registryauth"
 )
 
 const (
@@ -329,7 +330,7 @@ func TestK8sRunner_LaunchFailures(t *testing.T) {
 		{
 			name: "unsupported spec is refused before any Pod exists", onAdded: podRunning,
 			td: &TaskDefinition{
-				Volumes:              []Volume{{Name: "h", Host: &HostVolumeProperties{SourcePath: "/var/lib"}}},
+				Volumes:              []Volume{{Name: "h", ConfiguredAtLaunch: true}},
 				ContainerDefinitions: []ContainerDefinition{{Name: "web", Image: "nginx", Essential: true}},
 			},
 			wantReason: "Task failed to start: ",
@@ -359,7 +360,7 @@ func TestK8sRunner_UnsupportedSpecIsErrSpecUnsupported(t *testing.T) {
 
 	env := newK8sHarness(t, podRunning)
 	td := &TaskDefinition{
-		ContainerDefinitions: []ContainerDefinition{{Name: "a", Image: "i", Essential: true, Privileged: true}},
+		ContainerDefinitions: []ContainerDefinition{{Name: "a", Image: "i", Essential: true, DisableNetworking: true}},
 	}
 
 	err := env.runner.RunTask(newTestTask(), td)
@@ -537,4 +538,48 @@ func TestK8sRunner_BackendLifecycle(t *testing.T) {
 
 	require.Eventually(t, func() bool { return len(h.pods(t)) == 0 }, eventuallyTimeout, eventuallyTick)
 	assert.Equal(t, 1, reg.deregisteredCount())
+}
+
+func TestK8sRunner_RepositoryCredentials(t *testing.T) {
+	t.Parallel()
+
+	env := newK8sHarness(t, func(p *corev1.Pod) {
+		podRunning(p)
+		p.UID = "uid-9"
+	})
+	env.runner.SetRegistryAuthResolver(func(_ context.Context, cd ContainerDefinition) (string, error) {
+		return registryauth.EncodeCredential(registryauth.HostOf(cd.Image), "alice", "s3cret"), nil
+	})
+
+	td := &TaskDefinition{ContainerDefinitions: []ContainerDefinition{
+		{
+			Name:      "web",
+			Image:     "registry.example.com/team/web:1",
+			Essential: true,
+			RepositoryCredentials: &RepositoryCredentials{
+				CredentialsParameter: "arn:aws:secretsmanager:us-east-1:0:secret:r",
+			},
+		},
+	}}
+
+	task := newTestTask()
+	require.NoError(t, env.runner.RunTask(task, td))
+
+	pullName := container.PullSecretName(k8sTestPod)
+
+	sec, err := env.cs.CoreV1().Secrets(k8sTestNS).Get(t.Context(), pullName, metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, corev1.SecretTypeDockerConfigJson, sec.Type)
+	assert.Contains(t, string(sec.Data[corev1.DockerConfigJsonKey]), "registry.example.com")
+	assert.Contains(t, string(sec.Data[corev1.DockerConfigJsonKey]), "YWxpY2U6czNjcmV0")
+	require.Len(t, sec.OwnerReferences, 1)
+
+	pod := env.pods(t)[0]
+	require.Len(t, pod.Spec.ImagePullSecrets, 1)
+	assert.Equal(t, pullName, pod.Spec.ImagePullSecrets[0].Name)
+
+	require.NoError(t, env.runner.StopTask(task))
+
+	_, err = env.cs.CoreV1().Secrets(k8sTestNS).Get(t.Context(), pullName, metav1.GetOptions{})
+	assert.True(t, apierrors.IsNotFound(err), "stopping the task removes the pull Secret")
 }

@@ -281,6 +281,9 @@ func isKnownDBClusterFilterName(name string) bool {
 // OR-matched against the corresponding cluster field. An unrecognized filter
 // name returns InvalidParameterValue, matching real AWS.
 func applyDBClusterFilters(vals url.Values, clusters []DBCluster) ([]DBCluster, error) {
+	caller := vals.Get(callerAccountParam)
+	clusters = slices.DeleteFunc(clusters, func(c DBCluster) bool { return !visibleTo(caller, c.OwnerAccountID) })
+
 	filters := parseDescribeFilters(vals)
 	if len(filters) == 0 {
 		return clusters, nil

@@ -61,3 +61,18 @@ RETURNS TABLE (status_code int, payload json, executed_version text, log_result 
 LANGUAGE sql AS
 $$ SELECT * FROM @extschema@._invoke((function_name).function_name, payload::text, invocation_type, log_type,
                                      context::text, qualifier) $$;
+
+DO $gs$
+DECLARE
+  f regprocedure;
+BEGIN
+  FOR f IN
+    SELECT p.oid::regprocedure FROM pg_proc p
+    JOIN pg_depend d ON d.objid = p.oid AND d.classid = 'pg_proc'::regclass AND d.deptype = 'e'
+    JOIN pg_extension e ON e.oid = d.refobjid WHERE e.extname = 'aws_lambda'
+  LOOP
+    EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', f);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO %I', f, current_user);
+  END LOOP;
+END
+$gs$;

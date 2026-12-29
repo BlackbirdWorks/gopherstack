@@ -126,6 +126,7 @@ type CustomDBEngineVersion struct {
 // DBInstance represents an RDS database instance.
 type DBInstance struct {
 	MasterSecret
+	OwnerAccountID                     string                       `json:"ownerAccountID,omitempty"`
 	ResumeFullAutomationModeTime       time.Time                    `json:"resumeFullAutomationModeTime,omitzero"`
 	AutomationMode                     string                       `json:"automationMode,omitempty"`
 	InstanceCreateTime                 time.Time                    `json:"instanceCreateTime"`
@@ -291,6 +292,7 @@ type ServerlessV2ScalingConfiguration struct {
 
 // DBCluster represents an Aurora-style RDS cluster.
 type DBCluster struct {
+	OwnerAccountID            string                            `json:"ownerAccountID,omitempty"`
 	ClusterCreateTime         time.Time                         `json:"clusterCreateTime"`
 	EarliestRestorableTime    time.Time                         `json:"-"`
 	LatestRestorableTime      time.Time                         `json:"-"`

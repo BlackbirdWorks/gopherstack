@@ -222,10 +222,6 @@ func TestPlanK8sPod_Unsupported(t *testing.T) {
 		td   *TaskDefinition
 		name string
 	}{
-		{name: "host path volume", td: &TaskDefinition{
-			Volumes:              []Volume{{Name: "h", Host: &HostVolumeProperties{SourcePath: "/etc"}}},
-			ContainerDefinitions: []ContainerDefinition{{Name: "a", Image: "i", Essential: true}},
-		}},
 		{name: "efs volume", td: &TaskDefinition{
 			Volumes: []Volume{
 				{Name: "e", EFSVolumeConfiguration: &EFSVolumeConfiguration{FileSystemID: "fs-1"}},
@@ -240,21 +236,14 @@ func TestPlanK8sPod_Unsupported(t *testing.T) {
 			Volumes:              []Volume{{Name: "e", DockerVolumeConfig: &DockerVolumeConfig{Scope: "shared"}}},
 			ContainerDefinitions: []ContainerDefinition{{Name: "a", Image: "i", Essential: true}},
 		}},
-		{name: "host network", td: &TaskDefinition{
-			NetworkMode: "host", ContainerDefinitions: []ContainerDefinition{{Name: "a", Image: "i"}},
+		{name: "network none", td: &TaskDefinition{
+			NetworkMode: "none", ContainerDefinitions: []ContainerDefinition{{Name: "a", Image: "i"}},
 		}},
-		{name: "pid host", td: &TaskDefinition{
-			PidMode: "host", ContainerDefinitions: []ContainerDefinition{{Name: "a", Image: "i"}},
-		}},
-		{name: "privileged", td: one(func(c *ContainerDefinition) { c.Privileged = true })},
 		{name: "disable networking", td: one(func(c *ContainerDefinition) { c.DisableNetworking = true })},
 		{
 			name: "restart policy",
 			td:   one(func(c *ContainerDefinition) { c.RestartPolicy = &ContainerRestartPolicy{Enabled: true} }),
 		},
-		{name: "repository credentials", td: one(func(c *ContainerDefinition) {
-			c.RepositoryCredentials = &RepositoryCredentials{CredentialsParameter: "arn"}
-		})},
 		{name: "devices", td: one(func(c *ContainerDefinition) {
 			c.LinuxParameters = &LinuxParameters{Devices: []Device{{HostPath: "/dev/fuse"}}}
 		})},
@@ -448,4 +437,77 @@ func TestPlanK8sPod_UndefinedVolume(t *testing.T) {
 
 	_, err := planK8sPod(planInput(td))
 	require.ErrorIs(t, err, errUndefinedVolume)
+}
+
+func TestPlanK8sPod_HostFeatures(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		td    *TaskDefinition
+		check func(t *testing.T, plan *k8sPlan)
+		name  string
+	}{
+		{
+			name: "host network",
+			td: &TaskDefinition{
+				NetworkMode: "host", ContainerDefinitions: []ContainerDefinition{{Name: "a", Image: "i"}},
+			},
+			check: func(t *testing.T, plan *k8sPlan) {
+				t.Helper()
+				assert.True(t, plan.spec.HostNetwork)
+				assert.Equal(t, corev1.DNSClusterFirstWithHostNet, plan.spec.DNSPolicy)
+			},
+		},
+		{
+			name: "pid and ipc host",
+			td: &TaskDefinition{
+				PidMode: "host", IpcMode: "host",
+				ContainerDefinitions: []ContainerDefinition{{Name: "a", Image: "i"}},
+			},
+			check: func(t *testing.T, plan *k8sPlan) {
+				t.Helper()
+				assert.True(t, plan.spec.HostPID)
+				assert.True(t, plan.spec.HostIPC)
+			},
+		},
+		{
+			name: "host path volume",
+			td: &TaskDefinition{
+				Volumes: []Volume{{Name: "h", Host: &HostVolumeProperties{SourcePath: "/etc"}}},
+				ContainerDefinitions: []ContainerDefinition{{
+					Name: "a", Image: "i", MountPoints: []MountPoint{{SourceVolume: "h", ContainerPath: "/host"}},
+				}},
+			},
+			check: func(t *testing.T, plan *k8sPlan) {
+				t.Helper()
+				require.Len(t, plan.spec.Volumes, 1)
+				require.NotNil(t, plan.spec.Volumes[0].HostPath)
+				assert.Equal(t, "/etc", plan.spec.Volumes[0].HostPath.Path)
+				assert.Nil(t, plan.spec.Volumes[0].EmptyDir)
+			},
+		},
+		{
+			name: "privileged",
+			td: &TaskDefinition{
+				ContainerDefinitions: []ContainerDefinition{{Name: "a", Image: "i", Privileged: true}},
+			},
+			check: func(t *testing.T, plan *k8sPlan) {
+				t.Helper()
+				sc := plan.spec.Containers[0].SecurityContext
+				require.NotNil(t, sc.Privileged)
+				assert.True(t, *sc.Privileged)
+				assert.True(t, *sc.AllowPrivilegeEscalation)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			plan, err := planK8sPod(k8sPlanInput{td: tt.td, order: tt.td.ContainerDefinitions, podName: "ecs-x"})
+			require.NoError(t, err)
+			tt.check(t, plan)
+		})
+	}
 }

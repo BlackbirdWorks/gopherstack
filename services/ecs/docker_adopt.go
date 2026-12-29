@@ -68,7 +68,24 @@ func (r *realDockerRunner) adoptTask(ctx context.Context, claim claimFunc, task 
 		found   = make([]adoptedContainer, len(td.ContainerDefinitions))
 		vols    string
 		ok      = true
+		tn      *taskNet
 	)
+
+	if taskNetworkMode(td) == networkModeAwsvpc {
+		var pauseID string
+
+		if tn, pauseID = r.adoptPause(ctx, claim, task); tn == nil {
+			if pauseID != "" {
+				r.discardClaimed(ctx, []string{pauseID})
+			}
+
+			r.discardLeftovers(ctx, claim, task, td)
+
+			return false
+		}
+
+		claimed = append(claimed, tn.pauseID)
+	}
 
 	for i, cd := range td.ContainerDefinitions {
 		oc, hit := claim("ecs", ecsResourceKey(task.TaskArn, cd.Name))
@@ -96,8 +113,15 @@ func (r *realDockerRunner) adoptTask(ctx context.Context, claim claimFunc, task 
 
 	if !ok {
 		r.discardClaimed(ctx, claimed)
+		r.dropAdoptedNetwork(ctx, tn)
 
 		return false
+	}
+
+	if tn != nil {
+		r.mu.Lock()
+		r.taskNets[task.TaskArn] = tn
+		r.mu.Unlock()
 	}
 
 	r.resume(task, td, found, order, vols)
@@ -105,6 +129,51 @@ func (r *realDockerRunner) adoptTask(ctx context.Context, claim claimFunc, task 
 	logger.Load(ctx).InfoContext(ctx, "ecs: adopted task containers from an earlier run", "task", task.TaskArn)
 
 	return true
+}
+
+// adoptPause claims an awsvpc task's pause container and rebuilds its network record. A claimed but unusable
+// pause container is returned by ID so the caller can discard it.
+func (r *realDockerRunner) adoptPause(ctx context.Context, claim claimFunc, task *Task) (*taskNet, string) {
+	oc, hit := claim("ecs", ecsResourceKey(task.TaskArn, pauseResourceName))
+	if !hit {
+		return nil, ""
+	}
+
+	resp, err := r.cli.ContainerInspect(ctx, oc.ID)
+	if err != nil || resp.State == nil || !resp.State.Running || resp.NetworkSettings == nil {
+		return nil, oc.ID
+	}
+
+	ep := resp.NetworkSettings.Networks[taskNetworkName(task)]
+	if ep == nil {
+		return nil, oc.ID
+	}
+
+	tn := &taskNet{networkID: ep.NetworkID, pauseID: oc.ID}
+	if ep.IPAddress.IsValid() {
+		tn.ip = ep.IPAddress.String()
+	}
+
+	return tn, ""
+}
+
+// discardLeftovers removes the app containers of a task whose pause container could not be adopted.
+func (r *realDockerRunner) discardLeftovers(ctx context.Context, claim claimFunc, task *Task, td *TaskDefinition) {
+	var ids []string
+
+	for _, cd := range td.ContainerDefinitions {
+		if oc, hit := claim("ecs", ecsResourceKey(task.TaskArn, cd.Name)); hit {
+			ids = append(ids, oc.ID)
+		}
+	}
+
+	r.discardClaimed(ctx, ids)
+}
+
+func (r *realDockerRunner) dropAdoptedNetwork(ctx context.Context, tn *taskNet) {
+	if tn != nil && tn.networkID != "" {
+		_ = r.cli.NetworkRemove(ctx, tn.networkID)
+	}
 }
 
 func (r *realDockerRunner) adoptable(
@@ -157,6 +226,10 @@ func (r *realDockerRunner) resume(
 	r.mu.Lock()
 	r.containers[task.TaskArn] = defOrder
 	r.stopOrder[task.TaskArn] = startOrder
+
+	if tn := r.taskNets[task.TaskArn]; tn != nil {
+		r.stopOrder[task.TaskArn] = append([]string{tn.pauseID}, startOrder...)
+	}
 
 	if vols != "" {
 		r.taskVolumes[task.TaskArn] = strings.Split(vols, ",")

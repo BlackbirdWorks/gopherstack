@@ -226,12 +226,21 @@ func (h *Handler) Handler() echo.HandlerFunc {
 	}
 }
 
-// dispatch routes the RDS action to the appropriate handler.
+// dispatch scopes the request to the caller's account and routes the RDS action.
 func (h *Handler) dispatch(action string, vals url.Values) (any, error) {
+	if err := h.checkResourceScope(vals); err != nil {
+		return nil, err
+	}
+
+	return h.dispatchAction(action, vals)
+}
+
+// dispatchAction routes the RDS action to the appropriate handler.
+func (h *Handler) dispatchAction(action string, vals url.Values) (any, error) {
 	switch action {
 	case "CreateDBInstance":
 
-		return h.handleCreateDBInstance(vals)
+		return h.claimInstance(vals)(h.handleCreateDBInstance(vals))
 	case "DeleteDBInstance":
 
 		return h.handleDeleteDBInstance(vals)
@@ -313,7 +322,7 @@ func (h *Handler) dispatchExtended(action string, vals url.Values) (any, error) 
 		return h.handleDescribeOptionGroupOptions(vals)
 	case "CreateDBCluster":
 
-		return h.handleCreateDBCluster(vals)
+		return h.claimCluster(vals)(h.handleCreateDBCluster(vals))
 	case "DescribeDBClusters":
 
 		return h.handleDescribeDBClusters(vals)
@@ -348,7 +357,7 @@ func (h *Handler) dispatchExtended2(action string, vals url.Values) (any, error)
 		return h.handleDescribeDBClusterSnapshots(vals)
 	case "CreateDBInstanceReadReplica":
 
-		return h.handleCreateDBInstanceReadReplica(vals)
+		return h.claimInstance(vals)(h.handleCreateDBInstanceReadReplica(vals))
 	case "PromoteReadReplica":
 
 		return h.handlePromoteReadReplica(vals)
@@ -392,10 +401,10 @@ func (h *Handler) dispatchExtended3(action string, vals url.Values) (any, error)
 		return h.handleDeleteDBClusterSnapshot(vals)
 	case "RestoreDBClusterFromSnapshot":
 
-		return h.handleRestoreDBClusterFromSnapshot(vals)
+		return h.claimCluster(vals)(h.handleRestoreDBClusterFromSnapshot(vals))
 	case "RestoreDBClusterToPointInTime":
 
-		return h.handleRestoreDBClusterToPointInTime(vals)
+		return h.claimCluster(vals)(h.handleRestoreDBClusterToPointInTime(vals))
 	case "CopyDBClusterSnapshot":
 
 		return h.handleCopyDBClusterSnapshot(vals)
@@ -443,10 +452,10 @@ func (h *Handler) dispatchExtended5(action string, vals url.Values) (any, error)
 	switch action {
 	case "RestoreDBInstanceFromDBSnapshot":
 
-		return h.handleRestoreDBInstanceFromDBSnapshot(vals)
+		return h.claimInstance(vals)(h.handleRestoreDBInstanceFromDBSnapshot(vals))
 	case "RestoreDBInstanceToPointInTime":
 
-		return h.handleRestoreDBInstanceToPointInTime(vals)
+		return h.claimInstancePITR(vals)(h.handleRestoreDBInstanceToPointInTime(vals))
 	case "CopyDBSnapshot":
 
 		return h.handleCopyDBSnapshot(vals)
@@ -807,9 +816,9 @@ func (h *Handler) dispatchExtended10(action string, vals url.Values) (any, error
 func (h *Handler) dispatchExtended11(action string, vals url.Values) (any, error) {
 	switch action {
 	case "RestoreDBInstanceFromS3":
-		return h.handleRestoreDBInstanceFromS3(vals)
+		return h.claimInstance(vals)(h.handleRestoreDBInstanceFromS3(vals))
 	case "RestoreDBClusterFromS3":
-		return h.handleRestoreDBClusterFromS3(vals)
+		return h.claimCluster(vals)(h.handleRestoreDBClusterFromS3(vals))
 	case "ModifyDBRecommendation":
 		return h.handleModifyDBRecommendation(vals)
 	case "DescribeDBRecommendations":

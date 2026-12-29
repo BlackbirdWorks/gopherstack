@@ -343,6 +343,7 @@ type StartTaskInput struct {
 	PropagateTags        string
 	ContainerInstances   []string
 	Tags                 []Tag
+	VolumeConfigurations []VolumeConfiguration
 	EnableExecuteCommand bool
 	EnableECSManagedTags bool
 }
@@ -1198,6 +1199,7 @@ type RunTaskInput struct {
 	PlatformVersion          string                `json:"platformVersion,omitempty"`
 	PropagateTags            string                `json:"propagateTags,omitempty"`
 	serviceNameForTags       string
+	startOnInstance          string
 	Tags                     []Tag `json:"tags,omitempty"`
 	serviceTagsForPropagate  []Tag
 	PlacementConstraints     []PlacementConstraint          `json:"placementConstraints,omitempty"`
