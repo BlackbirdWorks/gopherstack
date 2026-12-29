@@ -1,8 +1,6 @@
 package ec2net
 
 import (
-	"context"
-
 	acmbackend "github.com/blackbirdworks/gopherstack/services/acm"
 )
 
@@ -17,7 +15,7 @@ func (a *elbv2CertificateResolverAdapter) CertificateKeyPair(certARN string) ([]
 }
 
 func acmKeyPair(b *acmbackend.InMemoryBackend, certARN string) ([]byte, []byte, bool) {
-	cert, err := b.DescribeCertificate(context.Background(), certARN)
+	cert, err := b.DescribeCertificate(arnAccountContext(certARN), certARN)
 	if err != nil || cert.PrivateKey == "" || cert.CertificateBody == "" {
 		return nil, nil, false
 	}

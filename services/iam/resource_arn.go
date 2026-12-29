@@ -23,42 +23,6 @@ type ResourcePolicyProvider interface {
 	GetResourcePolicy(ctx context.Context, resourceARN string) (string, error)
 }
 
-// DependentCheck is a further permission the caller of one request must hold on another resource.
-type DependentCheck struct {
-	Action   string
-	Resource string
-}
-
-// DependentCheckExtractor is an optional ActionExtractor capability: a service whose operation also acts for the
-// caller on other resources (passing a role, reading a code object, using a key) returns those checks.
-type DependentCheckExtractor interface {
-	IAMDependentChecks(r *http.Request, account, region string) []DependentCheck
-}
-
-func extractProviderDependentChecks(
-	r *http.Request, extractors []ActionExtractor, account, region string,
-) []DependentCheck {
-	var out []DependentCheck
-
-	for _, e := range extractors {
-		if de, ok := e.(DependentCheckExtractor); ok {
-			out = append(out, de.IAMDependentChecks(r, account, region)...)
-		}
-	}
-
-	return out
-}
-
-// IAMDependentChecks delegates to the wrapped service when it implements DependentCheckExtractor and owns the request.
-func (a *RegisterableActionExtractor) IAMDependentChecks(r *http.Request, account, region string) []DependentCheck {
-	de, ok := a.Service.(DependentCheckExtractor)
-	if !ok || a.IAMAction(r) == "" {
-		return nil
-	}
-
-	return de.IAMDependentChecks(r, account, region)
-}
-
 // ActionExtractor is an optional interface that service handlers can implement
 // to provide IAM action extraction for their specific request patterns.
 // It is used by the enforcement middleware as a fallback when the global action
@@ -104,14 +68,37 @@ func extractProviderConditionKeys(r *http.Request, extractors []ActionExtractor)
 	return keys
 }
 
+// conditionKeyGate is an optional cheap pre-check a ConditionKeyExtractor offers.
+type conditionKeyGate interface {
+	MayHaveConditionKeys(r *http.Request) bool
+}
+
 // IAMConditionKeys delegates to the wrapped service when it implements ConditionKeyExtractor and owns the request.
 func (a *RegisterableActionExtractor) IAMConditionKeys(r *http.Request) map[string]string {
 	ce, ok := a.Service.(ConditionKeyExtractor)
-	if !ok || a.IAMAction(r) == "" {
+	if !ok {
+		return nil
+	}
+
+	if g, gated := a.Service.(conditionKeyGate); gated && !g.MayHaveConditionKeys(r) {
+		return nil
+	}
+
+	if a.IAMAction(r) == "" {
 		return nil
 	}
 
 	return ce.IAMConditionKeys(r)
+}
+
+// IAMRequestChecks delegates to the wrapped service when it implements RequestChecker and owns the request.
+func (a *RegisterableActionExtractor) IAMRequestChecks(r *http.Request, account, region string) []RequestScope {
+	rc, ok := a.Service.(RequestChecker)
+	if !ok || a.IAMAction(r) == "" {
+		return nil
+	}
+
+	return rc.IAMRequestChecks(r, account, region)
 }
 
 func extractProviderResourceARN(r *http.Request, extractors []ActionExtractor, account, region string) string {
@@ -205,6 +192,11 @@ func extractDynamoDBResourceARN(tableName, region, accountID string) string {
 	}
 
 	return arn.Build("dynamodb", region, accountID, "table/"+tableName)
+}
+
+// KMSKeyARN is the key ARN a KMS KeyId, key ARN or alias names in region and account.
+func KMSKeyARN(keyID, region, accountID string) string {
+	return extractKMSResourceARN(keyID, region, accountID)
 }
 
 func extractKMSResourceARN(keyID, region, accountID string) string {

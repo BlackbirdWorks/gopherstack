@@ -342,6 +342,12 @@ func (a *kmsPolicyAdapter) GetResourcePolicy(
 		return "", nil
 	}
 
+	if g, ok := a.backend.(interface {
+		KeyPolicyWithGrants(ctx context.Context, keyID string) (string, error)
+	}); ok {
+		return g.KeyPolicyWithGrants(ctx, resourceARN)
+	}
+
 	out, err := a.backend.GetKeyPolicy(ctx, &kmsbackend.GetKeyPolicyInput{KeyID: resourceARN})
 	if err != nil {
 		return "", err

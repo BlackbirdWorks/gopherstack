@@ -203,7 +203,7 @@ func (h *Handler) handleGetTable(ctx context.Context, r *http.Request, _ []byte)
 		keyTableARN:         table.ARN,
 		keyTableBucketID:    table.TableBucketID,
 		"format":            table.Format,
-		keyType:             bucketTypeCustomer,
+		keyType:             h.Backend.TableBucketType(table.TableBucketARN),
 		keyVersionToken:     table.VersionToken,
 		keyMetadataLocation: table.MetadataLocation,
 		"warehouseLocation": table.WarehouseLocation,
@@ -280,7 +280,7 @@ func (h *Handler) handleListTables(ctx context.Context, r *http.Request, _ []byt
 			keyNamespace:     t.Namespace,
 			keyTableARN:      t.ARN,
 			keyTableBucketID: t.TableBucketID,
-			keyType:          bucketTypeCustomer,
+			keyType:          h.Backend.TableBucketType(t.TableBucketARN),
 			keyCreatedAt:     t.CreatedAt.UTC().Format("2006-01-02T15:04:05.999Z"),
 			"modifiedAt":     t.ModifiedAt.UTC().Format("2006-01-02T15:04:05.999Z"),
 		}

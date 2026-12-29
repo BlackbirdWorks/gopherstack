@@ -70,7 +70,7 @@ func (h *Handler) handleGetTableBucket(ctx context.Context, r *http.Request, _ [
 		keyName:           tb.Name,
 		keyOwnerAccountID: tb.OwnerAccountID,
 		keyCreatedAt:      tb.CreatedAt.UTC().Format("2006-01-02T15:04:05.999Z"),
-		keyType:           bucketTypeCustomer,
+		keyType:           tableBucketType(tb),
 		keyTableBucketID:  tb.BucketID,
 	}, jsonx.V1())
 }
@@ -123,7 +123,7 @@ func (h *Handler) handleListTableBuckets(ctx context.Context, r *http.Request, _
 			keyName:           tb.Name,
 			keyOwnerAccountID: tb.OwnerAccountID,
 			keyCreatedAt:      tb.CreatedAt.UTC().Format("2006-01-02T15:04:05.999Z"),
-			keyType:           bucketTypeCustomer,
+			keyType:           tableBucketType(tb),
 			keyTableBucketID:  tb.BucketID,
 		})
 	}

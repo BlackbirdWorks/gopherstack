@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/labstack/echo/v5"
+
 	"github.com/blackbirdworks/gopherstack/pkgs/arn"
 	"github.com/blackbirdworks/gopherstack/pkgs/httputils"
 	iamsvc "github.com/blackbirdworks/gopherstack/services/iam"
@@ -107,46 +109,68 @@ func (h *Handler) bodyOf(r *http.Request) iamRequest {
 	return q
 }
 
-// IAMDependentChecks returns the further permissions the caller of a create or read needs: pass the execution role
-// and network connector, read the code object, and use the revision's KMS key.
-func (h *Handler) IAMDependentChecks(r *http.Request, account, region string) []iamsvc.DependentCheck {
+// IAMRequestChecks returns the authorizations a create or read needs beyond its own action: pass the execution
+// role and network connector, read the code object, and use the revision's KMS key.
+func (h *Handler) IAMRequestChecks(r *http.Request, account, region string) []iamsvc.RequestScope {
 	if IsEndpointHost(r.Host) {
 		return nil
 	}
 
 	t := parseRequest(r.Method, effectivePath(r))
 
+	var extra []iamsvc.RequestScope
+
 	switch t.op {
 	case opCreateWebFunction, opCreateWebFunctionRevision:
 		q := h.bodyOf(r)
-		rev := q.revision()
-		if rev == nil {
-			return nil
+		if rev := q.revision(); rev != nil {
+			extra = revisionChecks(rev)
 		}
-
-		return revisionChecks(rev)
 	case opGetWebFunctionRevision:
 		if res, ok := h.Backend.(revisionKeyResolver); ok {
 			if key := res.RevisionKeyARN(region, account, t.function, t.child); key != "" {
-				return []iamsvc.DependentCheck{{Action: "kms:Decrypt", Resource: key}}
+				extra = []iamsvc.RequestScope{{Action: "kms:Decrypt", ResourceARN: key}}
 			}
 		}
 	}
 
-	return nil
+	if len(extra) == 0 {
+		return nil
+	}
+
+	checks := make([]iamsvc.RequestScope, 0, len(extra)+1)
+	checks = append(checks, iamsvc.RequestScope{ResourceARN: h.IAMResourceARN(r, account, region)})
+
+	for _, ch := range extra {
+		ch.Deny = denyAs(ch.Action, ch.ResourceARN)
+		checks = append(checks, ch)
+	}
+
+	return checks
 }
 
-func revisionChecks(rev *revisionConfigDTO) []iamsvc.DependentCheck {
-	var out []iamsvc.DependentCheck
+// denyAs answers a failed dependent check in the REST-JSON shape the Lambda Web SDK deserializes.
+func denyAs(action, resource string) func(*echo.Context) error {
+	return func(c *echo.Context) error {
+		c.Response().Header().Set("X-Amzn-Errortype", "AccessDeniedException")
+
+		return c.JSON(http.StatusForbidden, map[string]string{
+			"message": "User is not authorized to perform: " + action + " on resource: " + resource,
+		})
+	}
+}
+
+func revisionChecks(rev *revisionConfigDTO) []iamsvc.RequestScope {
+	var out []iamsvc.RequestScope
 
 	if sc := rev.ServiceConfig; sc != nil {
 		if sc.ExecutionRoleArn != "" {
-			out = append(out, iamsvc.DependentCheck{Action: "iam:PassRole", Resource: sc.ExecutionRoleArn})
+			out = append(out, iamsvc.RequestScope{Action: "iam:PassRole", ResourceARN: sc.ExecutionRoleArn})
 		}
 
 		if sc.EgressNetworkConnectorArn != "" {
-			out = append(out, iamsvc.DependentCheck{
-				Action: "lambda:PassNetworkConnector", Resource: sc.EgressNetworkConnectorArn,
+			out = append(out, iamsvc.RequestScope{
+				Action: "lambda:PassNetworkConnector", ResourceARN: sc.EgressNetworkConnectorArn,
 			})
 		}
 	}
@@ -154,15 +178,15 @@ func revisionChecks(rev *revisionConfigDTO) []iamsvc.DependentCheck {
 	if bc := rev.BuildConfig; bc != nil && bc.CodeConfig != nil && bc.CodeConfig.S3Object != nil {
 		obj := arn.BuildS3(bc.CodeConfig.S3Object.Bucket + "/" + bc.CodeConfig.S3Object.Key)
 		out = append(out,
-			iamsvc.DependentCheck{Action: "s3:GetObject", Resource: obj},
-			iamsvc.DependentCheck{Action: "s3:GetObjectVersion", Resource: obj})
+			iamsvc.RequestScope{Action: "s3:GetObject", ResourceARN: obj},
+			iamsvc.RequestScope{Action: "s3:GetObjectVersion", ResourceARN: obj})
 	}
 
 	if rev.KmsKeyArn != "" {
 		out = append(out,
-			iamsvc.DependentCheck{Action: "kms:DescribeKey", Resource: rev.KmsKeyArn},
-			iamsvc.DependentCheck{Action: "kms:GenerateDataKey", Resource: rev.KmsKeyArn},
-			iamsvc.DependentCheck{Action: "kms:Decrypt", Resource: rev.KmsKeyArn})
+			iamsvc.RequestScope{Action: "kms:DescribeKey", ResourceARN: rev.KmsKeyArn},
+			iamsvc.RequestScope{Action: "kms:GenerateDataKey", ResourceARN: rev.KmsKeyArn},
+			iamsvc.RequestScope{Action: "kms:Decrypt", ResourceARN: rev.KmsKeyArn})
 	}
 
 	return out

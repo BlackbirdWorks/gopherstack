@@ -424,12 +424,14 @@ func (b *InMemoryBackend) ResolvePrincipal(
 	}
 
 	return &awsmeta.Principal{
-		Kind:           kind,
-		Arn:            s.AssumedRoleArn,
-		AccountID:      s.AccountID,
-		SessionName:    s.SessionName,
-		UserID:         s.AssumedRoleID,
-		SourceIdentity: s.SourceIdentity,
+		Kind:              kind,
+		Arn:               s.AssumedRoleArn,
+		AccountID:         s.AccountID,
+		SessionName:       s.SessionName,
+		UserID:            s.AssumedRoleID,
+		SourceIdentity:    s.SourceIdentity,
+		SessionPolicies:   append(append([]string(nil), s.SessionPolicies...), s.ScopedPolicies...),
+		SessionPolicyArns: s.SessionPolicyArns,
 	}, true
 }
 

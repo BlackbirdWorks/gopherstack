@@ -312,7 +312,11 @@ type SessionInfo struct {
 	// rather than assuming a role. ResolvePrincipal uses this to report the
 	// correct awsmeta.PrincipalKind to IAM's cross-service enforcement path.
 	IsAssumedRole bool `json:"is_assumed_role,omitempty"`
-	// ScopedPolicies are the scope-down policies applied by GetScopedCredentials; stored, not enforced.
+	// SessionPolicies are the inline policies passed at role assumption; IAM enforcement intersects them.
+	SessionPolicies []string `json:"session_policies,omitempty"`
+	// SessionPolicyArns are the managed session policies passed at role assumption.
+	SessionPolicyArns []string `json:"session_policy_arns,omitempty"`
+	// ScopedPolicies are the scope-down policies applied by GetScopedCredentials; IAM enforcement intersects them.
 	ScopedPolicies      []string `json:"scoped_policies,omitempty"`
 	ScopedPoliciesCount int      `json:"scoped_policies_count,omitempty"`
 	// WorkloadIdentity is set when the session was minted by redeeming a workload identity context.

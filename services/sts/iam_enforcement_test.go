@@ -24,6 +24,7 @@ type mockSTSIAMBackend struct {
 	users    map[string]*iam.User
 	keyMap   map[string]string
 	policies map[string][]string
+	managed  map[string]string
 }
 
 func newMockSTSIAMBackend() *mockSTSIAMBackend {
@@ -164,4 +165,10 @@ func TestIAMEnforcement(t *testing.T) {
 			assert.Equal(t, tt.wantStatus, resp.StatusCode)
 		})
 	}
+}
+
+func (m *mockSTSIAMBackend) ManagedPolicyDocument(arn string) (string, bool) {
+	doc, ok := m.managed[arn]
+
+	return doc, ok
 }

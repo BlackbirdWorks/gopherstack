@@ -36,6 +36,25 @@ type RequestScoper interface {
 	IAMRequestScope(r *http.Request) (RequestScope, bool)
 }
 
+// RequestChecker is an optional ActionExtractor capability for a request that needs several
+// authorizations, each named by a scope with a ResourceARN and Action (kms:ReEncrypt needs
+// ReEncryptFrom on the source key and ReEncryptTo on the destination); every check must allow.
+type RequestChecker interface {
+	IAMRequestChecks(r *http.Request, account, region string) []RequestScope
+}
+
+func requestChecksFromProviders(r *http.Request, extractors []ActionExtractor, account, region string) []RequestScope {
+	for _, ae := range extractors {
+		if rc, ok := ae.(RequestChecker); ok {
+			if checks := rc.IAMRequestChecks(r, account, region); len(checks) > 0 {
+				return checks
+			}
+		}
+	}
+
+	return nil
+}
+
 func requestScopeFromProviders(r *http.Request, extractors []ActionExtractor) (RequestScope, bool) {
 	for _, ae := range extractors {
 		if rs, ok := ae.(RequestScoper); ok {
@@ -152,6 +171,11 @@ func filterPrincipalDocs(docs []string, condCtx ConditionContext) []string {
 }
 
 func filterPrincipalDoc(doc string, condCtx ConditionContext) string {
+	return filterDocStatements(doc, func(m map[string]any) bool { return principalMatches(m["Principal"], condCtx) })
+}
+
+// filterDocStatements keeps the statements of doc for which keep returns true.
+func filterDocStatements(doc string, keep func(map[string]any) bool) string {
 	var raw map[string]any
 	if json.Unmarshal([]byte(doc), &raw, jsonx.V1()) != nil {
 		return doc
@@ -160,7 +184,7 @@ func filterPrincipalDoc(doc string, condCtx ConditionContext) string {
 	var kept []any
 
 	for _, st := range statementList(raw["Statement"]) {
-		if m, ok := st.(map[string]any); ok && principalMatches(m["Principal"], condCtx) {
+		if m, ok := st.(map[string]any); ok && keep(m) {
 			kept = append(kept, st)
 		}
 	}
@@ -256,71 +280,4 @@ func entryAccount(entry string) string {
 	acct, _ := arnAccountID(entry)
 
 	return ":" + acct + ":"
-}
-
-type dependentDenial struct {
-	action   string
-	resource string
-	dec      requestDecision
-}
-
-type dependentInput struct {
-	condCtx     ConditionContext
-	accountID   string
-	region      string
-	callerName  string
-	boundaryDoc string
-	policyDocs  []string
-}
-
-// applyDependent turns an allowed decision into a denial when the caller lacks a permission the request's service
-// asks of it on another resource, recording the denial.
-func (cfg EnforcementConfig) applyDependent(
-	c *echo.Context, dec requestDecision, msg string, in dependentInput,
-) (requestDecision, string) {
-	if !dec.allow {
-		return dec, msg
-	}
-
-	denied, ok := cfg.denyDependent(c.Request(), in)
-	if !ok {
-		return dec, msg
-	}
-
-	cfg.record(c, denied.dec, denied.action, denied.resource, in.condCtx.PrincipalARN, in.callerName)
-
-	return denied.dec, "User: " + in.condCtx.PrincipalARN + " is not authorized to perform: " + denied.action +
-		" on resource: " + denied.resource
-}
-
-// denyDependent evaluates the further permissions the request's service asks of its caller and returns the first
-// denied one.
-func (cfg EnforcementConfig) denyDependent(r *http.Request, in dependentInput) (dependentDenial, bool) {
-	checks := extractProviderDependentChecks(r, cfg.ActionExtractors, in.accountID, in.region)
-	if len(checks) == 0 {
-		return dependentDenial{}, false
-	}
-
-	var boundaryDocs []string
-	if in.boundaryDoc != "" {
-		boundaryDocs = []string{in.boundaryDoc}
-	}
-
-	ctx := r.Context()
-
-	for _, ch := range checks {
-		resource := arn.Canonical(ch.Resource)
-		if resource == "" {
-			resource = "*"
-		}
-
-		resourceDocs := canonicalDocs(collectResourcePolicies(ctx, cfg.ResourceProviders, ch.Resource))
-
-		dec := decideRequest(in.policyDocs, boundaryDocs, resourceDocs, ch.Action, resource, in.condCtx)
-		if !dec.allow {
-			return dependentDenial{action: ch.Action, resource: resource, dec: dec}, true
-		}
-	}
-
-	return dependentDenial{}, false
 }
