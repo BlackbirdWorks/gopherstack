@@ -44,8 +44,7 @@ families:
   ImageGenerationConfiguration: {status: ok, note: "Describe/Update round-trip the full nested shape (DestinationConfig/Format/ImageSelectorType/SamplingInterval/Status/FormatConfig/HeightPixels/WidthPixels)."}
   NotificationConfiguration: {status: ok, note: "Describe/Update round-trip DestinationConfig.Uri and Status."}
 gaps: []
-items_still_open:
-  - "DescribeMappedResourceConfiguration is not implemented: the value space of MappedResourceConfigurationListItem.Type is unpublished and no operation creates a mapping, so every answer would be invented."
+items_still_open: []
 structural_gaps:
   - "Media data plane is not in this module: PutMedia/GetMedia, GetHLSStreamingSessionURL/GetDASHStreamingSessionURL/GetClip/ListFragments, the signaling-channel message plane (kinesisvideosignaling) and WebRTC storage sessions are separate AWS services with their own SDK modules, wire protocols (streaming MKV fragments, HLS/DASH muxing, ICE/TURN) and endpoints. GetDataEndpoint and GetSignalingChannelEndpoint return AWS-shaped hostnames that nothing listens on."
   - "EdgeAgentStatus / FailedStatusDetails on DescribeEdgeConfiguration are never populated: they report the state of a physical edge agent. SYNCING flips to IN_SYNC after 2s in its place."
@@ -92,3 +91,7 @@ UpdateImageGenerationConfiguration now stores JPEGQuality 80 for JPEG when Forma
 ## 2026-10-10 realism pass
 
 CreateStream/UpdateStream validate MediaType (`type/subtype` list), DeviceName (`[\w-]+`), DefaultStorageTier (HOT/WARM), KmsKeyId length and tag key/value; CreateSignalingChannel validates ChannelType and MessageTtlSeconds (5-120); UpdateDataRetention requires `DataRetentionChangeInHours` >= 1. List* reject an invalid NextToken and out-of-range MaxResults (InvalidArgumentException; previously ignored). More than 50 tags is TagsPerResourceExceededLimitException. GetDataEndpoint validates APIName. Error messages say which member failed. Kept lenient: CurrentVersion is length-checked only (in-repo callers pass non-alphanumeric versions). Tests: validation_test.go.
+
+## Emulator choices where the vendor is silent
+
+- DescribeMappedResourceConfiguration is not implemented: MappedResourceConfigurationListItem.Type is documented only as "The type of the associated resource for the kinesis video stream" and no value set is published, and no operation here creates a mapping, so any answer would be an invented value. The operation is listed as not implemented in sdk_completeness_test.go.

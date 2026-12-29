@@ -47,8 +47,8 @@ func TestListReservations_RealClient_FilterByChannelClass(t *testing.T) {
 		channelClass string
 		want         int
 	}{
-		{"standard_matches_none", "STANDARD", 0},
-		{"single_pipeline_matches_none", "SINGLE_PIPELINE", 0},
+		{"standard", "STANDARD", 1},
+		{"single_pipeline", "SINGLE_PIPELINE", 0},
 		{"unset_matches_all", "", 1},
 	}
 

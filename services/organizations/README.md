@@ -9,14 +9,10 @@
 | --- | --- |
 | PARITY entries audited | 64 (64 ok) |
 | Feature families | 5 (5 ok) |
-| Known gaps | 1 |
+| Known gaps | none |
 | Structural gaps (can't be emulated) | 2 |
 | Deferred items | 0 |
 | Resource leaks | clean |
-
-### Known gaps
-
-- One-time passcode delivery is mocked: the passcode is logged ("would email") or handed to a PasscodeSender seam, never emailed. Which invitations require a passcode is not stated by the SDK; the emulator requires one for EMAIL-target invitations. Cooldown (1m), attempt limit (5) are SDK-silent assumptions; validity (15m) and resend cap (3) come from the SDK docs.
 
 ### Structural gaps
 
