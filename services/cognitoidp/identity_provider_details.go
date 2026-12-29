@@ -1,6 +1,7 @@
 package cognitoidp
 
 import (
+	"context"
 	"encoding/base64"
 	"maps"
 )
@@ -16,7 +17,7 @@ const (
 
 // describedProviderDetails is ProviderDetails as the Describe/Create/Update responses show it: the
 // keys Cognito derives for the IdP type are filled in (api_op_CreateIdentityProvider.go, types.IdentityProviderType).
-func (h *Handler) describedProviderDetails(idp *IdentityProvider) idpProviderDetails {
+func (h *Handler) describedProviderDetails(ctx context.Context, idp *IdentityProvider) idpProviderDetails {
 	out := maps.Clone(idp.ProviderDetails)
 	if out == nil {
 		out = map[string]string{}
@@ -31,6 +32,7 @@ func (h *Handler) describedProviderDetails(idp *IdentityProvider) idpProviderDet
 	switch idp.ProviderType {
 	case providerTypeOID:
 		fill(detailAddAttributes, valueFalse)
+		discoverOIDCDetails(ctx, out)
 	case providerTypeAmazon:
 		d := socialProviders[providerTypeAmazon]
 		fill(detailAttributes, d.attributes)
@@ -64,14 +66,44 @@ func (h *Handler) describedProviderDetails(idp *IdentityProvider) idpProviderDet
 		fill(detailTokenMethod, "GET")
 		fill(detailToken, token)
 	case providerTypeSAML:
-		h.describeSAMLDetails(idp, out)
+		h.describeSAMLDetails(ctx, idp, out)
 	}
 
 	return out
 }
 
-func (h *Handler) describeSAMLDetails(idp *IdentityProvider, out map[string]string) {
-	addMetadataBindings(idp.ProviderDetails[detailMetadataFile], out)
+// discoverOIDCDetails fills the endpoints a generic OIDC provider leaves unset from its issuer's discovery
+// document; explicit endpoints are kept and a failed discovery adds nothing.
+func discoverOIDCDetails(ctx context.Context, out map[string]string) {
+	cfg := &oidcConfig{
+		issuer: out[detailIssuer], authorizeURL: out[detailAuthorize], tokenURL: out[detailToken],
+		attributesURL: out[detailAttributes], jwksURI: out[detailJWKS],
+	}
+
+	if cfg.issuer == "" ||
+		(cfg.authorizeURL != "" && cfg.tokenURL != "" && cfg.attributesURL != "" && cfg.jwksURI != "") {
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, idpHTTPTimeout)
+	defer cancel()
+
+	if cfg.discover(ctx) != nil {
+		return
+	}
+
+	for k, v := range map[string]string{
+		detailAuthorize: cfg.authorizeURL, detailToken: cfg.tokenURL,
+		detailAttributes: cfg.attributesURL, detailJWKS: cfg.jwksURI,
+	} {
+		if _, ok := out[k]; !ok && v != "" {
+			out[k] = v
+		}
+	}
+}
+
+func (h *Handler) describeSAMLDetails(ctx context.Context, idp *IdentityProvider, out map[string]string) {
+	addMetadataBindings(ctx, idp.ProviderDetails, out)
 
 	if !detailTrue(idp.ProviderDetails, detailEncrypted) {
 		return
@@ -82,12 +114,15 @@ func (h *Handler) describeSAMLDetails(idp *IdentityProvider, out map[string]stri
 	}
 }
 
-func addMetadataBindings(raw string, out map[string]string) {
-	if raw == "" {
+func addMetadataBindings(ctx context.Context, details, out map[string]string) {
+	if details[detailMetadataFile] == "" && details[detailMetadataURL] == "" {
 		return
 	}
 
-	md, err := parseSAMLMetadata([]byte(raw))
+	ctx, cancel := context.WithTimeout(ctx, idpHTTPTimeout)
+	defer cancel()
+
+	md, err := loadSAMLMetadata(ctx, details)
 	if err != nil {
 		return
 	}

@@ -218,6 +218,7 @@ CreateSecondarySubnet secsubnet-
 CreateSecurityGroup sg-
 CreateSubnet subnet-
 CreateTrafficMirrorFilter tmf-
+CreateTrafficMirrorFilterRule tmfr-
 CreateTrafficMirrorSession tms-
 CreateTrafficMirrorTarget tmt-
 CreateTransitGateway tgw-
@@ -245,7 +246,9 @@ CreateVpnGateway vgw-
 ImportKeyPair key-
 RequestSpotFleet sfr-
 RequestSpotInstances sir-
-RunInstances eni-`
+RunInstances eni-
+StartNetworkInsightsAccessScopeAnalysis niasa-
+StartNetworkInsightsAnalysis nia-`
 
 // scopedCreates parses scopedCreatesSpec once.
 //
@@ -275,7 +278,7 @@ const (
 const unscopedCreatesSpec = `reasonOwnerID CreateVolume CopyVolumes
 reasonSharing CreateSnapshot CreateSnapshots CopySnapshot CopyImage RegisterImage CreateImage
 reasonChild CreateTransitGatewayRoute CreateNetworkAclEntry CreateRoute CreateTags
-reasonChild CreateTrafficMirrorFilterRule CreateVpnConnectionRoute CreateClientVpnRoute
+reasonChild CreateVpnConnectionRoute CreateClientVpnRoute
 reasonChild ImportClientVpnClientCertificateRevocationList CreateLaunchTemplateVersion
 reasonChild CreateSubnetCidrReservation CreateNetworkInterfacePermission
 reasonChild CreateVpcEndpointConnectionNotification CreateTransitGatewayPolicyTableEntry

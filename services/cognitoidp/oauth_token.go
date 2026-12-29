@@ -110,7 +110,9 @@ func readOAuthForm(c *echo.Context) (url.Values, *oauthError) {
 }
 
 // authenticateOAuthClient resolves the app client from client_secret_basic or client_secret_post credentials.
-func (h *Handler) authenticateOAuthClient(r *http.Request, form url.Values) (*UserPoolClient, *oauthError) {
+func (h *Handler) authenticateOAuthClient(
+	r *http.Request, form url.Values, poolID string,
+) (*UserPoolClient, *oauthError) {
 	id, secret := form.Get("client_id"), form.Get("client_secret")
 
 	if user, pass, ok := r.BasicAuth(); ok {
@@ -125,7 +127,7 @@ func (h *Handler) authenticateOAuthClient(r *http.Request, form url.Values) (*Us
 		return nil, newOAuthError(errInvalidRequest, "client_id is required")
 	}
 
-	client, ok := h.Backend.oauthClient(id)
+	client, ok := h.Backend.oauthClient(id, poolID)
 	if !ok {
 		return nil, newOAuthError(errInvalidClient, "")
 	}
@@ -147,7 +149,7 @@ func (h *Handler) handleOAuthToken(c *echo.Context) error {
 		return oerr.write(c)
 	}
 
-	client, oerr := h.authenticateOAuthClient(c.Request(), form)
+	client, oerr := h.authenticateOAuthClient(c.Request(), form, h.hostPool(c))
 	if oerr != nil {
 		return oerr.write(c)
 	}

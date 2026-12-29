@@ -107,11 +107,11 @@ func (b *InMemoryBackend) GetDerivedToken(ctx context.Context, req *DerivedToken
 		return nil, err
 	}
 
-	b.mu.RLock("GetDerivedToken")
+	b.mu.Lock("GetDerivedToken")
 
 	params, issuer, scopes, err := b.derivedParamsLocked(req, ext)
 
-	b.mu.RUnlock()
+	b.mu.Unlock()
 
 	if err != nil {
 		return nil, err
@@ -173,6 +173,11 @@ func (b *InMemoryBackend) derivedParamsLocked(
 
 	params := b.derivedBaseParams(pool, client, subject)
 	params.Audiences = audiences
+	params.AuthSeq = b.derivedAuthSeqLocked(ext, subjectClaims)
+
+	if ext.subject != nil {
+		params.AuthTime = time.Now().Unix()
+	}
 
 	if req.ActorToken != "" {
 		actor, aErr := b.exchangeActor(pool, req, ext)
@@ -192,6 +197,20 @@ func (b *InMemoryBackend) derivedParamsLocked(
 	params.Scopes = scopes
 
 	return params, pool.issuer, scopes, nil
+}
+
+// derivedAuthSeqLocked keeps a Cognito subject token's mint sequence so its revocation carries over; an external
+// credential mints a fresh sequence.
+func (b *InMemoryBackend) derivedAuthSeqLocked(ext *externalTokens, subjectClaims jwt.MapClaims) int64 {
+	if ext.subject == nil {
+		seq, _ := subjectClaims[claimAuthSeq].(float64)
+
+		return int64(seq)
+	}
+
+	b.tokenSeq++
+
+	return b.tokenSeq
 }
 
 func (b *InMemoryBackend) derivedBaseParams(pool *UserPool, client *UserPoolClient, user *User) TokenParams {
@@ -216,6 +235,10 @@ func (b *InMemoryBackend) exchangeSubject(
 		user := b.linkedUserLocked(pool.ID, ext.subject.provider, ext.subject.subject)
 		if user == nil {
 			return nil, nil, fmt.Errorf("%w: the subject token is invalid or expired", ErrNotAuthorized)
+		}
+
+		if !user.Enabled {
+			return nil, nil, fmt.Errorf("%w: user %q account is disabled", ErrNotAuthorized, user.Username)
 		}
 
 		return user, nil, nil

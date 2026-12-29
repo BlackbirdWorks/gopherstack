@@ -60,6 +60,7 @@ type Handler struct {
 	imds      *imdsService
 	hooks     *handlerHooks
 	stop      context.CancelFunc
+	strictSrc *atomic.Bool
 	AccountID string `json:"accountID,omitempty"`
 	Region    string `json:"region,omitempty"`
 	strictAMI atomic.Bool
@@ -67,6 +68,14 @@ type Handler struct {
 
 // SetStrictImageIDs makes RunInstances reject an ImageId that is not a registered AMI.
 func (h *Handler) SetStrictImageIDs(on bool) { h.strictAMI.Store(on) }
+
+func (h *Handler) strictImageIDs() bool {
+	if h.strictSrc != nil {
+		return h.strictSrc.Load()
+	}
+
+	return h.strictAMI.Load()
+}
 
 // NewHandler creates a new EC2 handler with the given backend.
 // The dispatch table is built once and cached in h.ops.

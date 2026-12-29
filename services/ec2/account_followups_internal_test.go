@@ -218,11 +218,13 @@ func TestAssociationAndAttachmentIDsFollowTheirParent(t *testing.T) {
 				vals.Set("VpcId", vpc)
 			}
 
-			_, callErr := h.dispatch(tt.action, vals, "r")
-			require.Error(t, callErr)
+			for range 30 {
+				_, callErr := h.dispatch(tt.action, vals, "r")
+				require.Error(t, callErr)
 
-			code, _ := opErrCode(callErr)
-			assert.Equal(t, tt.code, code)
+				code, _ := opErrCode(callErr)
+				assert.Equal(t, tt.code, code, "the reported kind must not depend on map order")
+			}
 		})
 	}
 }

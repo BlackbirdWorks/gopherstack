@@ -104,6 +104,10 @@ func (b *InMemoryBackend) CreateCIMDPolicy(
 		return CIMDPolicyView{}, err
 	}
 
+	if base, _ := b.clients.Get(clientID); base != nil && len(clientSecrets(base)) > 0 {
+		return CIMDPolicyView{}, fmt.Errorf("%w: a CIMD policy needs a public app client", ErrInvalidParameter)
+	}
+
 	now := time.Now().UTC()
 	p := &CIMDPolicy{
 		PolicyID:       awsid.New("cimd-"),

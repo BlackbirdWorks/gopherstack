@@ -2,6 +2,7 @@ package inspector2
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -30,9 +31,9 @@ func (b *InMemoryBackend) SeedAMIFinding(imageID, snapshotID string, f Finding) 
 		return nil, err
 	}
 
-	b.amiFindings.Put(&AMIFinding{ImageID: imageID, SnapshotID: snapshotID, Finding: stored})
+	b.amiFindings.Put(&AMIFinding{ImageID: imageID, SnapshotID: snapshotID, Finding: cloneFinding(stored)})
 
-	out := stored
+	out := cloneFinding(stored)
 
 	return &out, nil
 }
@@ -61,7 +62,9 @@ func (b *InMemoryBackend) ImageFindings(imageID string) ([]AMIFinding, bool) {
 
 	for _, f := range b.amiFindings.All() {
 		if f.ImageID == imageID {
-			out = append(out, *f)
+			c := *f
+			c.Finding = cloneFinding(f.Finding)
+			out = append(out, c)
 		}
 	}
 
@@ -71,4 +74,29 @@ func (b *InMemoryBackend) ImageFindings(imageID string) ([]AMIFinding, bool) {
 	)
 
 	return out, true
+}
+
+func cloneFinding(f Finding) Finding {
+	f.ExploitObserved = clonePtr(f.ExploitObserved)
+	f.CisaData = clonePtr(f.CisaData)
+
+	if f.PackageVulnerabilityDetails != nil {
+		d := *f.PackageVulnerabilityDetails
+		d.VulnerablePackages = slices.Clone(d.VulnerablePackages)
+		f.PackageVulnerabilityDetails = &d
+	}
+
+	f.Resources = slices.Clone(f.Resources)
+	for i, r := range f.Resources {
+		f.Resources[i].Tags = maps.Clone(r.Tags)
+		f.Resources[i].ImageTags = slices.Clone(r.ImageTags)
+	}
+
+	f.Ttps = slices.Clone(f.Ttps)
+	f.ReferenceUrls = slices.Clone(f.ReferenceUrls)
+	f.Tools = slices.Clone(f.Tools)
+	f.Evidences = slices.Clone(f.Evidences)
+	f.Cwes = slices.Clone(f.Cwes)
+
+	return f
 }

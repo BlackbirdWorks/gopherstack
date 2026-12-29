@@ -288,7 +288,7 @@ func (rc *ResourceCreator) Create(
 
 	if account, ok := awsmeta.CallerAccount(ctx); ok {
 		if c, isClaimer := rc.backends.EC2.Backend.(ec2OwnerClaimer); isClaimer {
-			c.ClaimResources(account, []string{id})
+			c.ClaimResources(account, append([]string{id}, ec2OwnershipAliases(resourceType, id)...))
 
 			if resourceType == "AWS::EC2::VPC" {
 				c.ClaimVPCResources(account, id)
@@ -297,6 +297,18 @@ func (rc *ResourceCreator) Create(
 	}
 
 	return id, nil
+}
+
+// ec2OwnershipAliases are the by-name keys EC2 scopes name-addressed resources under.
+func ec2OwnershipAliases(resourceType, id string) []string {
+	switch strings.TrimPrefix(resourceType, "AWS::EC2::") {
+	case "KeyPair":
+		return []string{"keyname/" + id}
+	case "PlacementGroup":
+		return []string{"pgname/" + id}
+	}
+
+	return nil
 }
 
 func (rc *ResourceCreator) create(

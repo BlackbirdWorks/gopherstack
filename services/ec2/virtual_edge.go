@@ -430,29 +430,70 @@ func (b *InMemoryBackend) allocateAdvertisementLocked(spec VirtualEdgeAllowedAdv
 		base, bits = netip.MustParsePrefix(vengAllocPoolV6), int(spec.Ipv6NetmaskLength)
 	}
 
-	for n := uint64(0); ; n++ {
+	advs := b.virtualEdgeAllowedAdvertisements.All()
+	occupied := make([]netip.Prefix, 0, len(advs))
+
+	for _, other := range advs {
+		occupied = append(occupied, prefixOf(other))
+	}
+
+	cand, ok := firstFreePrefix(base, bits, occupied)
+	if !ok {
+		return netip.Prefix{}, fmt.Errorf(
+			"%w: no Amazon-owned CIDR block of that size is available",
+			ErrInvalidParameter,
+		)
+	}
+
+	return cand, nil
+}
+
+// firstFreePrefix returns the first /bits block of base that overlaps none of occupied, skipping each
+// overlapping range in one step.
+func firstFreePrefix(base netip.Prefix, bits int, occupied []netip.Prefix) (netip.Prefix, bool) {
+	for n := uint64(0); ; {
 		cand, ok := nthPrefix(base, bits, n)
 		if !ok {
-			return netip.Prefix{}, fmt.Errorf(
-				"%w: no Amazon-owned CIDR block of that size is available",
-				ErrInvalidParameter,
-			)
+			return netip.Prefix{}, false
 		}
 
-		free := true
+		next, blocked := n+1, false
 
-		for _, other := range b.virtualEdgeAllowedAdvertisements.All() {
-			if prefixOf(other).Overlaps(cand) {
-				free = false
+		for _, other := range occupied {
+			if !other.Overlaps(cand) {
+				continue
+			}
 
-				break
+			blocked = true
+
+			if other.Bits() < bits {
+				next = max(next, firstIndexPast(base, bits, other))
 			}
 		}
 
-		if free {
-			return cand, nil
+		if !blocked {
+			return cand, true
 		}
+
+		n = next
 	}
+}
+
+// firstIndexPast returns the index of the first /bits block of base that starts after the end of other.
+func firstIndexPast(base netip.Prefix, bits int, other netip.Prefix) uint64 {
+	if base.Addr().Is4() {
+		a, o := base.Addr().As4(), other.Masked().Addr().As4()
+		span := uint32(1)<<(vengIPv4Bits-other.Bits()) - 1
+		last := binary.BigEndian.Uint32(o[:]) + span
+
+		return uint64((last-binary.BigEndian.Uint32(a[:]))>>(vengIPv4Bits-bits)) + 1
+	}
+
+	a, o := base.Addr().As16(), other.Masked().Addr().As16()
+	span := uint64(1)<<(vengIPv6HighBits-other.Bits()) - 1
+	last := binary.BigEndian.Uint64(o[:8]) + span
+
+	return (last-binary.BigEndian.Uint64(a[:8]))>>(vengIPv6HighBits-bits) + 1
 }
 
 func parseAdvertisementPrefix(name, raw string, v6 bool, maxLen int) (netip.Prefix, error) {
@@ -1284,12 +1325,14 @@ func (b *InMemoryBackend) routeFilteredReasonLocked(
 		return ""
 	}
 
+	allocated := b.amazonAllocatedCoversLocked(rt.GatewayID, dest)
+
 	switch {
-	case dest.Bits() == 0 || coveredByAny(dest, vengBogonPrefixes()):
+	case dest.Bits() == 0 || (!allocated && coveredByAny(dest, vengBogonPrefixes())):
 		return "bogon-or-martian"
 	case coveredByAny(dest, vengPrivatePrefixes()):
 		return "private-prefix-requires-community"
-	case dest.Bits() > maxScopePrefixLen(dest.Addr().Is6(), target):
+	case !allocated && dest.Bits() > maxScopePrefixLen(dest.Addr().Is6(), target):
 		return "prefix-length-exceeded"
 	case !b.advertisementCoversLocked(rt.GatewayID, dest):
 		return "prefix-not-allowed"
@@ -1309,6 +1352,18 @@ func maxScopePrefixLen(v6 bool, target string) int {
 	default:
 		return vengScopeMaxLenV4Internet
 	}
+}
+
+// amazonAllocatedCoversLocked reports whether dest sits inside a block Amazon allocated to the gateway; those are
+// exempt from the bogon and prefix-length rules that apply to customer advertisements.
+func (b *InMemoryBackend) amazonAllocatedCoversLocked(gatewayID string, dest netip.Prefix) bool {
+	for _, adv := range b.virtualEdgeAllowedAdvertisements.All() {
+		if adv.GatewayID == gatewayID && adv.IpamPoolID == "" && coveredByAny(dest, []netip.Prefix{prefixOf(adv)}) {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (b *InMemoryBackend) advertisementCoversLocked(gatewayID string, dest netip.Prefix) bool {

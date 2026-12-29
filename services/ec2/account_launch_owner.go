@@ -7,7 +7,7 @@ import (
 )
 
 // launchActions start instances through a fleet, spot request or scheduled slot rather than RunInstances.
-const launchActions = " CreateFleet RequestSpotFleet RequestSpotInstances RunScheduledInstances "
+const launchActions = " RunInstances CreateFleet RequestSpotFleet RequestSpotInstances RunScheduledInstances "
 
 func isLaunchAction(action string) bool {
 	return strings.Contains(launchActions, " "+action+" ")
@@ -30,6 +30,26 @@ func (b *InMemoryBackend) ClaimLaunchedInstances(caller string, ids []string) {
 				inst.OwnerID = owner
 				b.instances.Put(inst)
 			}
+
+			b.claimInstanceENIsLocked(instID, owner)
+		}
+	}
+
+	b.ownerCount.Store(int64(len(b.resourceOwners)))
+}
+
+func (b *InMemoryBackend) claimInstanceENIsLocked(instID, owner string) {
+	for _, eni := range b.networkInterfaces.All() {
+		if eni.InstanceID != instID {
+			continue
+		}
+
+		if b.resourceOwners == nil {
+			b.resourceOwners = map[string]string{}
+		}
+
+		if _, ok := b.resourceOwners[eni.ID]; !ok {
+			b.resourceOwners[eni.ID] = owner
 		}
 	}
 }
@@ -133,7 +153,15 @@ func (b *InMemoryBackend) addressOfAssocLocked(id string) string {
 }
 
 func (b *InMemoryBackend) vpcOfCIDRAssocLocked(id string) string {
-	for key := range b.vpcCidrAssociations {
+	if vpcID := vpcOfAssocKey(b.vpcCidrAssociations, id); vpcID != "" {
+		return vpcID
+	}
+
+	return vpcOfAssocKey(b.vpcIpv6CidrAssociations, id)
+}
+
+func vpcOfAssocKey[V any](m map[string]V, id string) string {
+	for key := range m {
 		if vpcID, assoc, ok := strings.Cut(key, ":"); ok && assoc == id {
 			return vpcID
 		}

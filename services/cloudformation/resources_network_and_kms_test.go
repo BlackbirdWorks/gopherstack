@@ -376,3 +376,48 @@ func TestResourceCreator_EC2OwnedByRequestingAccount(t *testing.T) {
 		})
 	}
 }
+
+func TestResourceCreator_EC2NamedAndFieldOwnedResources(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		props map[string]any
+		name  string
+		typ   string
+		kind  string
+	}{
+		{name: "key pair", typ: "AWS::EC2::KeyPair", props: map[string]any{"KeyName": "stack-key"}, kind: "keyname/"},
+		{name: "placement group", typ: "AWS::EC2::PlacementGroup", props: map[string]any{"Strategy": "cluster"},
+			kind: "pgname/"},
+		{name: "volume", typ: "AWS::EC2::Volume", props: map[string]any{"AvailabilityZone": "us-east-1a", "Size": 1},
+			kind: "vol-"},
+		{name: "instance", typ: "AWS::EC2::Instance", props: map[string]any{"ImageId": "ami-12345678"}, kind: "i-"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			backends := newNetworkAndKMSServiceBackends(t)
+			ec2b, ok := backends.EC2.Backend.(*ec2backend.InMemoryBackend)
+			require.True(t, ok)
+
+			ctx := awsmeta.Set(t.Context(), &awsmeta.Metadata{Account: "111111111111"})
+			id, err := cloudformation.NewResourceCreator(backends).Create(ctx, "R", tt.typ, tt.props, nil, nil)
+			require.NoError(t, err)
+
+			switch tt.kind {
+			case "i-":
+				require.Error(t, ec2b.CheckAccountScope("222222222222", []string{id}, nil))
+				require.NoError(t, ec2b.CheckAccountScope("111111111111", []string{id}, nil))
+			case "vol-":
+				require.Error(t, ec2b.CheckAccountScope("222222222222", nil, []string{id}))
+				require.NoError(t, ec2b.CheckAccountScope("111111111111", nil, []string{id}))
+			default:
+				ref := tt.kind + id
+				assert.True(t, ec2b.ForeignResources("222222222222", []string{ref})[ref])
+				assert.False(t, ec2b.ForeignResources("111111111111", []string{ref})[ref])
+			}
+		})
+	}
+}

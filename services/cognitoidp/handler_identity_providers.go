@@ -29,7 +29,7 @@ func (h *Handler) handleAdminDisableProviderForUser(
 }
 
 func (h *Handler) handleCreateIdentityProviderFull(
-	_ context.Context,
+	ctx context.Context,
 	in *createIdentityProviderFullInput,
 ) (*createIdentityProviderFullOutput, error) {
 	idp, err := h.Backend.CreateIdentityProviderFull(
@@ -42,11 +42,11 @@ func (h *Handler) handleCreateIdentityProviderFull(
 		return nil, err
 	}
 
-	return &createIdentityProviderFullOutput{IdentityProvider: h.toIdentityProviderJSON(idp)}, nil
+	return &createIdentityProviderFullOutput{IdentityProvider: h.toIdentityProviderJSON(ctx, idp)}, nil
 }
 
 func (h *Handler) handleUpdateIdentityProviderFull(
-	_ context.Context,
+	ctx context.Context,
 	in *updateIdentityProviderFullInput,
 ) (*updateIdentityProviderFullOutput, error) {
 	idp, err := h.Backend.UpdateIdentityProviderFull(
@@ -59,11 +59,11 @@ func (h *Handler) handleUpdateIdentityProviderFull(
 		return nil, err
 	}
 
-	return &updateIdentityProviderFullOutput{IdentityProvider: h.toIdentityProviderJSON(idp)}, nil
+	return &updateIdentityProviderFullOutput{IdentityProvider: h.toIdentityProviderJSON(ctx, idp)}, nil
 }
 
 func (h *Handler) handleDescribeIdentityProviderFull(
-	_ context.Context,
+	ctx context.Context,
 	in *describeIdentityProviderFullInput,
 ) (*describeIdentityProviderFullOutput, error) {
 	idp, err := h.Backend.DescribeIdentityProvider(in.UserPoolID, in.ProviderName)
@@ -71,11 +71,11 @@ func (h *Handler) handleDescribeIdentityProviderFull(
 		return nil, err
 	}
 
-	return &describeIdentityProviderFullOutput{IdentityProvider: h.toIdentityProviderJSON(idp)}, nil
+	return &describeIdentityProviderFullOutput{IdentityProvider: h.toIdentityProviderJSON(ctx, idp)}, nil
 }
 
 func (h *Handler) handleGetIdentityProviderByIdentifierFull(
-	_ context.Context,
+	ctx context.Context,
 	in *getIdentityProviderByIdentFullInput,
 ) (*getIdentityProviderByIdentFullOutput, error) {
 	idp, err := h.Backend.GetIdentityProviderByIdentifier(in.UserPoolID, in.IdpIdentifier)
@@ -83,7 +83,7 @@ func (h *Handler) handleGetIdentityProviderByIdentifierFull(
 		return nil, err
 	}
 
-	return &getIdentityProviderByIdentFullOutput{IdentityProvider: h.toIdentityProviderJSON(idp)}, nil
+	return &getIdentityProviderByIdentFullOutput{IdentityProvider: h.toIdentityProviderJSON(ctx, idp)}, nil
 }
 
 func (h *Handler) handleListIdentityProvidersFull(
@@ -119,12 +119,12 @@ func (h *Handler) handleListIdentityProvidersFull(
 	return &listIdentityProvidersFullOutput{Providers: out, NextToken: pg.Next}, nil
 }
 
-func (h *Handler) toIdentityProviderJSON(idp *IdentityProvider) *identityProviderJSON {
+func (h *Handler) toIdentityProviderJSON(ctx context.Context, idp *IdentityProvider) *identityProviderJSON {
 	out := &identityProviderJSON{
 		UserPoolID:       idp.UserPoolID,
 		ProviderName:     idp.ProviderName,
 		ProviderType:     idp.ProviderType,
-		ProviderDetails:  h.describedProviderDetails(idp),
+		ProviderDetails:  h.describedProviderDetails(ctx, idp),
 		AttributeMapping: idpAttributeMapping(idp.AttributeMapping),
 		IdpIdentifiers:   idp.IdpIdentifiers,
 	}

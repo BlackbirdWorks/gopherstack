@@ -1155,16 +1155,24 @@ func (h *Handler) tagLaunchedInstances(instances []*Instance, vals url.Values) e
 	return h.Backend.CreateTags(ids, tags)
 }
 
+func (h *Handler) hasRegisteredImage(imageID string) bool {
+	return slices.ContainsFunc(h.Backend.DescribeImages(), func(img AMIStub) bool { return img.ImageID == imageID })
+}
+
 // requireRegisteredImage enforces the opt-in strict mode: the ImageId must be a registered AMI.
 func (h *Handler) requireRegisteredImage(imageID string) error {
-	if !h.strictAMI.Load() || imageID == "" {
+	if !h.strictImageIDs() || imageID == "" {
 		return nil
 	}
 
-	for _, img := range h.Backend.DescribeImages() {
-		if img.ImageID == imageID {
-			return nil
-		}
+	if h.hasRegisteredImage(imageID) {
+		return nil
+	}
+
+	h.refreshDockerImages(h.svcCtx)
+
+	if h.hasRegisteredImage(imageID) {
+		return nil
 	}
 
 	return fmt.Errorf("%w: The image id '[%s]' does not exist", ErrImageNotFound, imageID)

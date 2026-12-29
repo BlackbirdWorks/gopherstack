@@ -13,7 +13,7 @@ const (
 	paramResourceID = "ResourceId"
 )
 
-var scopedIDParam = regexp.MustCompile(`^(InstanceId|VolumeId|ResourceId)(\.\d+)?$`)
+var scopedIDParam = regexp.MustCompile(`^(InstanceId|VolumeId|SourceVolumeId|ResourceId)(\.\d+)?$`)
 
 // ownerFor is the owner recorded on a new resource: empty for the backend account or an unknown caller.
 func (b *InMemoryBackend) ownerFor(caller string) string {
@@ -86,6 +86,7 @@ type accountScoper interface {
 	ForeignResources(caller string, candidates []string) map[string]bool
 	ClaimLaunchedInstances(caller string, ids []string)
 	AssociationParent(id string) string
+	ClaimVPCResources(caller, vpcID string)
 }
 
 // HasResourceOwners reports whether any resource has a recorded owner account.
@@ -115,7 +116,7 @@ func (h *Handler) checkAccountScope(vals url.Values) error {
 		switch {
 		case m[1] == paramInstanceID, m[1] == paramResourceID && strings.HasPrefix(v[0], "i-"):
 			instanceIDs = append(instanceIDs, v[0])
-		case m[1] == "VolumeId", m[1] == paramResourceID && strings.HasPrefix(v[0], "vol-"):
+		case m[1] == "VolumeId", m[1] == "SourceVolumeId", m[1] == paramResourceID && strings.HasPrefix(v[0], "vol-"):
 			volumeIDs = append(volumeIDs, v[0])
 		}
 	}

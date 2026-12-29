@@ -108,6 +108,64 @@ func TestIntegration_CognitoIDP_PointInTimeRecoveryDisabledKey(t *testing.T) {
 		UserPoolId: pool.UserPool.Id, RestoreTimestamp: aws.Time(time.Now().Add(-time.Hour)),
 	})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "InvalidParameterException")
+	assert.Equal(t, "InvalidParameterException", awsErrorCode(err))
 	assert.Contains(t, err.Error(), "KMS key")
+}
+
+func TestIntegration_CognitoIDP_GetDerivedToken(t *testing.T) {
+	t.Parallel()
+	dumpContainerLogsOnFailure(t)
+
+	client := createCognitoIDPClient(t)
+	ctx := t.Context()
+
+	pool, err := client.CreateUserPool(ctx, &cognitoidpsdk.CreateUserPoolInput{
+		PoolName: aws.String("derived-token"), UserPoolTier: cognitotypes.UserPoolTierTypeEssentials,
+	})
+	require.NoError(t, err)
+
+	app, err := client.CreateUserPoolClient(ctx, &cognitoidpsdk.CreateUserPoolClientInput{
+		UserPoolId: pool.UserPool.Id,
+		ClientName: aws.String("app"),
+		ExplicitAuthFlows: []cognitotypes.ExplicitAuthFlowsType{
+			cognitotypes.ExplicitAuthFlowsTypeAllowAdminUserPasswordAuth,
+		},
+	})
+	require.NoError(t, err)
+
+	const password = "Passw0rd!Derived1"
+
+	_, err = client.AdminCreateUser(ctx, &cognitoidpsdk.AdminCreateUserInput{
+		UserPoolId:    pool.UserPool.Id,
+		Username:      aws.String("alice"),
+		MessageAction: cognitotypes.MessageActionTypeSuppress,
+	})
+	require.NoError(t, err)
+
+	_, err = client.AdminSetUserPassword(ctx, &cognitoidpsdk.AdminSetUserPasswordInput{
+		UserPoolId: pool.UserPool.Id, Username: aws.String("alice"), Password: aws.String(password), Permanent: true,
+	})
+	require.NoError(t, err)
+
+	auth, err := client.AdminInitiateAuth(ctx, &cognitoidpsdk.AdminInitiateAuthInput{
+		UserPoolId: pool.UserPool.Id, ClientId: app.UserPoolClient.ClientId,
+		AuthFlow:       cognitotypes.AuthFlowTypeAdminUserPasswordAuth,
+		AuthParameters: map[string]string{"USERNAME": "alice", "PASSWORD": password},
+	})
+	require.NoError(t, err)
+
+	out, err := client.GetDerivedToken(ctx, &cognitoidpsdk.GetDerivedTokenInput{
+		ClientId: app.UserPoolClient.ClientId, SubjectToken: auth.AuthenticationResult.AccessToken,
+		SubjectTokenType: cognitotypes.TokenTypeIdentifierTypeAccessToken,
+	})
+	require.NoError(t, err)
+	assert.NotEmpty(t, aws.ToString(out.IssuedToken))
+	assert.Equal(t, cognitotypes.IssuedTokenTypeIdentifierTypeAccessToken, out.IssuedTokenType)
+
+	_, err = client.GetDerivedToken(ctx, &cognitoidpsdk.GetDerivedTokenInput{
+		ClientId: app.UserPoolClient.ClientId, SubjectToken: aws.String("not-a-token"),
+		SubjectTokenType: cognitotypes.TokenTypeIdentifierTypeAccessToken,
+	})
+	require.Error(t, err)
+	assert.Equal(t, "NotAuthorizedException", awsErrorCode(err))
 }

@@ -153,3 +153,80 @@ func TestGetDerivedTokenOIDCIDToken(t *testing.T) {
 		})
 	}
 }
+
+func TestGetDerivedTokenOIDCUserState(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		prepare func(t *testing.T, env *fedEnv, client *cognitoidpsdk.Client)
+		wantErr string
+	}{
+		{name: "enabled user"},
+		{name: "disabled user", wantErr: "NotAuthorizedException", prepare: func(t *testing.T, env *fedEnv,
+			client *cognitoidpsdk.Client) {
+			t.Helper()
+
+			_, err := client.AdminDisableUser(t.Context(), &cognitoidpsdk.AdminDisableUserInput{
+				UserPoolId: aws.String(env.poolID), Username: aws.String(oauthUser),
+			})
+			require.NoError(t, err)
+		}},
+		{name: "after global sign out", prepare: func(t *testing.T, env *fedEnv, client *cognitoidpsdk.Client) {
+			t.Helper()
+
+			_, err := client.AdminUserGlobalSignOut(t.Context(), &cognitoidpsdk.AdminUserGlobalSignOutInput{
+				UserPoolId: aws.String(env.poolID), Username: aws.String(oauthUser),
+			})
+			require.NoError(t, err)
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			idp := newFakeIDP(t)
+			env := newFedEnv(t, idp, []string{fedProvider}, true)
+			require.NoError(
+				t,
+				env.backend.AdminLinkProviderForUser(env.poolID, oauthUser, fedProvider, "sub", fedSubject),
+			)
+
+			client := newTestCognitoIDPClient(t, env.handler)
+			if tt.prepare != nil {
+				tt.prepare(t, env, client)
+			}
+
+			tok := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+				"iss": idp.srv.URL, "aud": fedClientID, "sub": fedSubject, "exp": time.Now().Add(time.Hour).Unix(),
+			})
+			tok.Header["kid"] = fedKID
+
+			signed, err := tok.SignedString(idp.key)
+			require.NoError(t, err)
+
+			out, err := client.GetDerivedToken(t.Context(), &cognitoidpsdk.GetDerivedTokenInput{
+				ClientId:                 aws.String(env.clientID),
+				SubjectToken:             aws.String(signed),
+				SubjectTokenType:         types.TokenTypeIdentifierTypeIdToken,
+				SubjectTokenProviderName: aws.String(fedProvider),
+			})
+			if tt.wantErr != "" {
+				require.Error(t, err)
+				requireCognitoErrorCode(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+
+			claims := unverifiedClaims(t, aws.ToString(out.IssuedToken))
+			seq, _ := claims["gs_auth_seq"].(float64)
+			assert.Positive(t, seq, "a minted token carries a mint sequence")
+
+			_, err = env.backend.GetUser(aws.ToString(out.IssuedToken))
+			require.NoError(t, err)
+		})
+	}
+}

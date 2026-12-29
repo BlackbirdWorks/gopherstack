@@ -110,6 +110,7 @@ func loadOIDCConfig(ctx context.Context, providerType string, details map[string
 	}
 
 	applySocialDefaults(cfg)
+	dropEmptyFieldSelection(cfg)
 
 	if cfg.clientID == "" || (cfg.issuer == "" && cfg.hasIDToken) {
 		return nil, idpErrorf("provider requires client_id and oidc_issuer")
@@ -377,3 +378,16 @@ func (c *oidcConfig) fetchAttributes(ctx context.Context, accessToken string, cl
 }
 
 var idpTransport = httpclient.NewTransport() //nolint:gochecknoglobals // one pooled transport per service package
+
+// dropEmptyFieldSelection skips the attributes request when its field selection is empty: the People API
+// rejects an empty personFields, and Describe shows that URL for a Google provider with no mapped attributes.
+func dropEmptyFieldSelection(c *oidcConfig) {
+	u, err := url.Parse(c.attributesURL)
+	if err != nil {
+		return
+	}
+
+	if vs, ok := u.Query()["personFields"]; ok && (len(vs) == 0 || vs[0] == "") {
+		c.attributesURL = ""
+	}
+}

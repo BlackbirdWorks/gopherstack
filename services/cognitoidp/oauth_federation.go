@@ -184,7 +184,7 @@ func (h *Handler) handleIDPResponse(c *echo.Context) error {
 
 // completeFederatedLogin resumes the app client's authorization flow for a federated user.
 func (h *Handler) completeFederatedLogin(c *echo.Context, st *idpState, username string) error {
-	client, ok := h.Backend.oauthClient(st.ClientID)
+	client, ok := h.Backend.oauthClient(st.ClientID, st.PoolID)
 	if !ok {
 		return (&authorizeFailure{
 			redirect: st.RedirectURI, code: errInvalidRequest, desc: "client_id not found", state: st.AppState,

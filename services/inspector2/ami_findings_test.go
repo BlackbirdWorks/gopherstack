@@ -62,3 +62,52 @@ func TestAMIFindings(t *testing.T) {
 		})
 	}
 }
+
+func TestAMIFindingsAreIsolatedFromCallers(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		mutate func(f *inspector2.Finding)
+		name   string
+	}{
+		{name: "input after seed", mutate: func(f *inspector2.Finding) {
+			f.PackageVulnerabilityDetails.VulnerablePackages[0].FilePath = "/mutated"
+			f.Resources[0].Tags["k"] = "mutated"
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newOnDemandFixture(t, 5*time.Minute)
+			in := inspector2.Finding{
+				Title: "CVE-2026-0001",
+				PackageVulnerabilityDetails: &inspector2.PackageVulnerabilityDetails{
+					VulnerablePackages: []inspector2.VulnerablePackage{{Name: "openssl", FilePath: "/usr/lib"}},
+				},
+				Resources: []inspector2.FindingResource{{Type: "AWS_EC2_INSTANCE", Tags: map[string]string{"k": "v"}}},
+			}
+
+			ret, err := f.backend.SeedAMIFinding(testAMI, "snap-1", in)
+			require.NoError(t, err)
+
+			f.start(t, testAMI)
+			*f.now = f.now.Add(10 * time.Minute)
+
+			tt.mutate(&in)
+			tt.mutate(ret)
+
+			got, scanned := f.backend.ImageFindings(testAMI)
+			require.True(t, scanned)
+			require.Len(t, got, 1)
+			assert.Equal(t, "/usr/lib", got[0].Finding.PackageVulnerabilityDetails.VulnerablePackages[0].FilePath)
+			assert.Equal(t, "v", got[0].Finding.Resources[0].Tags["k"])
+
+			tt.mutate(&got[0].Finding)
+
+			again, _ := f.backend.ImageFindings(testAMI)
+			assert.Equal(t, "/usr/lib", again[0].Finding.PackageVulnerabilityDetails.VulnerablePackages[0].FilePath)
+		})
+	}
+}

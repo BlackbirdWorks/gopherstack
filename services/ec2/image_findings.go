@@ -84,6 +84,10 @@ func (h *Handler) handleGetImageFindings(vals url.Values, reqID string) (any, er
 		return nil, err
 	}
 
+	if err := h.requireImageUsable(vals, imageID); err != nil {
+		return nil, err
+	}
+
 	var records []ImageFindingRecord
 
 	if p := h.hooks.imageFindings.Load(); p != nil {

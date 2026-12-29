@@ -50,6 +50,7 @@ func (b *InMemoryBackend) SupportabilityScores(
 	b.mu.RLock("SupportabilityScores")
 	defer b.mu.RUnlock()
 
+	zoneIDs, instanceTypes = uniqueInOrder(zoneIDs), uniqueInOrder(instanceTypes)
 	rows := make([]SupportabilityRow, 0, len(zoneIDs)*len(instanceTypes))
 	totalHeld := 0
 
@@ -73,6 +74,20 @@ func (b *InMemoryBackend) SupportabilityScores(
 	}
 
 	return aggregate, rows
+}
+
+func uniqueInOrder(in []string) []string {
+	seen := make(map[string]bool, len(in))
+	out := make([]string, 0, len(in))
+
+	for _, v := range in {
+		if !seen[v] {
+			seen[v] = true
+			out = append(out, v)
+		}
+	}
+
+	return out
 }
 
 // heldCapacityLocked returns the capacity held for a type in a zone, in the requested unit; ok is false when
@@ -129,10 +144,12 @@ type getCapacityManagerSupportabilityScoresResponse struct {
 }
 
 func (h *Handler) handleGetCapacityManagerSupportabilityScores(vals url.Values, reqID string) (any, error) {
-	amount, err := strconv.Atoi(vals.Get("CapacityAmount"))
-	if err != nil || amount < 1 {
-		return nil, fmt.Errorf("%w: CapacityAmount must be a positive integer", ErrInvalidParameter)
+	amount64, err := strconv.ParseInt(vals.Get("CapacityAmount"), 10, 32)
+	if err != nil || amount64 < 1 {
+		return nil, fmt.Errorf("%w: CapacityAmount must be a positive 32-bit integer", ErrInvalidParameter)
 	}
+
+	amount := int(amount64)
 
 	unit, market := vals.Get("CapacityUnit"), vals.Get("MarketType")
 	if unit != supportUnitVCPUs && unit != supportUnitInstances {

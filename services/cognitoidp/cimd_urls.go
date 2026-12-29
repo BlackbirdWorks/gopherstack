@@ -236,17 +236,22 @@ func (b *InMemoryBackend) ListClientMetadataURLs(
 }
 
 // cimdPolicyForURL returns the policy whose patterns match rawURL, with its cached document when still fresh.
-func (b *InMemoryBackend) cimdPolicyForURL(rawURL string) (*CIMDPolicy, *UserPoolClient, []byte) {
+func (b *InMemoryBackend) cimdPolicyForURL(rawURL, poolID string) (*CIMDPolicy, *UserPoolClient, []byte) {
 	b.mu.RLock("CIMDPolicyForURL")
 	defer b.mu.RUnlock()
 
-	for _, p := range b.cimdPolicies.All() {
-		if !cimdURLMatches(p.URLPatterns, rawURL) {
+	policies := b.cimdPolicies.All()
+	slices.SortFunc(policies, func(a, c *CIMDPolicy) int {
+		return strings.Compare(a.UserPoolID+":"+a.PolicyID, c.UserPoolID+":"+c.PolicyID)
+	})
+
+	for _, p := range policies {
+		if !cimdURLMatches(p.URLPatterns, rawURL) || (poolID != "" && p.UserPoolID != poolID) {
 			continue
 		}
 
 		base, ok := b.clients.Get(p.ClientID)
-		if !ok {
+		if !ok || len(clientSecrets(base)) > 0 {
 			continue
 		}
 
@@ -267,8 +272,8 @@ func (b *InMemoryBackend) cimdPolicyForURL(rawURL string) (*CIMDPolicy, *UserPoo
 
 // cimdClient resolves a URL client_id through a CIMD policy: the cache is filled on a miss and the
 // document's redirect_uris replace the app client's callback URLs.
-func (b *InMemoryBackend) cimdClient(rawURL string) (*UserPoolClient, bool) {
-	policy, client, doc := b.cimdPolicyForURL(rawURL)
+func (b *InMemoryBackend) cimdClient(rawURL, poolID string) (*UserPoolClient, bool) {
+	policy, client, doc := b.cimdPolicyForURL(rawURL, poolID)
 	if policy == nil {
 		return nil, false
 	}

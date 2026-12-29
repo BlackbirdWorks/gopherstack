@@ -146,3 +146,49 @@ func TestDescribeSAMLProviderDerivedDetails(t *testing.T) {
 		})
 	}
 }
+
+func TestDescribeProviderDetailsDiscoverEndpoints(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		ptype types.IdentityProviderTypeType
+		name  string
+		want  []string
+		byURL bool
+	}{
+		{name: "oidc issuer discovery", ptype: types.IdentityProviderTypeTypeOidc,
+			want: []string{"authorize_url", "token_url", "jwks_uri"}},
+		{name: "saml metadata url", ptype: types.IdentityProviderTypeTypeSaml, byURL: true,
+			want: []string{"SSORedirectBindingURI"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				poolID string
+				client *cognitoidpsdk.Client
+				name   string
+			)
+
+			if tt.ptype == types.IdentityProviderTypeTypeSaml {
+				env := newSAMLEnvWith(t, tt.byURL, nil, nil)
+				poolID, client, name = env.poolID, newTestCognitoIDPClient(t, env.handler), fedProvider
+			} else {
+				idp := newFakeIDP(t)
+				env := newFedEnv(t, idp, []string{fedProvider}, false)
+				poolID, client, name = env.poolID, newTestCognitoIDPClient(t, env.handler), fedProvider
+			}
+
+			out, err := client.DescribeIdentityProvider(t.Context(), &cognitoidpsdk.DescribeIdentityProviderInput{
+				UserPoolId: aws.String(poolID), ProviderName: aws.String(name),
+			})
+			require.NoError(t, err)
+
+			for _, k := range tt.want {
+				assert.NotEmpty(t, out.IdentityProvider.ProviderDetails[k], k)
+			}
+		})
+	}
+}

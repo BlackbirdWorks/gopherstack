@@ -1,8 +1,11 @@
 package ec2
 
 import (
+	"maps"
 	"net/url"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -36,12 +39,56 @@ func (b *InMemoryBackend) ClaimResources(caller string, ids []string) {
 	}
 
 	for _, id := range ids {
+		if b.claimOwnerFieldLocked(id, caller) {
+			continue
+		}
+
 		if _, ok := b.resourceOwners[id]; !ok {
 			b.resourceOwners[id] = caller
+		}
+
+		if name, isKey := strings.CutPrefix(id, keyNamePrefix); isKey {
+			b.claimKeyPairIDLocked(name, caller)
+		}
+
+		if lt, isLT := b.launchTemplates.Get(id); isLT && strings.HasPrefix(id, prefixLT) {
+			if _, ok := b.resourceOwners[ltNamePrefix+lt.Name]; !ok {
+				b.resourceOwners[ltNamePrefix+lt.Name] = caller
+			}
 		}
 	}
 
 	b.ownerCount.Store(int64(len(b.resourceOwners)))
+}
+
+func (b *InMemoryBackend) claimKeyPairIDLocked(name, caller string) {
+	for _, kp := range b.keyPairs.All() {
+		if kp.Name == name {
+			if _, ok := b.resourceOwners[kp.KeyPairID]; !ok {
+				b.resourceOwners[kp.KeyPairID] = caller
+			}
+		}
+	}
+}
+
+// claimOwnerFieldLocked records caller on an instance or volume, which keep their owner in OwnerID.
+func (b *InMemoryBackend) claimOwnerFieldLocked(id, caller string) bool {
+	switch {
+	case strings.HasPrefix(id, "i-"):
+		if inst, ok := b.instances.Get(id); ok && inst.OwnerID == "" {
+			inst.OwnerID = caller
+			b.instances.Put(inst)
+		}
+	case strings.HasPrefix(id, "vol-"):
+		if v, ok := b.volumes.Get(id); ok && v.OwnerID == "" {
+			v.OwnerID = caller
+			b.volumes.Put(v)
+		}
+	default:
+		return false
+	}
+
+	return true
 }
 
 // ReleaseResources forgets the owners of deleted ids.
@@ -62,7 +109,7 @@ func (b *InMemoryBackend) ReleaseResources(ids []string) {
 
 // ForeignResources returns the ids among candidates that another account owns.
 func (b *InMemoryBackend) ForeignResources(caller string, candidates []string) map[string]bool {
-	if caller == "" || !b.hasOwners() {
+	if caller == "" || len(candidates) == 0 {
 		return nil
 	}
 
@@ -72,7 +119,7 @@ func (b *InMemoryBackend) ForeignResources(caller string, candidates []string) m
 	var out map[string]bool
 
 	for _, id := range candidates {
-		if owner, ok := b.resourceOwners[id]; ok && owner != caller {
+		if owner, ok := b.ownerOfLocked(id); ok && !b.visibleToLocked(caller, owner) {
 			if out == nil {
 				out = map[string]bool{}
 			}
@@ -84,25 +131,57 @@ func (b *InMemoryBackend) ForeignResources(caller string, candidates []string) m
 	return out
 }
 
+func (b *InMemoryBackend) ownerOfLocked(id string) (string, bool) {
+	switch {
+	case strings.HasPrefix(id, "i-"):
+		inst, ok := b.instances.Get(id)
+		if !ok {
+			return "", false
+		}
+
+		return inst.OwnerID, true
+	case strings.HasPrefix(id, "vol-"):
+		v, ok := b.volumes.Get(id)
+		if !ok {
+			return "", false
+		}
+
+		return v.OwnerID, true
+	}
+
+	owner, ok := b.resourceOwners[id]
+
+	return owner, ok
+}
+
+var paramIndexSuffix = regexp.MustCompile(`(\.\d+)+$`)
+
+// isPayloadKey reports request keys that carry caller text (tags, descriptions, filters), never a reference.
+func isPayloadKey(k string) bool {
+	return strings.HasPrefix(k, "Filter.") || strings.HasPrefix(k, "Tag.") ||
+		strings.Contains(k, "TagSpecification") || strings.HasSuffix(k, "Description")
+}
+
 // requestRefs lists the scoped resource ids and names a request addresses.
 func requestRefs(action string, vals url.Values) []string {
 	isPG := strings.Contains(action, "PlacementGroup")
 
 	var refs []string
 
-	for k, vs := range vals {
-		if strings.HasPrefix(k, "Filter.") || len(vs) == 0 {
+	for _, k := range slices.Sorted(maps.Keys(vals)) {
+		vs := vals[k]
+		if isPayloadKey(k) || len(vs) == 0 {
 			continue
 		}
 
-		v := vs[0]
+		v, base := vs[0], paramIndexSuffix.ReplaceAllString(k, "")
 
 		switch {
-		case k == paramKeyName || strings.HasPrefix(k, "KeyName."):
+		case base == paramKeyName || strings.HasSuffix(base, "."+paramKeyName):
 			refs = append(refs, keyNamePrefix+v)
-		case k == paramLTName:
+		case strings.HasSuffix(base, paramLTName):
 			refs = append(refs, ltNamePrefix+v)
-		case isPG && (k == paramGroup || strings.HasPrefix(k, paramGroup+".")):
+		case isPG && base == paramGroup:
 			refs = append(refs, pgNamePrefix+v)
 		default:
 			if _, ok := scopedCodeFor(v); ok {
@@ -171,19 +250,93 @@ func (h *Handler) recordOwnership(action string, vals url.Values, resp any) {
 	}
 
 	if kinds, ok := scopedCreates()[action]; ok && caller != "" {
-		s.ClaimResources(caller, mintedIDs(kinds, vals, resp))
+		ids := mintedIDs(kinds, vals, resp)
+		s.ClaimResources(caller, ids)
+
+		for _, id := range ids {
+			if strings.HasPrefix(id, prefixVPC) && !strings.HasPrefix(id, prefixVPCE) {
+				s.ClaimVPCResources(caller, id)
+			}
+		}
 
 		return
 	}
 
-	if strings.HasPrefix(action, "Delete") || strings.HasPrefix(action, "Release") {
-		s.ReleaseResources(requestRefs(action, vals))
+	if released := releasedIDs(action, vals, resp); len(released) > 0 {
+		s.ReleaseResources(released)
 	}
+}
+
+// releasedIDs lists the owner entries a successful delete or release frees: only ids of the kind the action removes.
+func releasedIDs(action string, vals url.Values, resp any) []string {
+	kinds := deleteKinds(action)
+	if len(kinds) == 0 {
+		return nil
+	}
+
+	var out []string
+
+	for _, r := range requestRefs(action, vals) {
+		if refMatchesKinds(r, kinds) {
+			out = append(out, r)
+		}
+	}
+
+	walkStrings(reflect.ValueOf(resp), func(sv reflect.Value) {
+		if v := sv.String(); refMatchesKinds(v, kinds) {
+			out = append(out, v)
+		}
+	})
+
+	if lt, ok := resp.(*deleteLaunchTemplateResponse); ok && lt.LaunchTemplate.Name != "" {
+		out = append(out, ltNamePrefix+lt.LaunchTemplate.Name)
+	}
+
+	return out
+}
+
+func refMatchesKinds(ref string, kinds []string) bool {
+	for _, k := range kinds {
+		if strings.HasPrefix(ref, k) ||
+			(k == keyPairIDPrefix && strings.HasPrefix(ref, keyNamePrefix)) ||
+			(k == prefixLT && strings.HasPrefix(ref, ltNamePrefix)) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// deleteKinds maps a Delete or Release action to the id kinds its matching create or allocate action mints.
+func deleteKinds(action string) []string {
+	base, ok := strings.CutPrefix(action, "Delete")
+	verb := "Create"
+
+	if !ok {
+		if base, ok = strings.CutPrefix(action, "Release"); !ok {
+			return nil
+		}
+
+		verb = "Allocate"
+	}
+
+	for _, name := range []string{base, strings.TrimSuffix(base, "s")} {
+		if kinds, found := scopedCreates()[verb+name]; found {
+			return kinds
+		}
+	}
+
+	return nil
 }
 
 func mintedIDs(kinds []string, vals url.Values, resp any) []string {
 	requested := map[string]bool{}
-	for _, vs := range vals {
+
+	for k, vs := range vals {
+		if isPayloadKey(k) {
+			continue
+		}
+
 		for _, v := range vs {
 			requested[v] = true
 		}
@@ -259,16 +412,17 @@ func walkStrings(v reflect.Value, visit func(reflect.Value)) {
 // scopeResponse drops the Describe entries another account owns.
 func (h *Handler) scopeResponse(action string, vals url.Values, resp any) {
 	caller, s := callerOf(vals), h.accountScope()
-	if caller == "" || s == nil || !s.HasResourceOwners() || !strings.HasPrefix(action, "Describe") || resp == nil {
+	if caller == "" || s == nil || !strings.HasPrefix(action, "Describe") || resp == nil {
 		return
 	}
 
 	var candidates []string
 
 	byName := strings.Contains(action, "PlacementGroup")
+	withInstances := scopesInstanceRefs(action)
 	root := reflect.ValueOf(resp)
 	walkStrings(root, func(sv reflect.Value) {
-		if _, ok := scopedCodeFor(sv.String()); ok {
+		if _, ok := scopedCodeFor(sv.String()); ok || (withInstances && isInstanceOrVolumeID(sv.String())) {
 			candidates = append(candidates, sv.String())
 		}
 
@@ -291,6 +445,17 @@ func (h *Handler) scopeResponse(action string, vals url.Values, resp any) {
 	filterForeign(root, foreign)
 }
 
+const instanceRefActions = " DescribeTags DescribeInstanceStatus DescribeVolumeStatus DescribeVolumesModifications " +
+	"DescribeInstanceCreditSpecifications "
+
+func scopesInstanceRefs(action string) bool {
+	return strings.Contains(instanceRefActions, " "+action+" ")
+}
+
+func isInstanceOrVolumeID(v string) bool {
+	return strings.HasPrefix(v, "i-") || strings.HasPrefix(v, "vol-")
+}
+
 func ownsForeign(v reflect.Value, foreign map[string]bool) bool {
 	for v.Kind() == reflect.Pointer && !v.IsNil() {
 		v = v.Elem()
@@ -302,12 +467,17 @@ func ownsForeign(v reflect.Value, foreign map[string]bool) bool {
 
 	for i := range v.NumField() {
 		f := v.Field(i)
-		if f.Kind() == reflect.String && v.Type().Field(i).IsExported() && foreign[f.String()] {
+		sf := v.Type().Field(i)
+		if f.Kind() == reflect.String && sf.IsExported() && !isPayloadField(sf.Name) && foreign[f.String()] {
 			return true
 		}
 	}
 
 	return false
+}
+
+func isPayloadField(name string) bool {
+	return name == "Value" || name == "Key" || name == "Description"
 }
 
 func filterForeign(v reflect.Value, foreign map[string]bool) {
