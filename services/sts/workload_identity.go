@@ -106,6 +106,29 @@ type WorkloadIdentityLookup interface {
 	WorkloadJWTKeys(providerArn string) ([]WorkloadJWTKey, error)
 }
 
+// OrganizationMembership is an optional capability of a WorkloadIdentityLookup that answers organization membership.
+type OrganizationMembership interface {
+	// SameOrganization reports whether both accounts are active members of one organization.
+	SameOrganization(accountA, accountB string) bool
+}
+
+// checkTemplateAccess admits the owner, and for ORGANIZATION templates any account of the owner's organization.
+func checkTemplateAccess(wl WorkloadIdentityLookup, tpl *WorkloadTemplate, source string) error {
+	if tpl.OwnerAccountID == source {
+		return nil
+	}
+
+	if tpl.ResourceScope == workloadScopeOrg {
+		if m, ok := wl.(OrganizationMembership); ok && m.SameOrganization(tpl.OwnerAccountID, source) {
+			return nil
+		}
+
+		return fmt.Errorf("%w: the source account is not in the organization of the template", ErrAccessDenied)
+	}
+
+	return fmt.Errorf("%w: the source account does not own the template", ErrAccessDenied)
+}
+
 // CertificateIssuer issues X.509-SVIDs from the Private CA of a provider signer.
 type CertificateIssuer interface {
 	// IssueWorkloadCertificate signs csrPEM with the CA in region; ErrWorkloadCANotFound when none exists there.
@@ -376,8 +399,8 @@ func (b *InMemoryBackend) IssueWorkloadIdentityContext(
 		return nil, fmt.Errorf("%w: the workload identity template does not exist", ErrAccessDenied)
 	}
 
-	if tpl.ResourceScope != workloadScopeOrg && tpl.OwnerAccountID != in.SourceAccount {
-		return nil, fmt.Errorf("%w: the source account does not own the template", ErrAccessDenied)
+	if err = checkTemplateAccess(wl, tpl, in.SourceAccount); err != nil {
+		return nil, err
 	}
 
 	if err = b.checkAttestationPolicy(tpl, servicePrincipal, in, values); err != nil {

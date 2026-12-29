@@ -68,10 +68,14 @@ type StoredBucket struct {
 	// OwnerAccountID is the account that called CreateBucket (awsmeta.Account
 	// at creation time). Requester-Pays enforcement exempts this account from
 	// the x-amz-request-payer header requirement (services/s3/requester_pays.go).
-	OwnerAccountID    string      `json:"ownerAccountID,omitempty"`
-	Tags              []types.Tag `json:"tags,omitempty"`
-	DeletePending     bool        `json:"deletePending,omitempty"`
-	IsDirectoryBucket bool        `json:"isDirectoryBucket,omitempty"`
+	OwnerAccountID string      `json:"ownerAccountID,omitempty"`
+	Tags           []types.Tag `json:"tags,omitempty"`
+	// MetadataStaleDestinations lists V1 destination tables ("arn|table") whose release failed and is retried.
+	MetadataStaleDestinations []string `json:"metadataStaleDestinations,omitempty"`
+	DeletePending             bool     `json:"deletePending,omitempty"`
+	// MetadataReleasePending marks a deleted bucket whose metadata tables are not yet released.
+	MetadataReleasePending bool `json:"metadataReleasePending,omitempty"`
+	IsDirectoryBucket      bool `json:"isDirectoryBucket,omitempty"`
 	// ObjectLockEnabled records whether CreateBucket was called with
 	// x-amz-bucket-object-lock-enabled: true. Real S3 requires this at bucket
 	// creation before PutObjectLockConfiguration will accept a configuration

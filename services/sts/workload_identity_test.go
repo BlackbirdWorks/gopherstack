@@ -12,6 +12,7 @@ import (
 	"errors"
 	"math/big"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -51,6 +52,7 @@ type workloadFixture struct {
 	caKey    *ecdsa.PrivateKey
 	caPEM    string
 	region   string
+	members  []string
 	jwtKeys  []sts.WorkloadJWTKey
 }
 
@@ -60,6 +62,10 @@ func (f *workloadFixture) WorkloadProvider(arn string) (*sts.WorkloadProvider, e
 	}
 
 	return f.provider, nil
+}
+
+func (f *workloadFixture) SameOrganization(a, b string) bool {
+	return slices.Contains(f.members, a) && slices.Contains(f.members, b)
 }
 
 func (f *workloadFixture) WorkloadTemplate(arn string) (*sts.WorkloadTemplate, error) {
@@ -251,6 +257,20 @@ func TestIssueWorkloadIdentityContext(t *testing.T) {
 			wantCode: "InvalidAttestationDocument",
 		},
 		{name: "policy denies", doc: `{"agent":"other"}`, wantCode: "AccessDenied"},
+		{
+			name: "organization template from a member", doc: wlDoc,
+			mutate: func(f *workloadFixture) {
+				f.template.ResourceScope, f.template.OwnerAccountID = "ORGANIZATION", "111111111111"
+				f.members = []string{"111111111111", wlAccount}
+			},
+		},
+		{
+			name: "organization template from outside", doc: wlDoc, wantCode: "AccessDenied",
+			mutate: func(f *workloadFixture) {
+				f.template.ResourceScope, f.template.OwnerAccountID = "ORGANIZATION", "111111111111"
+				f.members = []string{"111111111111"}
+			},
+		},
 		{
 			name: "no policy", doc: wlDoc, wantCode: "AccessDenied",
 			mutate: func(f *workloadFixture) { f.template.AttestationPolicy = "" },

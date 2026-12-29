@@ -152,9 +152,28 @@ func initialVersioning(objectLock bool) types.BucketVersioningStatus {
 }
 
 func (b *InMemoryBackend) DeleteBucket(
-	_ context.Context,
+	ctx context.Context,
 	input *s3.DeleteBucketInput,
 ) (*s3.DeleteBucketOutput, error) {
+	out, pending, err := b.markBucketDeleted(input)
+	if err != nil {
+		return nil, err
+	}
+
+	if pending != nil {
+		if err = b.releasePendingMetadata(ctx, pending); err != nil {
+			return nil, err
+		}
+	}
+
+	return out, nil
+}
+
+// markBucketDeleted flags the bucket for removal; pending is the bucket instance whose metadata tables still
+// need releasing, so a retry or the janitor finishes the same cleanup.
+func (b *InMemoryBackend) markBucketDeleted(
+	input *s3.DeleteBucketInput,
+) (*s3.DeleteBucketOutput, *StoredBucket, error) {
 	bucketName := *input.Bucket
 
 	b.mu.Lock("DeleteBucket")
@@ -164,12 +183,20 @@ func (b *InMemoryBackend) DeleteBucket(
 	// that idempotent deletes can be detected without a region scan.
 	bucket, ok := b.buckets.Get(bucketName)
 	if !ok {
-		return nil, ErrNoSuchBucket
+		return nil, nil, ErrNoSuchBucket
 	}
 
 	// If already pending deletion, return success (idempotent).
 	if bucket.DeletePending {
-		return &s3.DeleteBucketOutput{}, nil
+		bucket.mu.RLock("DeleteBucket")
+		retry := bucket.MetadataReleasePending
+		bucket.mu.RUnlock()
+
+		if retry {
+			return &s3.DeleteBucketOutput{}, bucket, nil
+		}
+
+		return &s3.DeleteBucketOutput{}, nil, nil
 	}
 
 	// Real S3 refuses to delete a bucket that still has content: any object,
@@ -183,7 +210,7 @@ func (b *InMemoryBackend) DeleteBucket(
 	bucket.mu.RUnlock()
 
 	if hasObjects {
-		return nil, ErrBucketNotEmpty
+		return nil, nil, ErrBucketNotEmpty
 	}
 
 	// In-progress (incomplete) multipart uploads also block deletion in real
@@ -191,14 +218,24 @@ func (b *InMemoryBackend) DeleteBucket(
 	// well-documented gotcha where DeleteBucket fails with BucketNotEmpty
 	// despite the bucket looking empty until the uploads are aborted.
 	if len(b.uploadsByBucket.Get(bucketName)) > 0 {
-		return nil, ErrBucketNotEmpty
+		return nil, nil, ErrBucketNotEmpty
 	}
 
 	// Mark bucket as pending — the Janitor will remove it (it is already
 	// empty, so this completes on the next sweep tick without draining).
 	bucket.DeletePending = true
 
-	return &s3.DeleteBucketOutput{}, nil
+	bucket.mu.Lock("DeleteBucket")
+	defer bucket.mu.Unlock()
+
+	if b.metadataTables != nil && (bucket.MetadataConfig != "" ||
+		bucket.MetadataTableConfig != "" || len(bucket.MetadataStaleDestinations) > 0) {
+		bucket.MetadataReleasePending = true
+
+		return &s3.DeleteBucketOutput{}, bucket, nil
+	}
+
+	return &s3.DeleteBucketOutput{}, nil, nil
 }
 
 func (b *InMemoryBackend) HeadBucket(

@@ -268,6 +268,8 @@ func (b *InMemoryBackend) issueCredentials(
 		TransitiveTagKeys: input.TransitiveTagKeys,
 		Expiration:        expiration,
 		IsAssumedRole:     true,
+		SessionPolicies:   inlineSessionPolicies(input.Policy),
+		SessionPolicyArns: append([]string(nil), input.PolicyArns...),
 	}
 	if input.redeemed != nil {
 		session.WorkloadIdentity = input.redeemed.identity
