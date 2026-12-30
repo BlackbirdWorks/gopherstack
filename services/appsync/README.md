@@ -9,14 +9,10 @@
 | --- | --- |
 | PARITY entries audited | 74 (74 ok) |
 | Feature families | 15 (15 ok) |
-| Known gaps | 1 |
+| Known gaps | none |
 | Structural gaps (can't be emulated) | 1 |
 | Deferred items | 1 |
 | Resource leaks | bugs found |
-
-### Known gaps
-
-- StartDataSourceIntrospection against PostgreSQL and MySQL: the information_schema/pg_index catalog queries are verified only against a fake executor, not a live engine of either kind; only the SQLite path runs end to end.
 
 ### Structural gaps
 

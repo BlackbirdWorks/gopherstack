@@ -44,7 +44,9 @@ func (b *InMemoryBackend) GetStackPolicy(nameOrID string) (string, error) {
 // Must be called with b.mu already held, before stack.TemplateBody is
 // overwritten with newTemplateBody -- computeChanges diffs the stack's
 // current (pre-update) template against the proposed one.
-func (b *InMemoryBackend) checkStackPolicy(stack *Stack, newTemplateBody string, opts StackOptions) error {
+func (b *InMemoryBackend) checkStackPolicy(
+	stack *Stack, newTemplateBody string, params []Parameter, opts StackOptions,
+) error {
 	policy := b.stackPolicies[stack.StackID]
 	if opts.StackPolicyDuringUpdateBody != "" {
 		policy = opts.StackPolicyDuringUpdateBody
@@ -53,22 +55,31 @@ func (b *InMemoryBackend) checkStackPolicy(stack *Stack, newTemplateBody string,
 		return nil
 	}
 
-	for _, change := range b.computeChanges(newTemplateBody, stack, nil) {
-		action, gated := stackPolicyActionForChange(change.ResourceChange)
-		if !gated {
+	changes := b.computeChanges(newTemplateBody, stack, params)
+	gated := make([]ResourceChange, 0, len(changes))
+
+	for _, c := range changes {
+		gated = append(gated, c.ResourceChange)
+	}
+
+	resolved := resolvedUpdateParams(newTemplateBody, params)
+	gated = append(gated, stackPolicyDependentChanges(changes, newTemplateBody, resolved)...)
+
+	for _, rc := range gated {
+		action, ok := stackPolicyActionForChange(rc)
+		if !ok {
 			continue
 		}
 
-		allowed, err := evaluateStackPolicy(
-			policy, change.ResourceChange.LogicalID, change.ResourceChange.ResourceType, action,
-		)
+		allowed, err := evaluateStackPolicy(policy, rc.LogicalID, rc.ResourceType, action)
 		if err != nil {
 			return fmt.Errorf("stack policy for %s: %w", stack.StackName, err)
 		}
+
 		if !allowed {
 			return fmt.Errorf(
 				"%w: %s on resource %s is denied by the stack policy for %s",
-				ErrStackPolicyDenied, action, change.ResourceChange.LogicalID, stack.StackName,
+				ErrStackPolicyDenied, action, rc.LogicalID, stack.StackName,
 			)
 		}
 	}
@@ -84,4 +95,13 @@ func validateStackPolicyBody(policy string) error {
 	_, err := parseStackPolicyDocument(policy)
 
 	return err
+}
+
+func resolvedUpdateParams(templateBody string, params []Parameter) map[string]string {
+	tmpl, err := ParseTemplate(templateBody)
+	if err != nil {
+		return nil
+	}
+
+	return ResolveParameters(tmpl, params)
 }

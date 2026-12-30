@@ -172,7 +172,7 @@ func (b *InMemoryBackend) DeleteBucketPolicy(bucketName string) error {
 // GetBucketTagging returns tags for an Outposts bucket. A bucket that has
 // never had PutBucketTagging called on it (or had DeleteBucketTagging
 // called since) has no tag set at all, not an empty one -- the real op
-// documents this as its own error (NoSuchTagSetError), not a success with
+// reports this as its own error (NoSuchTagSet), not a success with
 // zero tags.
 func (b *InMemoryBackend) GetBucketTagging(bucketName string) (TagSet, error) {
 	b.mu.RLock("GetBucketTagging")

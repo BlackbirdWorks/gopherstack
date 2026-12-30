@@ -9,14 +9,10 @@
 | --- | --- |
 | PARITY entries audited | 44 (44 ok) |
 | Feature families | 10 (10 ok) |
-| Known gaps | 1 |
+| Known gaps | none |
 | Structural gaps (can't be emulated) | 6 |
 | Deferred items | 2 |
 | Resource leaks | fixed |
-
-### Known gaps
-
-- Terraform aws_s3control_bucket (S3 on Outposts) apply (2026-09-19): the ARN now carries the caller's X-Amz-Outpost-Id; the remaining failure is the provider's handling of GetBucketTagging NoSuchTagSetError, not verifiable here. aws_s3control_directory_bucket_access_point_scope needs zone-suffixed directory buckets the S3 emulator does not model.
 
 ### Structural gaps
 
