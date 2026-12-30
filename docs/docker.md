@@ -1,11 +1,27 @@
 # Docker and Compose
 
+Run Gopherstack in a container with a single `docker run` command or manage it alongside your services in Docker Compose.
+
 ```bash
 docker run --rm -p 8000:8000 ghcr.io/blackbirdworks/gopherstack:latest
 curl http://localhost:8000/_gopherstack/health     # {"status":"ok",...}
 ```
 
-Image: `ghcr.io/blackbirdworks/gopherstack` (`latest` and release tags). Exposed ports: `8000` (AWS API, dashboard) and `10000-10003`, `10006`, `8081` (Azure emulators). For Testcontainers modules see [Testcontainers](testcontainers.md).
+Image: `ghcr.io/blackbirdworks/gopherstack` (`latest` and release tags). For Testcontainers modules see [Testcontainers](testcontainers.md).
+
+## Ports
+
+Publish only the ports for the clouds you use (for example `-p 10000:10000 -p 4443:4443 -p 8150:8150`):
+
+| Cloud / protocol | Ports |
+| --- | --- |
+| AWS API & dashboard | `8000` |
+| IoT MQTT broker | `1883` |
+| Azure emulators | `10000-10014`, `8081` (Blob `10000`, Queue `10001`, Table `10002`, Cosmos `8081`) |
+| GCP emulators | `4443`, `8080`, `8085-8087`, `8123-8126`, `8128`, `8130-8148`, `9050` (Storage `4443`, Firestore `8080`, Pub/Sub `8085`) |
+| OCI emulators | `8150-8171` (Object Storage `8150`) |
+
+The container image `EXPOSE`s `8000`, `1883`, `10000-10003`, `10006`, `10010`, and `8081` by default; publish additional Azure, GCP, or OCI ports explicitly with `-p` or Compose `ports:`. See [Configuration](configuration.md) for port flags and env vars.
 
 ## Compose
 
