@@ -165,6 +165,10 @@ func validatePropertySchemas(tmpl *Template, schemas propertySchemas) error {
 			return templateFormatErr("Encountered unsupported property %s", unknown[0])
 		}
 
+		if tables, nested := embeddedNestedSchemas()[res.Type]; nested && len(mismatched) == 0 {
+			mismatched = nestedPropertyIssues(tables, res.Properties)
+		}
+
 		if len(mismatched) > 0 {
 			return fmt.Errorf("%w: Properties validation failed for resource %s with message:\n%s",
 				ErrPropertyValidation, id, strings.Join(mismatched, "\n"))

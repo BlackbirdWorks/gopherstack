@@ -19,9 +19,11 @@ import (
 )
 
 type propertySpec struct {
-	PrimitiveType string `json:"PrimitiveType"`
-	Type          string `json:"Type"`
-	Required      bool   `json:"Required"`
+	PrimitiveType     string `json:"PrimitiveType"`
+	Type              string `json:"Type"`
+	ItemType          string `json:"ItemType"`
+	PrimitiveItemType string `json:"PrimitiveItemType"`
+	Required          bool   `json:"Required"`
 }
 
 type resourceTypeSpec struct {
@@ -30,6 +32,7 @@ type resourceTypeSpec struct {
 
 type resourceSpec struct {
 	ResourceTypes map[string]resourceTypeSpec `json:"ResourceTypes"`
+	PropertyTypes map[string]resourceTypeSpec `json:"PropertyTypes"`
 }
 
 func main() {
@@ -37,6 +40,7 @@ func main() {
 	typesPath := flag.String("types", "", "JSON array of resource types to include")
 	outPath := flag.String("out", "", "output schema JSON")
 	reqPath := flag.String("required-out", "", "output required-properties JSON (optional)")
+	nestedPath := flag.String("nested-out", "", "output nested property type schema JSON (optional)")
 	flag.Parse()
 
 	if *specPath == "" || *typesPath == "" || *outPath == "" {
@@ -44,7 +48,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err := run(*specPath, *typesPath, *outPath, *reqPath); err != nil {
+	if err := run(*specPath, *typesPath, *outPath, *reqPath, *nestedPath); err != nil {
 		fmt.Fprintln(os.Stderr, "cfnpropgen:", err)
 		os.Exit(1)
 	}
@@ -59,7 +63,7 @@ func readJSON(path string, v any) error {
 	return json.Unmarshal(data, v, jsonx.V1())
 }
 
-func run(specPath, typesPath, outPath, reqPath string) error {
+func run(specPath, typesPath, outPath, reqPath, nestedPath string) error {
 	var spec resourceSpec
 	if err := readJSON(specPath, &spec); err != nil {
 		return fmt.Errorf("load spec: %w", err)
@@ -82,6 +86,17 @@ func run(specPath, typesPath, outPath, reqPath string) error {
 
 	if err = os.WriteFile(outPath, append(out, '\n'), 0o600); err != nil {
 		return err
+	}
+
+	if nestedPath != "" {
+		nested, nerr := json.Marshal(buildNested(&spec, types), jsonx.V1())
+		if nerr != nil {
+			return fmt.Errorf("render nested: %w", nerr)
+		}
+
+		if err = os.WriteFile(nestedPath, append(nested, '\n'), 0o600); err != nil {
+			return err
+		}
 	}
 
 	if reqPath == "" {
@@ -168,17 +183,120 @@ func kindOf(ps propertySpec) string {
 	case "Boolean":
 		return "boolean"
 	case "Json":
-		return "any"
+		return kindAnyName
 	}
 
 	switch ps.Type {
-	case "List":
+	case typeList:
 		return "list"
-	case "Map":
+	case typeMap:
 		return "map"
 	case "":
-		return "any"
+		return kindAnyName
 	}
 
 	return "map"
+}
+
+const (
+	kindAnyName = "any"
+	typeList    = "List"
+	typeMap     = "Map"
+)
+
+// buildNested maps each type to its property-type tables: "" holds the
+// resource's own properties and every other key a nested property type. A
+// property value is a kind ("string", "number", "boolean", "any"), "@Type" for
+// a nested object, "[x]" for a list and "{x}" for a map of x; a trailing "!"
+// marks it required.
+func buildNested(spec *resourceSpec, types []string) map[string]map[string]map[string]string {
+	out := map[string]map[string]map[string]string{}
+
+	for _, name := range types {
+		rt, ok := spec.ResourceTypes[name]
+		if !ok || len(rt.Properties) == 0 {
+			continue
+		}
+
+		tables := map[string]map[string]string{"": encodeProps(rt.Properties)}
+
+		pending := nestedRefs(rt.Properties, nil)
+		for len(pending) > 0 {
+			ref := pending[0]
+			pending = pending[1:]
+
+			if _, done := tables[ref]; done {
+				continue
+			}
+
+			pt, found := spec.PropertyTypes[name+"."+ref]
+			if !found {
+				pt, found = spec.PropertyTypes[ref]
+			}
+
+			if !found {
+				continue
+			}
+
+			tables[ref] = encodeProps(pt.Properties)
+			pending = nestedRefs(pt.Properties, pending)
+		}
+
+		out[name] = tables
+	}
+
+	return out
+}
+
+func nestedRefs(props map[string]propertySpec, acc []string) []string {
+	for _, ps := range props {
+		switch {
+		case ps.ItemType != "":
+			acc = append(acc, ps.ItemType)
+		case ps.PrimitiveType == "" && ps.Type != "" && ps.Type != typeList && ps.Type != typeMap:
+			acc = append(acc, ps.Type)
+		}
+	}
+
+	slices.Sort(acc)
+
+	return slices.Compact(acc)
+}
+
+func encodeProps(props map[string]propertySpec) map[string]string {
+	out := make(map[string]string, len(props))
+
+	for name, ps := range props {
+		enc := encodeProp(ps)
+		if ps.Required {
+			enc += "!"
+		}
+
+		out[name] = enc
+	}
+
+	return out
+}
+
+func encodeProp(ps propertySpec) string {
+	item := func() string {
+		if ps.ItemType != "" {
+			return "@" + ps.ItemType
+		}
+
+		return kindOf(propertySpec{PrimitiveType: ps.PrimitiveItemType})
+	}
+
+	switch {
+	case ps.PrimitiveType != "":
+		return kindOf(ps)
+	case ps.Type == typeList:
+		return "[" + item() + "]"
+	case ps.Type == typeMap:
+		return "{" + item() + "}"
+	case ps.Type != "":
+		return "@" + ps.Type
+	}
+
+	return kindAnyName
 }

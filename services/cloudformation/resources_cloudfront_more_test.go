@@ -55,7 +55,9 @@ func testCFOriginRequestPolicy(t *testing.T) {
 "Resources": {
   "ORP": {
     "Type": "AWS::CloudFront::OriginRequestPolicy",
-    "Properties": {"OriginRequestPolicyConfig": {"Name": "my-orp", "Comment": "test"}}
+    "Properties": {"OriginRequestPolicyConfig": {"Name": "my-orp", "Comment": "test",
+      "CookiesConfig": {"CookieBehavior": "none"}, "HeadersConfig": {"HeaderBehavior": "none"},
+      "QueryStringsConfig": {"QueryStringBehavior": "none"}}}
   }
 },
 "Outputs": {
@@ -163,7 +165,7 @@ func testCFOAI(t *testing.T) {
 "Resources": {
   "OAI": {
     "Type": "AWS::CloudFront::CloudFrontOriginAccessIdentity",
-    "Properties": {"CloudFrontOriginAccessIdentityConfig": {"Comment": "my oai", "CallerReference": "oai-ref"}}
+    "Properties": {"CloudFrontOriginAccessIdentityConfig": {"Comment": "my oai"}}
   }
 },
 "Outputs": {

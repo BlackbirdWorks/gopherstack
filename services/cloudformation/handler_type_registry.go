@@ -13,6 +13,7 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/arn"
+	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/config"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 )
@@ -698,7 +699,13 @@ type loggingConfigXML struct {
 }
 
 func (h *Handler) describeTypeFromRegistry(form url.Values, c *echo.Context) (bool, error) {
-	details, err := h.Backend.DescribeType(form.Get("TypeName"), form.Get("Arn"), form.Get("VersionId"))
+	caller := awsmeta.Account(c.Request().Context())
+
+	details, err := h.Backend.DescribeTypeAs(caller, form.Get("TypeName"), form.Get("Arn"), form.Get("VersionId"))
+	if errors.Is(err, ErrTypeNotShared) {
+		return true, h.xmlError(c, "TypeNotFoundException", err.Error())
+	}
+
 	if err == nil {
 		type typeDetailXML struct {
 			AutoUpdate       *bool             `xml:"AutoUpdate,omitempty"`

@@ -32,11 +32,12 @@ type CreateChangeSetOptions struct {
 	ResourceTypes         []string
 	NotificationARNs      []string
 	DisableValidation     bool
+	IncludeNestedStacks   bool
 }
 
 // CreateChangeSet creates a change set for a stack.
 func (b *InMemoryBackend) CreateChangeSet(
-	_ context.Context,
+	ctx context.Context,
 	stackName, changeSetName, templateBody, description string,
 	params []Parameter,
 	capabilities []string,
@@ -95,12 +96,13 @@ func (b *InMemoryBackend) CreateChangeSet(
 		NotificationARNs:      opts.NotificationARNs,
 		RoleARN:               opts.RoleARN,
 		RollbackConfiguration: opts.RollbackConfiguration,
+		IncludeNestedStacks:   opts.IncludeNestedStacks,
 	}
 
 	if _, perr := ParseTemplate(templateBody); perr != nil && templateBody != "" {
-		cs.Status = "FAILED"
+		cs.Status = cfnStatusFailed
 		cs.StatusReason = perr.Error()
-		cs.ExecutionStatus = "UNAVAILABLE"
+		cs.ExecutionStatus = executionStatusUnavailable
 		b.changeSets[stackName][changeSetName] = cs
 
 		return cs, nil
@@ -112,14 +114,25 @@ func (b *InMemoryBackend) CreateChangeSet(
 
 	cs.Changes = b.computeChanges(templateBody, stack, params)
 
+	if opts.IncludeNestedStacks {
+		if err := b.createNestedChangeSetsLocked(ctx, cs, stack, 0); err != nil {
+			cs.Status = cfnStatusFailed
+			cs.StatusReason = err.Error()
+			cs.ExecutionStatus = executionStatusUnavailable
+			b.changeSets[stackName][changeSetName] = cs
+
+			return cs, nil
+		}
+	}
+
 	// AWS marks a change set with no actual changes as FAILED / UNAVAILABLE so
 	// it cannot be executed; only a change set that contains changes is
 	// AVAILABLE for execution.
 	if len(cs.Changes) == 0 {
-		cs.Status = "FAILED"
+		cs.Status = cfnStatusFailed
 		cs.StatusReason = "The submitted information didn't contain changes. " +
 			"Submit different information to create a change set."
-		cs.ExecutionStatus = "UNAVAILABLE"
+		cs.ExecutionStatus = executionStatusUnavailable
 	}
 
 	b.changeSets[stackName][changeSetName] = cs
@@ -279,7 +292,18 @@ func (b *InMemoryBackend) ExecuteChangeSet(
 				ErrChangeSetNotExecutable, changeSetName, cs.ExecutionStatus,
 			)
 		}
+		if cs.ParentChangeSetID != "" {
+			return fmt.Errorf(
+				"%w: ChangeSet [%s] is a nested change set; execute its root change set",
+				ErrChangeSetNotExecutable, changeSetName,
+			)
+		}
+
 		cs.ExecutionStatus = executionStatusInProgress
+
+		for _, nested := range b.nestedChangeSetsLocked(cs.ChangeSetID) {
+			nested.ExecutionStatus = executionStatusInProgress
+		}
 
 		return nil
 	}()
@@ -340,6 +364,7 @@ func (b *InMemoryBackend) DeleteChangeSet(stackName, changeSetName string) error
 		return ErrChangeSetNotFound
 	}
 	delete(b.changeSets[stackName], changeSetName)
+	b.deleteNestedChangeSetsLocked(cs.ChangeSetID)
 
 	return nil
 }
@@ -364,6 +389,10 @@ func (b *InMemoryBackend) ListChangeSets(
 			ExecutionStatus: cs.ExecutionStatus,
 			CreationTime:    cs.CreationTime,
 			Description:     cs.Description,
+
+			ParentChangeSetID:   cs.ParentChangeSetID,
+			RootChangeSetID:     cs.RootChangeSetID,
+			IncludeNestedStacks: cs.IncludeNestedStacks,
 		})
 	}
 

@@ -346,6 +346,10 @@ func (b *InMemoryBackend) settleChangeSetsLocked(stack *Stack) {
 	for _, cs := range sets {
 		if cs.ExecutionStatus == executionStatusInProgress {
 			cs.ExecutionStatus = final
+
+			for _, nested := range b.nestedChangeSetsLocked(cs.ChangeSetID) {
+				nested.ExecutionStatus = final
+			}
 		}
 	}
 }

@@ -20,6 +20,10 @@ const (
 	paramTypeVPC    = "AWS::EC2::VPC::Id"
 	paramTypeSubnet = "AWS::EC2::Subnet::Id"
 	paramTypeSG     = "AWS::EC2::SecurityGroup::Id"
+	paramTypeVolume = "AWS::EC2::Volume::Id"
+	paramTypeKey    = "AWS::EC2::KeyPair::KeyName"
+	paramTypeImage  = "AWS::EC2::Image::Id"
+	paramTypeInst   = "AWS::EC2::Instance::Id"
 	tagAttrPrefix   = "Tags."
 	ec2DefaultName  = "default"
 )
@@ -48,6 +52,22 @@ func (s ec2RuleSource) IDs(paramType string) []string {
 		}
 	case paramTypeSG:
 		for _, v := range s.b.DescribeSecurityGroups(nil) {
+			ids = append(ids, v.ID)
+		}
+	case paramTypeVolume:
+		for _, v := range s.b.DescribeVolumes(nil) {
+			ids = append(ids, v.ID)
+		}
+	case paramTypeKey:
+		for _, v := range s.b.DescribeKeyPairs(nil) {
+			ids = append(ids, v.Name)
+		}
+	case paramTypeImage:
+		for _, v := range s.b.DescribeImages() {
+			ids = append(ids, v.ImageID)
+		}
+	case paramTypeInst:
+		for _, v := range s.b.DescribeInstances(nil, "") {
 			ids = append(ids, v.ID)
 		}
 	}

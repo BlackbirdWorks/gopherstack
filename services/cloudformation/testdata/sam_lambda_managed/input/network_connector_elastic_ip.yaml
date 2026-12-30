@@ -1,0 +1,15 @@
+Transform: AWS::Serverless-2016-10-31
+Resources:
+  Nc:
+    Type: AWS::Serverless::NetworkConnector
+    Properties:
+      Name: nc1
+      VpcConfig:
+        SubnetIds: [subnet-1]
+        SecurityGroupIds: [sg-1]
+        NetworkProtocol: DualStack
+        ElasticIpConfiguration:
+          Type: ServiceManaged
+      Tags:
+        t: u
+      PropagateTags: true

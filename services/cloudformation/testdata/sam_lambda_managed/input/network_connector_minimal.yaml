@@ -1,0 +1,10 @@
+Transform: AWS::Serverless-2016-10-31
+Resources:
+  Nc2:
+    Type: AWS::Serverless::NetworkConnector
+    Properties:
+      VpcConfig:
+        SubnetIds: [subnet-1]
+        SecurityGroupIds: [sg-1]
+        NetworkProtocol: IPv4
+      OperatorRole: arn:aws:iam::1:role/x

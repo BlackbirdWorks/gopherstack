@@ -3,6 +3,7 @@ package organizations
 import (
 	"cmp"
 	"slices"
+	"strings"
 )
 
 // maxOUDepth is the maximum depth for organizational units (root=0, OUs=1-5).
@@ -357,6 +358,37 @@ func (b *InMemoryBackend) OrganizationalUnitIDsForAccount(accountID string) ([]s
 	}
 
 	return chain, nil
+}
+
+// OrganizationPathForAccount is the account's aws:PrincipalOrgPaths value: "<org>/<root>/<ou>/.../", outermost first.
+func (b *InMemoryBackend) OrganizationPathForAccount(accountID string) (string, error) {
+	b.mu.RLock("OrganizationPathForAccount")
+	defer b.mu.RUnlock()
+
+	if b.org == nil {
+		return "", ErrOrgNotFound
+	}
+
+	parent, ok := b.accountParent[accountID]
+	if !ok {
+		return "", ErrAccountNotFound
+	}
+
+	var chain []string
+
+	for range maxOUDepth + 1 {
+		next, isOU := b.ouParent[parent]
+		if !isOU {
+			break
+		}
+
+		chain = append(chain, parent)
+		parent = next
+	}
+
+	slices.Reverse(chain)
+
+	return b.org.ID + "/" + parent + "/" + strings.Join(append(chain, ""), "/"), nil
 }
 
 // collectAccountIDsLocked must be called with b.mu held (read or write).

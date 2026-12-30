@@ -1,0 +1,28 @@
+{
+ "Nc2": {
+  "Properties": {
+   "Configuration": {
+    "VpcEgressConfiguration": {
+     "AssociatedComputeResourceTypes": [
+      "MicroVm"
+     ],
+     "NetworkProtocol": "IPv4",
+     "SecurityGroupIds": [
+      "sg-1"
+     ],
+     "SubnetIds": [
+      "subnet-1"
+     ]
+    }
+   },
+   "OperatorRole": "arn:aws:iam::1:role/x",
+   "Tags": [
+    {
+     "Key": "lambda:createdBy",
+     "Value": "SAM"
+    }
+   ]
+  },
+  "Type": "AWS::Lambda::NetworkConnector"
+ }
+}

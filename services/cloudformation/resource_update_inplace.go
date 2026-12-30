@@ -39,6 +39,8 @@ func (rc *ResourceCreator) UpdateInPlace(
 	}
 
 	switch resourceType {
+	case cfnStackType:
+		return true, rc.updateNestedStack(ctx, physicalID, props, params)
 	case resTypeCloudHSMCluster:
 		return true, rc.updateCloudHSMCluster(ctx, physicalID, props, params, physicalIDs)
 	case resTypeOAMSink, resTypeOAMLink:
@@ -62,6 +64,25 @@ func (rc *ResourceCreator) UpdateInPlace(
 	}
 
 	return false, nil
+}
+
+func (rc *ResourceCreator) updateNestedStack(
+	ctx context.Context, stackID string, props map[string]any, params map[string]string,
+) error {
+	if rc.nestedStackCreator == nil {
+		return nil
+	}
+
+	templateURL, _ := props["TemplateURL"].(string)
+	templateBody, _ := props["TemplateBody"].(string)
+
+	return rc.nestedStackCreator.UpdateNestedStack(
+		ctx,
+		stackID,
+		templateURL,
+		templateBody,
+		resolveNestedParams(props, params),
+	)
 }
 
 func (rc *ResourceCreator) updateLambdaFunction(

@@ -1,0 +1,27 @@
+{
+ "Cp": {
+  "Condition": "Enabled",
+  "DeletionPolicy": "Retain",
+  "Properties": {
+   "CapacityProviderScalingConfig": {
+    "MaxVCpuCount": 4,
+    "ScalingMode": "Auto"
+   },
+   "PermissionsConfig": {
+    "CapacityProviderOperatorRoleArn": "arn:aws:iam::123456789012:role/op"
+   },
+   "Tags": [
+    {
+     "Key": "lambda:createdBy",
+     "Value": "SAM"
+    }
+   ],
+   "VpcConfig": {
+    "SubnetIds": [
+     "subnet-1"
+    ]
+   }
+  },
+  "Type": "AWS::Lambda::CapacityProvider"
+ }
+}

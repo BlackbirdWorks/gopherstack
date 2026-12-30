@@ -65,6 +65,26 @@ func TestRules_AWSSpecificParameterTypes(t *testing.T) {
 			assert: `{"Fn::Contains":[{"Fn::RefAll":"AWS::EC2::SecurityGroup::Id"},"{sg}"]}`,
 			ptype:  "String",
 		},
+		{
+			name:   "ref_all_volumes_contains_created",
+			assert: `{"Fn::Contains":[{"Fn::RefAll":"AWS::EC2::Volume::Id"},"{volume}"]}`,
+			ptype:  "String",
+		},
+		{
+			name:   "ref_all_volumes_misses_other",
+			assert: `{"Fn::Contains":[{"Fn::RefAll":"AWS::EC2::Volume::Id"},"vol-0000000000000000"]}`,
+			ptype:  "String", wantErr: "Rule 'R' assertion failed: bad",
+		},
+		{
+			name:   "ref_all_key_pairs_contains_created",
+			assert: `{"Fn::Contains":[{"Fn::RefAll":"AWS::EC2::KeyPair::KeyName"},"rule-key"]}`,
+			ptype:  "String",
+		},
+		{
+			name:   "value_of_volume_tag",
+			assert: `{"Fn::Equals":[{"Fn::ValueOf":["P","Tags.Team"]},"core"]}`,
+			ptype:  "AWS::EC2::Volume::Id", param: "{volume}",
+		},
 	}
 
 	for _, tc := range cases {
@@ -72,8 +92,14 @@ func TestRules_AWSSpecificParameterTypes(t *testing.T) {
 			t.Parallel()
 
 			backends, client := newManagedTypesTestClient(t)
-			vpc, err := backends.EC2.Backend.CreateVpc("10.9.0.0/16", "default")
+			volume, err := backends.EC2.Backend.CreateVolume("us-east-1a", "gp3", 8, "")
 			require.NoError(t, err)
+			require.NoError(t, backends.EC2.Backend.CreateTags([]string{volume.ID}, map[string]string{"Team": "core"}))
+			_, err = backends.EC2.Backend.CreateKeyPair("rule-key", nil)
+			require.NoError(t, err)
+
+			vpc, vpcErr := backends.EC2.Backend.CreateVpc("10.9.0.0/16", "default")
+			require.NoError(t, vpcErr)
 
 			if tc.deptTag != "" {
 				require.NoError(t, backends.EC2.Backend.CreateTags([]string{vpc.ID},
@@ -93,8 +119,8 @@ func TestRules_AWSSpecificParameterTypes(t *testing.T) {
 
 			require.NotEmpty(t, defaultSG)
 
-			val := map[string]string{"{vpc}": vpc.ID, "{subnet}": sn.ID}[tc.param]
-			assertion := strings.ReplaceAll(tc.assert, "{sg}", defaultSG)
+			val := map[string]string{"{vpc}": vpc.ID, "{subnet}": sn.ID, "{volume}": volume.ID}[tc.param]
+			assertion := strings.ReplaceAll(strings.ReplaceAll(tc.assert, "{sg}", defaultSG), "{volume}", volume.ID)
 			tmpl := fmt.Sprintf(`{"Parameters":{"P":{"Type":%q}},`+
 				`"Rules":{"R":{"Assertions":[{"Assert":%s,"AssertDescription":"bad"}]}},`+
 				`"Resources":{"B":{"Type":"AWS::S3::Bucket"}}}`, tc.ptype, assertion)

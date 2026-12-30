@@ -296,6 +296,10 @@ func (t *samTranslator) translateOne(id string, r map[string]any) error {
 		return t.translateWebSocketAPI(id, r)
 	case samResPrefix + "GraphQLApi":
 		return t.translateGraphQLApi(id, r)
+	case samResPrefix + "CapacityProvider":
+		return t.translateCapacityProvider(id, r)
+	case samResPrefix + "NetworkConnector":
+		return t.translateNetworkConnector(id, r)
 	case samResPrefix + "Api", samResPrefix + "HttpApi", samTypeConnector:
 		return nil
 	}
@@ -334,6 +338,8 @@ var samReplacedTypes = map[string][]string{
 	resTypeDynamoDBTable: {samResPrefix + "SimpleTable"}, samTypeStack: {samResPrefix + "Application"},
 	samTypeUserPool: {samTypeUserPool}, samTypeV1Domain: {samTypeV1Domain},
 	samTypeAppSyncAPI:                  {samResPrefix + "GraphQLApi"},
+	samTypeCapacityProvider:            {samResPrefix + "CapacityProvider"},
+	samTypeNetworkConnector:            {samResPrefix + "NetworkConnector"},
 	samTypeV1Mapping:                   {samTypeV1Mapping},
 	"AWS::StepFunctions::StateMachine": {samResPrefix + "StateMachine"},
 }
