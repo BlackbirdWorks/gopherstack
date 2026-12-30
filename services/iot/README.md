@@ -16,7 +16,7 @@
 
 ### Known gaps
 
-- Jobs and broker authentication: notification de-duplication is not modelled; HTTP-protocol custom authorizers (iotdataplane Publish with x-amz-customauthorizer-name/-signature headers) are not wired because services/iotdataplane/handler_publish.go has no authentication seam and no reference to the iot backend's InvokeAuthorizer (authorizer_invoke.go:121); WebSocket (WSS) authentication is not modelled because the broker serves no WebSocket listener (broker.go).
+- Jobs and broker authentication: notification de-duplication is not modelled; WebSocket (WSS) authentication is not modelled because the broker serves no WebSocket listener (broker.go).
 - $aws/events: CA_CERTIFICATE just-in-time registration (`$aws/events/certificates/registered/<caCertificateId>`) is not produced because the broker does not register an unknown client certificate on connect (a certificate must already be registered and ACTIVE); lifecycle events omit `thingName` and never reset `versionNumber` after an hour offline; connect_failed is published only after the TLS handshake, not for a rejected certificate; registry events omit thing type `propagatingAttributes` (not stored) and publish no JOB `deletion_in_progress`/`cancellation_in_progress` or JOB_EXECUTION `removed`.
 
 ### Structural gaps

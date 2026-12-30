@@ -23,19 +23,55 @@ type roleAccess struct {
 	resource string
 }
 
-// roleAccessFor maps AWS-owned actions to the permission they exercise; ok is false when none is gated.
-func (b *InMemoryBackend) roleAccessFor(region string, a Action) (roleAccess, bool) {
+// roleAccessFor maps AWS-owned actions to the permissions they exercise; ok is false when none is gated.
+func (b *InMemoryBackend) roleAccessFor(region string, a Action) ([]roleAccess, bool) {
 	id := a.ActionTypeID
 	if id.Owner != actionOwnerAWS {
-		return roleAccess{}, false
+		return nil, false
+	}
+
+	if id.Category == actionCategoryDeploy && id.Provider == actionProviderCloudFormation {
+		return cloudFormationAccess(b.accountID, region, a.Configuration), true
 	}
 
 	build, ok := roleAccessBuilders()[id.Category+"/"+id.Provider]
 	if !ok {
-		return roleAccess{}, false
+		return nil, false
 	}
 
-	return build(b.accountID, region, a.Configuration), true
+	return []roleAccess{build(b.accountID, region, a.Configuration)}, true
+}
+
+// cloudFormationAccess is what a Deploy/CloudFormation ActionMode needs from the action role: the stack APIs the
+// mode calls and iam:PassRole on the stack role.
+func cloudFormationAccess(account, region string, cfg map[string]string) []roleAccess {
+	stack := arn.Build("cloudformation", region, account, "stack/"+cfg["StackName"]+"/*")
+
+	var actions []string
+
+	switch cfg["ActionMode"] {
+	case cfnModeCreateUpdate:
+		actions = []string{"CreateStack", "UpdateStack", "DescribeStacks"}
+	case cfnModeReplaceOnFailure:
+		actions = []string{"CreateStack", "UpdateStack", "DescribeStacks", "DeleteStack"}
+	case cfnModeDeleteOnly:
+		actions = []string{"DeleteStack"}
+	case cfnModeChangeSetReplace:
+		actions = []string{"CreateChangeSet", "DeleteChangeSet"}
+	case cfnModeChangeSetExecute:
+		actions = []string{"ExecuteChangeSet"}
+	}
+
+	out := make([]roleAccess, 0, len(actions)+1)
+	for _, a := range actions {
+		out = append(out, roleAccess{"cloudformation:" + a, stack})
+	}
+
+	if passed := cfg["RoleArn"]; passed != "" {
+		out = append(out, roleAccess{"iam:PassRole", passed})
+	}
+
+	return out
 }
 
 type roleAccessBuilder func(account, region string, cfg map[string]string) roleAccess
@@ -91,7 +127,7 @@ func (b *InMemoryBackend) roleDenied(region, pipelineName string, action Action,
 		return false
 	}
 
-	need, gated := b.roleAccessFor(region, action)
+	needs, gated := b.roleAccessFor(region, action)
 	if !gated {
 		return false
 	}
@@ -101,22 +137,26 @@ func (b *InMemoryBackend) roleDenied(region, pipelineName string, action Action,
 		roleArn = b.pipelineOf(region, pipelineName).Declaration.RoleArn
 	}
 
-	err := b.roleAuth.AuthorizeRole(roleauth.PrincipalPipeline, roleArn, need.action, need.resource)
+	for _, need := range needs {
+		err := b.roleAuth.AuthorizeRole(roleauth.PrincipalPipeline, roleArn, need.action, need.resource)
 
-	switch {
-	case err == nil:
-		return false
-	case errors.Is(err, roleauth.ErrNotAssumable):
-		failActionf(
-			ae,
-			failurePermissionError,
-			"CodePipeline is not authorized to perform AssumeRole on role %s",
-			roleArn,
-		)
-	default:
-		failActionf(ae, failurePermissionError, "The provided role %s does not have the %s permission on %s",
-			roleArn, need.action, need.resource)
+		switch {
+		case err == nil:
+			continue
+		case errors.Is(err, roleauth.ErrNotAssumable):
+			failActionf(
+				ae,
+				failurePermissionError,
+				"CodePipeline is not authorized to perform AssumeRole on role %s",
+				roleArn,
+			)
+		default:
+			failActionf(ae, failurePermissionError, "The provided role %s does not have the %s permission on %s",
+				roleArn, need.action, need.resource)
+		}
+
+		return true
 	}
 
-	return true
+	return false
 }

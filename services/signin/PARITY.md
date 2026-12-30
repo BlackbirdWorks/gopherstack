@@ -18,7 +18,7 @@ ops:
   ListResourcePermissionStatements: {wire: ok, errors: ok, state: ok, persist: ok, note: "page.Page tokens, MaxResults, oldest first; empty list when no statements exist"}
 gaps: []
 items_still_open:
-  - "CreateOAuth2TokenWithTokenExchange jwt-bearer Scope: the IAM managed policy ARNs are validated and echoed but not applied as session policies to the issued token (no IAM evaluation exists to scope it)."
+  - "CreateOAuth2TokenWithTokenExchange jwt-bearer Scope: the IAM managed policy ARNs are validated and echoed but not applied as session policies to the issued token (blocker found: the issued bearer token is verified by no other service in this repo, so no request exists to which the session policies could apply)."
   - "IAM / resource-policy evaluation: permission statements are stored and rendered by GetResourcePolicy but never evaluated (out of scope)."
 structural_gaps:
   - "No browser authorize flow or console session: /_gopherstack/signin/authorize is an emulator-only endpoint that mints a code for the calling identity in place of the interactive sign-in page."

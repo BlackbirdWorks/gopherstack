@@ -7,9 +7,11 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/dmsengine"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
@@ -219,6 +221,20 @@ func resolveSecret(
 	return dmsengine.ApplySecret(cfg, secret)
 }
 
+// arnAccountCtx scopes a lookup to the account the run's own ARN names; engine goroutines carry no request account.
+func arnAccountCtx(ctx context.Context, resourceARN, region string) context.Context {
+	const accountIndex = 4
+
+	parts := strings.Split(resourceARN, ":")
+	if len(parts) <= accountIndex || parts[accountIndex] == "" {
+		return ctx
+	}
+
+	return awsmeta.Set(ctx, &awsmeta.Metadata{
+		Account: parts[accountIndex], Region: region, Partition: awsmeta.DefaultPartition,
+	})
+}
+
 func slotName(taskARN string) string {
 	sum := sha256.Sum256([]byte(taskARN))
 
@@ -304,11 +320,13 @@ func (b *InMemoryBackend) runTask(ctx context.Context, run *taskRun, p runParams
 	secrets := b.secrets
 	b.mu.RUnlock()
 
-	if err = resolveSecret(ctx, secrets, p.region, &p.source); err != nil {
+	sctx := arnAccountCtx(ctx, p.taskARN, p.region)
+
+	if err = resolveSecret(sctx, secrets, p.region, &p.source); err != nil {
 		return fail(fmt.Errorf("source endpoint: %w", err))
 	}
 
-	if err = resolveSecret(ctx, secrets, p.region, &p.target); err != nil {
+	if err = resolveSecret(sctx, secrets, p.region, &p.target); err != nil {
 		return fail(fmt.Errorf("target endpoint: %w", err))
 	}
 

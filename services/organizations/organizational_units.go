@@ -440,3 +440,37 @@ func (b *InMemoryBackend) OrganizationIdentity() (string, string, error) {
 
 	return b.org.ID, b.org.MasterAccountID, nil
 }
+
+// AccountsUnder returns the IDs of the accounts directly or indirectly under a root or OU, sorted.
+func (b *InMemoryBackend) AccountsUnder(parentID string) ([]string, error) {
+	b.mu.RLock("AccountsUnder")
+	defer b.mu.RUnlock()
+
+	if b.org == nil {
+		return nil, ErrOrgNotFound
+	}
+
+	if err := b.checkParentLocked(parentID); err != nil {
+		return nil, err
+	}
+
+	var out []string
+
+	queue := []string{parentID}
+	for len(queue) > 0 {
+		id := queue[0]
+		queue = queue[1:]
+
+		for acct := range b.accountChildrenByParent[id] {
+			out = append(out, acct)
+		}
+
+		for _, ouID := range b.ousByParent[id] {
+			queue = append(queue, ouID)
+		}
+	}
+
+	slices.Sort(out)
+
+	return out, nil
+}

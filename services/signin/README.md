@@ -15,7 +15,7 @@
 
 ### Known gaps
 
-- CreateOAuth2TokenWithTokenExchange jwt-bearer Scope: the IAM managed policy ARNs are validated and echoed but not applied as session policies to the issued token (no IAM evaluation exists to scope it).
+- CreateOAuth2TokenWithTokenExchange jwt-bearer Scope: the IAM managed policy ARNs are validated and echoed but not applied as session policies to the issued token (blocker found: the issued bearer token is verified by no other service in this repo, so no request exists to which the session policies could apply).
 - IAM / resource-policy evaluation: permission statements are stored and rendered by GetResourcePolicy but never evaluated (out of scope).
 
 ### Structural gaps

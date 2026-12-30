@@ -231,7 +231,7 @@ Each service links to a page with its audited operations and known gaps, generat
 | [Kinesis Analytics v2](services/kinesisanalyticsv2/README.md) | A | 41 | 1 structural gap; 1 deferred |
 | [Kinesis Data Firehose](services/firehose/README.md) | A | 12 | 4 structural gaps |
 | [Lake Formation](services/lakeformation/README.md) | A | 72 | 4 structural gaps |
-| [Managed Streaming for Kafka](services/kafka/README.md) | A | 73 | 2 gaps; 1 structural gap |
+| [Managed Streaming for Kafka](services/kafka/README.md) | A | 73 | 1 gap; 1 structural gap |
 | [Managed Workflows for Apache Airflow](services/mwaa/README.md) | A | 12 | 1 structural gap; 1 deferred |
 | [OpenSearch](services/opensearch/README.md) | A | 20 | 1 structural gap |
 | [QuickSight](services/quicksight/README.md) | B | 109 | 2 gaps; 7 structural gaps |
@@ -251,7 +251,7 @@ Each service links to a page with its audited operations and known gaps, generat
 | [KMS](services/kms/README.md) | A | 56 | 1 structural gap; 1 deferred |
 | [Macie](services/macie2/README.md) | A | 81 | clean |
 | [Secrets Manager](services/secretsmanager/README.md) | A | 27 | 1 structural gap; 2 deferred |
-| [Security Hub](services/securityhub/README.md) | B | 120 | 1 gap; 4 structural gaps |
+| [Security Hub](services/securityhub/README.md) | B | 120 | 4 structural gaps |
 | [Shield](services/shield/README.md) | A | 36 | 1 structural gap; 1 deferred |
 | [Verified Permissions](services/verifiedpermissions/README.md) | A | 34 | clean |
 | [WAF](services/waf/README.md) | A | 4 | 3 structural gaps |
@@ -316,7 +316,7 @@ Each service links to a page with its audited operations and known gaps, generat
 | [CodeCommit](services/codecommit/README.md) | A | 80 | 1 structural gap |
 | [CodeConnections](services/codeconnections/README.md) | A | 27 | clean |
 | [CodeDeploy](services/codedeploy/README.md) | A | 47 | 3 structural gaps; 1 deferred |
-| [CodePipeline](services/codepipeline/README.md) | A | 22 | 1 gap; 7 structural gaps; 1 deferred |
+| [CodePipeline](services/codepipeline/README.md) | A | 22 | 7 structural gaps; 1 deferred |
 | [CodeStar Connections](services/codestarconnections/README.md) | A | 27 | 2 structural gaps |
 | [Serverless Application Repository](services/serverlessrepo/README.md) | A | 14 | clean |
 | [X-Ray](services/xray/README.md) | A | 38 | 6 structural gaps; 1 deferred |

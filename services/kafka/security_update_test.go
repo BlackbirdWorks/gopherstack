@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -381,4 +382,53 @@ func TestSecurityUpdate_SupersededOperationSettles(t *testing.T) {
 				operationByArn(t, f.backend, first.ClusterOperationArn).OperationState)
 		})
 	}
+}
+
+func dataMountOf(t *testing.T, mounts []string) string {
+	t.Helper()
+
+	for _, m := range mounts {
+		if host, ok := strings.CutSuffix(m, ":/var/lib/kafka/data"); ok {
+			return host
+		}
+	}
+
+	require.Fail(t, "no broker data mount", "%v", mounts)
+
+	return ""
+}
+
+func TestUpdateSecurity_KeepsBrokerData(t *testing.T) {
+	t.Parallel()
+
+	rt := &fakeBrokerRuntime{}
+	f := newBrokerFixture(t, rt, 0)
+	f.ready.Store(true)
+
+	arn := f.create(t, "keep-data")
+	f.awaitState(t, arn, kafka.ClusterStateActive)
+
+	_, err := f.backend.UpdateSecurity(t.Context(), arn, kafka.UpdateSecuritySettings{
+		EncryptionInfo: &kafka.EncryptionInfo{EncryptionInTransit: &kafka.EncryptionInTransit{ClientBroker: "TLS"}},
+	})
+	require.NoError(t, err)
+
+	require.Eventually(t, func() bool { return len(rt.startedSpecs()) == 2 }, 10*time.Second, 10*time.Millisecond)
+
+	specs := rt.startedSpecs()
+	dir := dataMountOf(t, specs[0].Mounts)
+	assert.Equal(t, dir, dataMountOf(t, specs[1].Mounts))
+	assert.Contains(t, specs[1].Env, "KAFKA_LOG_DIRS=/var/lib/kafka/data")
+	assert.DirExists(t, dir)
+
+	rt.mu.Lock()
+	assert.Equal(t, []int{0, 1}, rt.removedBefore, "the new broker starts after the old one stopped")
+	rt.mu.Unlock()
+
+	require.NoError(t, f.backend.DeleteCluster(t.Context(), arn))
+	require.Eventually(t, func() bool {
+		_, statErr := os.Stat(dir)
+
+		return os.IsNotExist(statErr)
+	}, 10*time.Second, 10*time.Millisecond)
 }

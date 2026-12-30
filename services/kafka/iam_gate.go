@@ -79,14 +79,63 @@ func (g *gate) handle(frame []byte) bool {
 
 	r, _ := ruleFor(req)
 	if r.allowed(g.authz, g.cluster) {
-		if md, ok := req.(*kmsg.MetadataRequest); ok && metadataWantsAllTopics(md, version) {
-			return g.forwardSlot(frame, gateSlot{filter: g.metadataFilter(version)})
+		if r.filter != nil {
+			return g.forwardSlot(frame, gateSlot{filter: r.filter(g, version)})
 		}
 
 		return g.forward(frame, r.silent)
 	}
 
+	if r.split != nil {
+		return g.rejectSplit(r, frame, req, corr, version)
+	}
+
 	return g.reject(r, corr, version)
+}
+
+// rejectSplit forwards the topics the principal may use and answers the rest with an authorization error.
+func (g *gate) rejectSplit(r rule, frame []byte, req kmsg.Request, corr uint32, version int16) bool {
+	for _, a := range r.accesses {
+		if a.kind != r.split.kind && !g.authz(iamAuthService+":"+a.action, resourceArn(g.cluster, a.kind, a.name)) {
+			return g.reject(r, corr, version)
+		}
+	}
+
+	allowed := map[string]bool{}
+
+	for _, a := range r.accesses {
+		if a.kind == r.split.kind && g.authz(iamAuthService+":"+a.action, resourceArn(g.cluster, a.kind, a.name)) {
+			allowed[a.name] = true
+		}
+	}
+
+	kept, denied, keptTopics := r.split.apply(func(topic string) bool { return allowed[topic] })
+	if keptTopics == 0 {
+		return g.reject(rule{deny: func() kmsg.Response { return denied }, silent: r.silent}, corr, version)
+	}
+
+	off, err := requestBodyOffset(frame, req.IsFlexible())
+	if err != nil {
+		return false
+	}
+
+	kept.SetVersion(version)
+	trimmed := kept.AppendTo(append([]byte(nil), frame[:off]...))
+
+	if r.silent {
+		return writeFrame(g.up, trimmed) == nil
+	}
+
+	denied.SetVersion(version)
+
+	merge := func(upstream []byte) ([]byte, bool) {
+		resp := kept.ResponseKind()
+		resp.SetVersion(version)
+
+		return rewriteResponse(upstream, resp, func() { r.split.merge(resp, denied) })
+	}
+
+	return g.forwardSlot(trimmed, gateSlot{filter: merge})
 }
 
 // forward sends frame upstream; silent requests (acks=0 produce) get no response.
@@ -177,48 +226,82 @@ func (g *gate) flushLocalsLocked() bool {
 }
 
 // metadataWantsAllTopics reports whether the request lists every topic: null on v1+, empty on v0.
-func metadataWantsAllTopics(r *kmsg.MetadataRequest, version int16) bool {
-	if version == 0 {
+func metadataWantsAllTopics(r *kmsg.MetadataRequest) bool {
+	if r.Version == 0 {
 		return len(r.Topics) == 0
 	}
 
 	return r.Topics == nil
 }
 
-// metadataFilter drops topics the principal may not kafka-cluster:DescribeTopic from an all-topics response.
-func (g *gate) metadataFilter(version int16) func([]byte) ([]byte, bool) {
-	return func(frame []byte) ([]byte, bool) {
-		const corrLen = 4
+// metadataAllTopicsFilter drops topics the principal may not DescribeTopic from an all-topics response.
+func metadataAllTopicsFilter(r *kmsg.MetadataRequest) func(g *gate, version int16) func([]byte) ([]byte, bool) {
+	if !metadataWantsAllTopics(r) {
+		return nil
+	}
 
-		resp := kmsg.NewPtrMetadataResponse()
+	return func(g *gate, version int16) func([]byte) ([]byte, bool) {
+		return func(frame []byte) ([]byte, bool) {
+			resp := kmsg.NewPtrMetadataResponse()
+			resp.SetVersion(version)
+
+			return rewriteResponse(frame, resp, func() {
+				kept := resp.Topics[:0]
+
+				for _, t := range resp.Topics {
+					if t.Topic != nil &&
+						g.authz(iamAuthService+":DescribeTopic", resourceArn(g.cluster, kindTopic, *t.Topic)) {
+						kept = append(kept, t)
+					}
+				}
+
+				resp.Topics = kept
+			})
+		}
+	}
+}
+
+// listGroupsFilter drops groups the principal may not DescribeGroup.
+func (g *gate) listGroupsFilter(version int16) func([]byte) ([]byte, bool) {
+	return func(frame []byte) ([]byte, bool) {
+		resp := kmsg.NewPtrListGroupsResponse()
 		resp.SetVersion(version)
 
-		if len(frame) <= corrLen {
-			return nil, false
-		}
+		return rewriteResponse(frame, resp, func() {
+			kept := resp.Groups[:0]
 
-		off := corrLen
-		if resp.IsFlexible() {
-			var err error
-			if off, err = skipTaggedFields(frame, off); err != nil {
-				return nil, false
+			for _, grp := range resp.Groups {
+				if g.authz(iamAuthService+":"+actionDescribeGroup, resourceArn(g.cluster, kindGroup, grp.Group)) {
+					kept = append(kept, grp)
+				}
 			}
-		}
 
-		if len(frame) < off || resp.ReadFrom(frame[off:]) != nil {
-			return nil, false
-		}
-
-		kept := resp.Topics[:0]
-
-		for _, t := range resp.Topics {
-			if t.Topic != nil && g.authz(iamAuthService+":DescribeTopic", resourceArn(g.cluster, kindTopic, *t.Topic)) {
-				kept = append(kept, t)
-			}
-		}
-
-		resp.Topics = kept
-
-		return resp.AppendTo(append([]byte(nil), frame[:off]...)), true
+			resp.Groups = kept
+		})
 	}
+}
+
+// rewriteResponse decodes an upstream response frame into resp, applies mutate, and re-encodes it.
+func rewriteResponse(frame []byte, resp kmsg.Response, mutate func()) ([]byte, bool) {
+	const corrLen = 4
+
+	if len(frame) <= corrLen {
+		return nil, false
+	}
+
+	off := corrLen
+	if resp.IsFlexible() {
+		var err error
+		if off, err = skipTaggedFields(frame, off); err != nil {
+			return nil, false
+		}
+	}
+
+	if len(frame) < off || resp.ReadFrom(frame[off:]) != nil {
+		return nil, false
+	}
+
+	mutate()
+
+	return resp.AppendTo(append([]byte(nil), frame[:off]...)), true
 }

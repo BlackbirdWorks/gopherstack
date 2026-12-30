@@ -9,15 +9,14 @@
 | --- | --- |
 | PARITY entries audited | 73 (64 ok, 9 gap) |
 | Feature families | 13 (13 ok) |
-| Known gaps | 2 |
+| Known gaps | 1 |
 | Structural gaps (can't be emulated) | 1 |
 | Deferred items | 0 |
 | Resource leaks | clean |
 
 ### Known gaps
 
-- UpdateSecurity relaunches the docker broker as a fresh container: topics and messages written before the update are lost (BrokerRuntime in broker.go has no volume support, so there is no persistent log dir to carry across the relaunch)
-- IAM / resource-policy evaluation: ListGroups and AddPartitionsToTxn are not gated by the per-API IAM check; a partially denied multi-topic request is rejected as a whole instead of per topic; denied DeleteRecords, TxnOffsetCommit, CreateACLs, DeleteACLs, ElectLeaders, AlterPartitionAssignments, AlterUserSCRAMCredentials, AlterReplicaLogDirs and AlterClientQuotas requests close the connection instead of returning an authorization error
+- IAM / resource-policy evaluation: a partially denied DescribeConfigs/AlterConfigs/IncrementalAlterConfigs (mixed topic and broker resources) and a multi-group OffsetFetch v8+ are rejected as a whole instead of per resource or group; every other multi-topic and multi-group request is split per entry
 
 ### Structural gaps
 

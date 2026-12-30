@@ -145,13 +145,12 @@ families:
   RouteMatcher: {status: ok, note: "every classifyPath prefix cross-checked against real serializers.go SetURI paths for all ~105 ops in aws-sdk-go-v2 v1.71.2 as of the last full audit; the parity-4 pass additionally verified the 7 new ops' SetURI paths (/connectors, /connectors/{ConnectorId+}, /hubv2/feature/{FeatureName}) against v1.75.0 and confirmed pathClassifiers orders the /connectorsv2 prefix before the new plain /connectors prefix (same ordering trap as /automationrulesv2 vs /automationrules -- see Traps below). RouteMatcher's unambiguous-prefix list covers every prefix classifyPath switches on; /findings and /tags/{arn} correctly disambiguated (Authorization signing-service header / ARN service segment) from other services sharing those prefixes (e.g. Macie2). No unreachable-op bugs found."}
   Persistence: {status: ok, note: "Handler.Snapshot/Restore (persistence.go) delegate to InMemoryBackend.Snapshot/Restore (backend.go), which round-trips every store.Table via registry.SnapshotAll/RestoreAll (store_setup.go) plus the 5 plain-map fields (tags, findings, controlParams, productSubscriptions, orgAdminAccounts) and all scalar/pointer fields. Verified store_setup.go registers exactly the set of *store.Table fields declared on InMemoryBackend -- no orphaned or unregistered table."}
 gaps: []
-items_still_open:
-  - "GetSoftwareV2/GetSoftwareResourcesV2/GetSoftwareStatisticsV2.Scopes (AwsOrganizations OU filtering): accepted but not applied; this backend has no organizational-unit tree to filter against."
+items_still_open: []
 structural_gaps:
   - "UpdateConfigurationPolicy.UpdatedReason has no read member in the SDK, so it cannot be surfaced."
   - "ListSecurityControlDefinitions.StandardsArn is unapplied: the 3-control catalog carries no per-standard control mapping (AWS-owned catalog data)."
   - "OCSF-only filter fields with no ASFF source (evidences.api/dst/src non-IP, vendor_attributes.*, resources.image.*, databucket.tags, compliance.assessments.*, activity_name) resolve to no value: ingestion is ASFF-only."
-  - "CSPM Connector status stays PENDING/UNKNOWN (no out-of-band Azure signal); Scopes.AwsOrganizations is accepted but not applied (no OU tree without the Organizations service)."
+  - "CSPM Connector status stays PENDING/UNKNOWN (no out-of-band Azure signal); Scopes.AwsOrganizations filters GetSoftwareV2, GetSoftwareResourcesV2, GetSoftwareStatisticsV2, GetResourcesV2, GetResourcesStatisticsV2, GetFindingsV2 and GetFindingStatisticsV2 through the Organizations OU tree; StartExportJobV2 stores it but does not apply it, and the delegated-administrator restriction is not enforced (AWS documents the restriction, not the error returned to other callers)."
 deferred: []
 leaks: {status: clean, note: "no goroutines, tickers, or background loops in services/securityhub -- pure request-response over an in-memory store.Registry guarded by one lockmetrics.RWMutex. New findingHistory map (findings.go/store.go) follows the same plain-map + coarse-lock pattern as findings/tags -- every read/write path holds b.mu for the duration, no separate lock, no goroutines."}
 ---

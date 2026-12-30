@@ -119,8 +119,20 @@ type ConnectionNotifier interface {
 	SetConnectionObserver(observer ConnectionObserver)
 }
 
+// PublishAuthorizer runs an IoT custom authorizer for an HTTP Publish; a non-nil error rejects the request.
+type PublishAuthorizer interface {
+	AuthorizeHTTPPublish(
+		ctx context.Context,
+		authorizer string,
+		headers map[string]string,
+		rawQuery, topic string,
+	) error
+}
+
 // StorageBackend defines the interface for the IoT Data Plane backend.
 type StorageBackend interface {
+	AuthorizePublish(ctx context.Context, authorizer string, headers map[string]string, rawQuery, topic string) error
+	SetPublishAuthorizer(a PublishAuthorizer)
 	Publish(topic string, payload []byte, qos int32, retain bool, props MQTT5Properties) error
 	SetBroker(broker MQTTPublisher)
 	GetThingShadow(thingName, shadowName string) ([]byte, error)

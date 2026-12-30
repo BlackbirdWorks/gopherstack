@@ -27,7 +27,9 @@ type fakeBrokerRuntime struct {
 	removedC chan string
 	started  []container.Spec
 	removed  []string
-	mu       sync.Mutex
+	// removedBefore[i] is how many containers were already removed when container i started.
+	removedBefore []int
+	mu            sync.Mutex
 }
 
 func (f *fakeBrokerRuntime) CreateAndStart(_ context.Context, spec container.Spec) (string, error) {
@@ -43,6 +45,7 @@ func (f *fakeBrokerRuntime) CreateAndStart(_ context.Context, spec container.Spe
 	}
 
 	f.started = append(f.started, spec)
+	f.removedBefore = append(f.removedBefore, len(f.removed))
 
 	return "ctr-" + strconv.Itoa(len(f.started)), nil
 }

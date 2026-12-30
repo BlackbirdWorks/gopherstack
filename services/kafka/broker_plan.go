@@ -183,7 +183,17 @@ func joinDefs(defs []listenerDef, f func(listenerDef) string, extra ...string) s
 	return out.String()[:max(len(out.String())-1, 0)]
 }
 
-func (e *brokerEngine) spec(name string, plan brokerPlan, res *brokerRes) container.Spec {
+func (e *brokerEngine) spec(name string, plan brokerPlan, res *brokerRes, dataDir string) container.Spec {
+	s := e.baseSpec(name, plan, res)
+	if dataDir != "" {
+		s.Mounts = append(s.Mounts, dataDir+":"+brokerDataMount)
+		s.Env = append(s.Env, "KAFKA_LOG_DIRS="+brokerDataMount)
+	}
+
+	return s
+}
+
+func (e *brokerEngine) baseSpec(name string, plan brokerPlan, res *brokerRes) container.Spec {
 	defs := e.listenerDefs(plan, res)
 
 	ports := make([]string, 0, len(defs))

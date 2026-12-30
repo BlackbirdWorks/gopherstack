@@ -213,3 +213,49 @@ func TestBroker_IAMPerAPIActionsDocker(t *testing.T) {
 		})
 	}
 }
+
+func TestBroker_UpdateSecurityKeepsMessagesDocker(t *testing.T) {
+	t.Parallel()
+
+	rt := dockerRuntimeOrSkip(t)
+	b := newTestBackend(t)
+	b.EnableBrokers(kafka.BrokerConfig{Runtime: rt, StartTimeout: 3 * time.Minute})
+	t.Cleanup(b.Close)
+
+	c, err := b.CreateCluster(t.Context(), "keep-msgs", "3.9.1", 1, kafka.BrokerNodeGroupInfo{}, nil, nil)
+	require.NoError(t, err)
+	awaitActive(t, b, c.ClusterArn)
+
+	before, _ := b.ManagedEndpointsFor(c.ClusterArn)
+
+	cl, err := kgo.NewClient(kgo.SeedBrokers(before.Plaintext), kgo.AllowAutoTopicCreation())
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+
+	require.NoError(t, cl.ProduceSync(ctx, &kgo.Record{Topic: "kept", Value: []byte("survives")}).FirstErr())
+	cl.Close()
+
+	_, err = b.UpdateSecurity(t.Context(), c.ClusterArn, kafka.UpdateSecuritySettings{
+		EncryptionInfo: &kafka.EncryptionInfo{EncryptionInTransit: &kafka.EncryptionInTransit{ClientBroker: "TLS"}},
+	})
+	require.NoError(t, err)
+	awaitActive(t, b, c.ClusterArn)
+
+	after, _ := b.ManagedEndpointsFor(c.ClusterArn)
+	pool := x509.NewCertPool()
+	require.True(t, pool.AppendCertsFromPEM(b.BrokerCAPEM()))
+
+	reader, err := kgo.NewClient(kgo.SeedBrokers(after.TLS),
+		kgo.DialTLSConfig(&tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}),
+		kgo.ConsumeTopics("kept"), kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()))
+	require.NoError(t, err)
+
+	defer reader.Close()
+
+	fetches := reader.PollFetches(ctx)
+	require.NoError(t, fetches.Err())
+	require.NotEmpty(t, fetches.Records())
+	assert.Equal(t, "survives", string(fetches.Records()[0].Value))
+}

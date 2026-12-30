@@ -131,6 +131,7 @@ func wireCrossServiceDependencies(
 // notification delivery.
 func wireMessagingAndEventingIntegrations(byName map[string]service.Registerable) {
 	wiringmessaging.WireSNSDelivery(byName)
+	wiringmessaging.WireIoTPublishAuthorizer(byName)
 
 	wiringobservability.WireSQSMetrics(byName)
 
@@ -154,6 +155,7 @@ func wireMessagingAndEventingIntegrations(byName map[string]service.Registerable
 	wiringidentity.WireCognitoDelivery(byName)
 	wiringstorage.WireBudgets(byName)
 	wiringidentity.WireSignin(byName)
+	wiringidentity.WireSecurityHub(byName)
 	wireS3VectorsKMS(byName)
 	wiringgcp.WireKeyAndIdentityLinks(byName)
 	wiringidentity.WireAWSKeyLookups(byName)

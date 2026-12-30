@@ -79,6 +79,7 @@ const (
 
 // InMemoryBackend is the in-memory implementation of StorageBackend.
 type InMemoryBackend struct {
+	orgDirectory OrgDirectory
 	// registry lets Reset/Snapshot/Restore collapse the lifecycle of every
 	// converted resource field below to one call each (registry.ResetAll(),
 	// registry.SnapshotAll(), registry.RestoreAll()) instead of hand-rolled

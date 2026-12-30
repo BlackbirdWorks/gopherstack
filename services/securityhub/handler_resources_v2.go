@@ -33,7 +33,12 @@ func (h *Handler) handleGetResourcesV2(c *echo.Context, body map[string]any) err
 		maxResults = int(v)
 	}
 
-	resources, next := h.Backend.GetResourcesV2(filters, nextToken, maxResults)
+	accounts, err := h.Backend.ResolveOrgScopes(orgScopesFromBody(body))
+	if err != nil {
+		return typedErrorResponse(c, http.StatusBadRequest, "ValidationException", err.Error())
+	}
+
+	resources, next := h.Backend.GetResourcesV2(filters, accounts, nextToken, maxResults)
 
 	if resources == nil {
 		resources = []map[string]any{}
@@ -56,7 +61,12 @@ func (h *Handler) handleGetResourcesStatisticsV2(c *echo.Context, body map[strin
 	rules := groupByRulesFromBody(body[keyGroupByRules])
 	sortOrder, _ := body[keySortOrder].(string)
 
-	stats := h.Backend.GetResourcesStatisticsV2(rules, sortOrder)
+	accounts, err := h.Backend.ResolveOrgScopes(orgScopesFromBody(body))
+	if err != nil {
+		return typedErrorResponse(c, http.StatusBadRequest, "ValidationException", err.Error())
+	}
+
+	stats := h.Backend.GetResourcesStatisticsV2(rules, accounts, sortOrder)
 
 	if stats == nil {
 		stats = []map[string]any{}

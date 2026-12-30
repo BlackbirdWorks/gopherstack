@@ -32,6 +32,7 @@ func (b *InMemoryBackend) resourceViewsLocked() map[string]map[string]any {
 
 func (b *InMemoryBackend) GetResourcesV2(
 	filters map[string]any,
+	accounts map[string]struct{},
 	nextToken string,
 	maxResults int,
 ) ([]map[string]any, string) {
@@ -41,7 +42,7 @@ func (b *InMemoryBackend) GetResourcesV2(
 	all := make([]map[string]any, 0)
 
 	for _, view := range b.resourceViewsLocked() {
-		if !matchesFiltersV2(resourceTarget(view), filters) {
+		if !inScope(accounts, view) || !matchesFiltersV2(resourceTarget(view), filters) {
 			continue
 		}
 
@@ -69,7 +70,9 @@ func originalResource(view map[string]any) map[string]any {
 	return res
 }
 
-func (b *InMemoryBackend) GetResourcesStatisticsV2(rules []GroupByRule, sortOrder string) []map[string]any {
+func (b *InMemoryBackend) GetResourcesStatisticsV2(
+	rules []GroupByRule, accounts map[string]struct{}, sortOrder string,
+) []map[string]any {
 	b.mu.RLock("GetResourcesStatisticsV2")
 	defer b.mu.RUnlock()
 
@@ -77,7 +80,9 @@ func (b *InMemoryBackend) GetResourcesStatisticsV2(rules []GroupByRule, sortOrde
 	items := make([]map[string]any, 0, len(views))
 
 	for _, view := range views {
-		items = append(items, view)
+		if inScope(accounts, view) {
+			items = append(items, view)
+		}
 	}
 
 	return groupByResults(items, rules, nil, sortOrder, func(item, filters map[string]any) bool {
@@ -93,7 +98,7 @@ func (b *InMemoryBackend) GetResourcesStatisticsV2(rules []GroupByRule, sortOrde
 // analytics engine, so unlike the real per-Granularity series this always
 // returns one point for the whole store, timestamped at endTime.
 func (b *InMemoryBackend) GetResourcesTrendsV2(startTime, endTime string, filters map[string]any) []map[string]any {
-	resources, _ := b.GetResourcesV2(filters, "", maxDefaultResults)
+	resources, _ := b.GetResourcesV2(filters, nil, "", maxDefaultResults)
 
 	ts := endTime
 	if ts == "" {

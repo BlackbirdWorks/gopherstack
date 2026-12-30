@@ -9,14 +9,10 @@
 | --- | --- |
 | PARITY entries audited | 22 (17 ok, 4 partial, 1 gap) |
 | Feature families | 6 (6 ok) |
-| Known gaps | 1 |
+| Known gaps | none |
 | Structural gaps (can't be emulated) | 7 |
 | Deferred items | 1 |
 | Resource leaks | clean |
-
-### Known gaps
-
-- Deploy/CloudFormation actions are not authorized against the pipeline or action role: the CloudFormation action mode (create, update, replace, change set) does not map to one documented IAM action, so only the S3, CodeBuild, Lambda, CodeDeploy, ECS, ECR and CodeCommit actions are gated by roleauth under --enforce-iam
 
 ### Structural gaps
 
