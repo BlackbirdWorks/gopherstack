@@ -26,7 +26,7 @@ func (b *InMemoryBackend) AddRoleToDBInstance(instanceID, roleARN, featureName s
 	b.mu.Lock("AddRoleToDBInstance")
 	defer b.mu.Unlock()
 
-	inst, exists := b.instances.Get(normalizeID(instanceID))
+	inst, exists := b.instanceLocked(normalizeID(instanceID))
 	if !exists {
 		return fmt.Errorf("%w: instance %s not found", ErrInstanceNotFound, instanceID)
 	}
@@ -63,7 +63,7 @@ func (b *InMemoryBackend) RemoveRoleFromDBInstance(instanceID, roleARN, featureN
 	b.mu.Lock("RemoveRoleFromDBInstance")
 	defer b.mu.Unlock()
 
-	inst, exists := b.instances.Get(normalizeID(instanceID))
+	inst, exists := b.instanceLocked(normalizeID(instanceID))
 	if !exists {
 		return fmt.Errorf("%w: instance %s not found", ErrInstanceNotFound, instanceID)
 	}
@@ -86,7 +86,7 @@ func (b *InMemoryBackend) InstanceAssociatedRoles(instanceID string) []DBInstanc
 	b.mu.RLock("InstanceAssociatedRoles")
 	defer b.mu.RUnlock()
 
-	inst, exists := b.instances.Get(normalizeID(instanceID))
+	inst, exists := b.instanceLocked(normalizeID(instanceID))
 	if !exists {
 		return nil
 	}
@@ -128,7 +128,7 @@ func (b *InMemoryBackend) unitHasRole(key, feature string) bool {
 		return false
 	}
 
-	if c, found := b.clusters.Get(id); found {
+	if c, found := b.clusterUnscopedLocked(id); found {
 		for _, r := range b.clusterRoles[c.DBClusterIdentifier] {
 			if roleFeatureMatches(r.FeatureName, feature) {
 				return true
@@ -147,7 +147,7 @@ func (b *InMemoryBackend) unitHasRole(key, feature string) bool {
 }
 
 func (b *InMemoryBackend) instanceHasRoleLocked(id, feature string) bool {
-	inst, ok := b.instances.Get(id)
+	inst, ok := b.instanceUnscopedLocked(id)
 	if !ok {
 		return false
 	}

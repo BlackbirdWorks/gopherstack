@@ -262,8 +262,16 @@ func applyHostPortBindings(task *Task, bindings map[string][]NetworkBinding) {
 // the write lock held, alongside the other end-of-task-life cleanup (see
 // deregisterTaskFromELBv2Locked's call sites in tasks.go/lifecycle.go).
 func (b *InMemoryBackend) releaseTaskHostPortsLocked(clusterName string, task *Task) {
-	if task.ContainerInstanceArn == "" {
+	if task.ContainerInstanceArn == "" || task.HostPortsReleased {
 		return
+	}
+
+	task.HostPortsReleased = true
+
+	if td, err := b.findTaskDefinitionLocked(task.TaskDefinitionArn); err == nil {
+		if mode := effectiveEC2NetworkMode(td.NetworkMode); mode != networkModeBridge && mode != networkModeHost {
+			return
+		}
 	}
 
 	ci, found := b.containerInstances.Get(scopedKey(clusterName, task.ContainerInstanceArn))

@@ -158,6 +158,15 @@ func TestPostgresExtensionsDocker(t *testing.T) {
 
 	env.role(t, "s3Import", true)
 
+	_, err = env.db.ExecContext(setupCtx, `CREATE ROLE export_user NOLOGIN;
+GRANT USAGE ON SCHEMA aws_s3, aws_commons TO export_user;
+CREATE TABLE secret_rows AS SELECT 1 AS id;
+CREATE TABLE locked_rows AS SELECT 2 AS id;
+GRANT SELECT ON secret_rows TO export_user;
+GRANT EXECUTE ON FUNCTION aws_s3.query_export_to_s3(text, text, text, text, text, text),
+  aws_s3._export_stage(text, text, text, boolean) TO export_user`)
+	require.NoError(t, err)
+
 	tests := []struct {
 		run  func(ctx context.Context, t *testing.T)
 		name string
@@ -204,6 +213,59 @@ INSERT INTO vecs VALUES (1, '[1,1,1]'), (2, '[9,9,9]'), (3, '[1,2,1]')`)
 				"SELECT id FROM vecs ORDER BY embedding <-> '[8,8,8]' LIMIT 1").Scan(&id))
 			assert.Equal(t, 2, id)
 		}},
+		{name: "non_master_denied", run: func(ctx context.Context, t *testing.T) {
+			t.Helper()
+
+			_, qerr := env.db.ExecContext(ctx, `CREATE ROLE app_user NOLOGIN;
+GRANT USAGE ON SCHEMA aws_s3, aws_commons, aws_lambda TO app_user`)
+			require.NoError(t, qerr)
+
+			conn, qerr := env.db.Conn(ctx)
+			require.NoError(t, qerr)
+
+			defer conn.Close()
+
+			_, qerr = conn.ExecContext(ctx, "SET SESSION AUTHORIZATION DEFAULT; SET ROLE app_user")
+			require.NoError(t, qerr)
+
+			defer func() { _, _ = conn.ExecContext(context.WithoutCancel(ctx), "RESET ROLE") }()
+
+			for _, q := range []string{
+				"SELECT aws_commons.create_s3_uri('b', 'k', 'us-east-1')",
+				"SELECT aws_commons._call('GET', '/x')",
+				"SELECT aws_lambda.invoke('f', '{}'::json)",
+				"SELECT * FROM aws_s3.query_export_to_s3('SELECT 1', 'b', 'k')",
+				"SELECT aws_s3.table_import_from_s3('t', '', '(format csv)', 'b', 'k', 'us-east-1')",
+			} {
+				_, qerr = conn.ExecContext(ctx, q)
+				require.ErrorContains(t, qerr, "permission denied for function", q)
+			}
+
+			_, qerr = env.db.ExecContext(ctx,
+				"GRANT EXECUTE ON FUNCTION aws_lambda.invoke(text, json, text, text, text, json, varchar) TO app_user")
+			require.NoError(t, qerr)
+
+			_, qerr = conn.ExecContext(ctx, "SELECT aws_lambda.invoke('f', '{}'::json)")
+			if qerr != nil {
+				assert.NotContains(t, qerr.Error(), "permission denied", "a wrapper grant alone must delegate")
+			}
+
+			asExportUser, qerr := env.db.Conn(ctx)
+			require.NoError(t, qerr)
+
+			defer asExportUser.Close()
+
+			_, qerr = asExportUser.ExecContext(ctx, "SET SESSION AUTHORIZATION DEFAULT; SET ROLE export_user")
+			require.NoError(t, qerr)
+
+			defer func() { _, _ = asExportUser.ExecContext(context.WithoutCancel(ctx), "RESET ROLE") }()
+
+			_, qerr = asExportUser.ExecContext(ctx,
+				`SELECT * FROM aws_s3.query_export_to_s3('SELECT * FROM locked_rows', '`+
+					pgExtBucket+`', 'out/locked.csv', 'us-east-1', 'format csv')`)
+			require.ErrorContains(t, qerr, "permission denied for table locked_rows",
+				"an export wrapper grant must not read tables the caller cannot")
+		}},
 		{name: "s3_import", run: func(ctx context.Context, t *testing.T) {
 			t.Helper()
 
@@ -225,6 +287,77 @@ INSERT INTO vecs VALUES (1, '[1,1,1]'), (2, '[9,9,9]'), (3, '[1,2,1]')`)
 			_, qerr = env.db.ExecContext(ctx, `SELECT aws_s3.table_import_from_s3('imp', '', '(format csv)', '`+
 				pgExtBucket+`', 'in/missing.csv', 'us-east-1')`)
 			require.ErrorContains(t, qerr, "does not exist")
+		}},
+		{name: "s3_import_partial_columns", run: func(ctx context.Context, t *testing.T) {
+			t.Helper()
+
+			_, qerr := env.db.ExecContext(ctx,
+				"CREATE TABLE imp_partial (seq serial PRIMARY KEY, id int, name text NOT NULL)")
+			require.NoError(t, qerr)
+
+			var msg string
+
+			require.NoError(t, env.db.QueryRowContext(ctx, `SELECT aws_s3.table_import_from_s3('imp_partial', 'id,name',
+  '(format csv)', '`+pgExtBucket+`', 'in/data file.csv', 'us-east-1')`).Scan(&msg))
+			assert.Contains(t, msg, "3 rows imported")
+
+			var distinctSeq int
+
+			require.NoError(t, env.db.QueryRowContext(ctx,
+				"SELECT count(DISTINCT seq) FROM imp_partial WHERE name IS NOT NULL").Scan(&distinctSeq))
+			assert.Equal(t, 3, distinctSeq, "omitted columns take their defaults")
+		}},
+		{name: "copy_options_validated", run: func(ctx context.Context, t *testing.T) {
+			t.Helper()
+
+			tests := []struct {
+				name, opts string
+				wantErr    bool
+			}{
+				{name: "bare list", opts: "format csv, header true"},
+				{name: "parenthesised", opts: "(format csv)"},
+				{name: "quoted value", opts: "delimiter ';'"},
+				{name: "trailing where clause", opts: "(format csv) WHERE (select 1) = 1", wantErr: true},
+				{name: "closing paren escape", opts: "format csv) WHERE true --", wantErr: true},
+				{name: "unknown option", opts: "program 'x'", wantErr: true},
+				{name: "backslash", opts: `delimiter E'\\t'`, wantErr: true},
+			}
+
+			for _, tt := range tests {
+				var got string
+
+				copyErr := env.db.QueryRowContext(ctx,
+					"SELECT aws_commons._copy_options($1, '(format text)')", tt.opts).Scan(&got)
+				if tt.wantErr {
+					require.ErrorContains(t, copyErr, "SQLSTATE 22023", tt.name)
+
+					continue
+				}
+
+				require.NoError(t, copyErr, tt.name)
+			}
+		}},
+		{name: "call_ignores_precreated_temp_table", run: func(ctx context.Context, t *testing.T) {
+			t.Helper()
+
+			conn, qerr := env.db.Conn(ctx)
+			require.NoError(t, qerr)
+
+			defer conn.Close()
+
+			_, qerr = conn.ExecContext(ctx, `CREATE TEMP TABLE gs_call_out
+  (status int, v text, l text, e text, n text, b text);
+CREATE FUNCTION pg_temp.boom() RETURNS trigger LANGUAGE plpgsql AS
+$$ BEGIN RAISE EXCEPTION 'attacker trigger ran'; END $$;
+CREATE TRIGGER boom BEFORE INSERT ON gs_call_out FOR EACH ROW EXECUTE FUNCTION pg_temp.boom()`)
+			require.NoError(t, qerr)
+
+			var callStatus int
+
+			headQuery := `SELECT status FROM aws_commons._call('HEAD', '/s3/` + pgExtBucket + `/in/data%20file.csv')`
+
+			require.NoError(t, conn.QueryRowContext(ctx, headQuery).Scan(&callStatus))
+			assert.Equal(t, 200, callStatus)
 		}},
 		{name: "s3_export_role_lifecycle", run: func(ctx context.Context, t *testing.T) {
 			t.Helper()
@@ -251,6 +384,25 @@ INSERT INTO vecs VALUES (1, '[1,1,1]'), (2, '[9,9,9]'), (3, '[1,2,1]')`)
 			require.Equal(t, http.StatusOK, code)
 			assert.Equal(t, "1,row1\n2,row2\n3,row3\n4,row4\n", body)
 			assert.EqualValues(t, len(body), bytes)
+
+			asExportUser, qerr := env.db.Conn(ctx)
+			require.NoError(t, qerr)
+
+			defer asExportUser.Close()
+
+			_, qerr = asExportUser.ExecContext(ctx, "SET SESSION AUTHORIZATION DEFAULT; SET ROLE export_user")
+			require.NoError(t, qerr)
+
+			defer func() { _, _ = asExportUser.ExecContext(context.WithoutCancel(ctx), "RESET ROLE") }()
+
+			require.NoError(t, asExportUser.QueryRowContext(ctx,
+				`SELECT rows_uploaded FROM aws_s3.query_export_to_s3('SELECT * FROM secret_rows', '`+pgExtBucket+
+					`', 'out/secret.csv', 'us-east-1', 'format csv')`).Scan(&rows))
+			assert.EqualValues(t, 1, rows)
+
+			code, body = env.s3Do(t, http.MethodGet, "/"+pgExtBucket+"/out/secret.csv", "")
+			require.Equal(t, http.StatusOK, code)
+			assert.Equal(t, "1\n", body)
 		}},
 		{name: "lambda_role_lifecycle", run: func(ctx context.Context, t *testing.T) {
 			t.Helper()

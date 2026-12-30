@@ -106,6 +106,8 @@ const (
 	maxServerlessMaxRecords = 200
 
 	actionDescribeOrderableDBInstanceOptions   = "DescribeOrderableDBInstanceOptions"
+	actionAddTagsToResource                    = "AddTagsToResource"
+	actionRemoveTagsFromResource               = "RemoveTagsFromResource"
 	actionDescribeServerlessV2PlatformVersions = "DescribeServerlessV2PlatformVersions"
 	actionDescribeAccountAttributes            = "DescribeAccountAttributes"
 	actionDescribeDBClusterAutomatedBackups    = "DescribeDBClusterAutomatedBackups"

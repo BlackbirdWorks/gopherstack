@@ -12,7 +12,9 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/container"
 )
@@ -152,9 +154,11 @@ func TestKubernetesRuntime_DeletePod(t *testing.T) {
 	tests := []struct {
 		name       string
 		withSecret bool
+		foreign    bool
 	}{
 		{name: "pod and secret", withSecret: true},
 		{name: "pod only"},
+		{name: "foreign pull secret kept", withSecret: true, foreign: true},
 	}
 
 	for _, tt := range tests {
@@ -170,8 +174,24 @@ func TestKubernetesRuntime_DeletePod(t *testing.T) {
 			)
 			require.NoError(t, err)
 
-			require.NoError(t, rt.DeletePod(t.Context(), "ecs-del", tt.withSecret))
-			require.NoError(t, rt.DeletePod(t.Context(), "ecs-del", tt.withSecret), "deleting twice is fine")
+			pullName := container.PullSecretName("ecs-del")
+
+			if tt.foreign {
+				_, ferr := cs.CoreV1().Secrets(testNS).Create(t.Context(),
+					&corev1.Secret{Name: pullName, Namespace: testNS}, metav1.CreateOptions{})
+				require.NoError(t, ferr)
+			}
+
+			var secrets []string
+			if tt.withSecret {
+				secrets = []string{"ecs-del"}
+			}
+
+			require.NoError(t, rt.DeletePod(t.Context(), "ecs-del", secrets...))
+			require.NoError(t, rt.DeletePod(t.Context(), "ecs-del", secrets...), "deleting twice is fine")
+
+			_, pullErr := cs.CoreV1().Secrets(testNS).Get(t.Context(), pullName, metav1.GetOptions{})
+			assert.Equal(t, !tt.foreign, apierrors.IsNotFound(pullErr), "only secrets named by the caller are deleted")
 
 			_, getErr := cs.CoreV1().Pods(testNS).Get(t.Context(), "ecs-del", metav1.GetOptions{})
 			assert.True(t, apierrors.IsNotFound(getErr))
@@ -371,6 +391,67 @@ func TestSplitContainerRef(t *testing.T) {
 			assert.Equal(t, tt.ok, ok)
 			assert.Equal(t, tt.pod, pod)
 			assert.Equal(t, tt.name, name)
+		})
+	}
+}
+
+func TestKubernetesRuntime_LaunchPodFailureKeepsExistingPod(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		preexisting  bool
+		collide      bool
+		wantPullKept bool
+	}{
+		{name: "create fails removes env secret"},
+		{name: "already exists keeps foreign pull secret", preexisting: true, wantPullKept: true},
+		{name: "pod name collision keeps the running pod", collide: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rt, cs := newK8s(t, nil, container.KubernetesConfig{})
+			pullName := container.PullSecretName("ecs-abc")
+
+			_, err := cs.CoreV1().Pods(testNS).Create(t.Context(),
+				&corev1.Pod{Name: "ecs-abc", Namespace: testNS}, metav1.CreateOptions{})
+			require.NoError(t, err)
+
+			if tt.preexisting {
+				existing := &corev1.Secret{Name: pullName, Namespace: testNS}
+				_, err = cs.CoreV1().Secrets(testNS).Create(t.Context(), existing, metav1.CreateOptions{})
+				require.NoError(t, err)
+			} else if !tt.collide {
+				cs.PrependReactor("create", "secrets",
+					func(action k8stesting.Action) (bool, runtime.Object, error) {
+						ca, ok := action.(k8stesting.CreateAction)
+						if ok {
+							if sec, isSec := ca.GetObject().(*corev1.Secret); isSec && sec.Name == pullName {
+								return true, nil, errList
+							}
+						}
+
+						return false, nil, nil
+					})
+			}
+
+			_, err = rt.LaunchPod(t.Context(), container.PodLaunch{
+				Name: "ecs-abc", Spec: twoContainerSpec(),
+				Secret: map[string][]byte{"k": []byte("v")}, PullSecret: []byte(`{"auths":{}}`),
+			})
+			require.Error(t, err)
+
+			_, podErr := cs.CoreV1().Pods(testNS).Get(t.Context(), "ecs-abc", metav1.GetOptions{})
+			require.NoError(t, podErr, "a failed launch must not delete the pod that already holds the name")
+
+			_, envErr := cs.CoreV1().Secrets(testNS).Get(t.Context(), "ecs-abc", metav1.GetOptions{})
+			assert.True(t, apierrors.IsNotFound(envErr), "env secret must not be orphaned")
+
+			_, pullErr := cs.CoreV1().Secrets(testNS).Get(t.Context(), pullName, metav1.GetOptions{})
+			assert.Equal(t, tt.wantPullKept, pullErr == nil)
 		})
 	}
 }

@@ -48,7 +48,9 @@ func (h *Handler) handleAddTagsToResource(vals url.Values) (any, error) {
 		return nil, fmt.Errorf("%w: tag %q is only valid on CreateDBInstance", ErrInvalidParameter, svcTags.PinnedIDKey)
 	}
 
-	h.Backend.AddTagsToResource(arn, tags)
+	if err := h.Backend.TagResourceChecked(arn, tags); err != nil {
+		return nil, err
+	}
 
 	return &addTagsToResourceResponse{Xmlns: rdsXMLNS}, nil
 }
@@ -56,7 +58,9 @@ func (h *Handler) handleAddTagsToResource(vals url.Values) (any, error) {
 func (h *Handler) handleRemoveTagsFromResource(vals url.Values) (any, error) {
 	arn := vals.Get("ResourceName")
 	keys := parseTagKeyMembers(vals)
-	h.Backend.RemoveTagsFromResource(arn, keys)
+	if err := h.Backend.UntagResourceChecked(arn, keys); err != nil {
+		return nil, err
+	}
 
 	return &removeTagsFromResourceResponse{Xmlns: rdsXMLNS}, nil
 }

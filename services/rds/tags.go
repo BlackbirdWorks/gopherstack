@@ -5,6 +5,25 @@ func (b *InMemoryBackend) AddTagsToResource(arn string, tags []Tag) {
 	b.mu.Lock("AddTagsToResource")
 	defer b.mu.Unlock()
 
+	b.addTagsLocked(arn, tags)
+}
+
+// TagResourceChecked is AddTagsToResource for a request: another account's resource is reported as not found
+// under the same lock that applies the change.
+func (b *InMemoryBackend) TagResourceChecked(arn string, tags []Tag) error {
+	b.mu.Lock("AddTagsToResource")
+	defer b.mu.Unlock()
+
+	if err := b.refInvisibleLocked(b.caller, arn, arnTypeInstance, true); err != nil {
+		return err
+	}
+
+	b.addTagsLocked(arn, tags)
+
+	return nil
+}
+
+func (b *InMemoryBackend) addTagsLocked(arn string, tags []Tag) {
 	current := b.tags[arn]
 	// Build an index for O(1) key lookup.
 	idx := make(map[string]int, len(current))
@@ -29,6 +48,24 @@ func (b *InMemoryBackend) RemoveTagsFromResource(arn string, keys []string) {
 	b.mu.Lock("RemoveTagsFromResource")
 	defer b.mu.Unlock()
 
+	b.removeTagsLocked(arn, keys)
+}
+
+// UntagResourceChecked is RemoveTagsFromResource for a request; see TagResourceChecked.
+func (b *InMemoryBackend) UntagResourceChecked(arn string, keys []string) error {
+	b.mu.Lock("RemoveTagsFromResource")
+	defer b.mu.Unlock()
+
+	if err := b.refInvisibleLocked(b.caller, arn, arnTypeInstance, true); err != nil {
+		return err
+	}
+
+	b.removeTagsLocked(arn, keys)
+
+	return nil
+}
+
+func (b *InMemoryBackend) removeTagsLocked(arn string, keys []string) {
 	remove := make(map[string]bool, len(keys))
 	for _, k := range keys {
 		remove[k] = true

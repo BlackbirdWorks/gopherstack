@@ -1133,6 +1133,21 @@ func TestIntegration_ECS_StartTask(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, out.Tasks, 1)
 	assert.Equal(t, ciArn, aws.ToString(out.Tasks[0].ContainerInstanceArn))
+	require.Len(t, out.Tasks[0].Containers, 1)
+	assert.Equal(t, "app", aws.ToString(out.Tasks[0].Containers[0].Name))
+
+	missing := ciArn + "-missing"
+
+	out, err = client.StartTask(ctx, &ecs.StartTaskInput{
+		Cluster:            aws.String(clusterName),
+		TaskDefinition:     regOut.TaskDefinition.TaskDefinitionArn,
+		ContainerInstances: []string{missing},
+	})
+	require.NoError(t, err)
+	assert.Empty(t, out.Tasks)
+	require.Len(t, out.Failures, 1)
+	assert.Equal(t, missing, aws.ToString(out.Failures[0].Arn))
+	assert.Equal(t, "MISSING", aws.ToString(out.Failures[0].Reason))
 }
 
 // ----- Integration tests for new ECS operations (issue #1109) -----

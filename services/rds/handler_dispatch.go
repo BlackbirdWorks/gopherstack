@@ -226,8 +226,26 @@ func (h *Handler) Handler() echo.HandlerFunc {
 	}
 }
 
-// dispatch routes the RDS action to the appropriate handler.
+// dispatch scopes the request to the caller's account and routes the RDS action. The backend resolves other
+// accounts' instances and clusters as not found under its own lock; checkRefs only rejects early and covers
+// snapshot references.
 func (h *Handler) dispatch(action string, vals url.Values) (any, error) {
+	caller := vals.Get(callerAccountParam)
+	if caller == "" {
+		return h.dispatchAction(action, vals)
+	}
+
+	mutating := action == actionAddTagsToResource || action == actionRemoveTagsFromResource
+
+	if err := h.Backend.checkRefs(caller, scopedRefs(vals), mutating); err != nil {
+		return nil, err
+	}
+
+	return (&Handler{Backend: h.Backend.forCaller(caller)}).dispatchAction(action, vals)
+}
+
+// dispatchAction routes the RDS action to the appropriate handler.
+func (h *Handler) dispatchAction(action string, vals url.Values) (any, error) {
 	switch action {
 	case "CreateDBInstance":
 
@@ -262,10 +280,10 @@ func (h *Handler) dispatch(action string, vals url.Values) (any, error) {
 	case "ListTagsForResource":
 
 		return h.handleListTagsForResource(vals)
-	case "AddTagsToResource":
+	case actionAddTagsToResource:
 
 		return h.handleAddTagsToResource(vals)
-	case "RemoveTagsFromResource":
+	case actionRemoveTagsFromResource:
 
 		return h.handleRemoveTagsFromResource(vals)
 	default:

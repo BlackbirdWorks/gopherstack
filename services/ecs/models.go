@@ -343,6 +343,7 @@ type StartTaskInput struct {
 	PropagateTags        string
 	ContainerInstances   []string
 	Tags                 []Tag
+	VolumeConfigurations []VolumeConfiguration
 	EnableExecuteCommand bool
 	EnableECSManagedTags bool
 }
@@ -1092,6 +1093,9 @@ type Task struct {
 	// AwaitingCapacity marks a PROVISIONING task waiting for a managed-scaling provider to add instances.
 	AwaitingCapacity bool `json:"awaitingCapacity,omitempty"`
 	runtimeHealth    bool
+	// HostPortsReleased stops a second release freeing ports another task has since reserved; persisted so a
+	// restored task keeps it.
+	HostPortsReleased bool `json:"hostPortsReleased,omitempty"`
 }
 
 // CreateClusterInput holds input for CreateCluster.
@@ -1198,6 +1202,7 @@ type RunTaskInput struct {
 	PlatformVersion          string                `json:"platformVersion,omitempty"`
 	PropagateTags            string                `json:"propagateTags,omitempty"`
 	serviceNameForTags       string
+	startOnInstance          string
 	Tags                     []Tag `json:"tags,omitempty"`
 	serviceTagsForPropagate  []Tag
 	PlacementConstraints     []PlacementConstraint          `json:"placementConstraints,omitempty"`

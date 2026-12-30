@@ -73,6 +73,7 @@ func buildDBClusterOptions(vals url.Values, numeric dbClusterNumericParams) DBCl
 	}
 
 	return DBClusterOptions{
+		CallerAccount:               vals.Get(callerAccountParam),
 		MasterSecretRequest:         parseMasterSecretRequest(vals),
 		MasterUserPassword:          vals.Get("MasterUserPassword"),
 		EngineVersion:               vals.Get("EngineVersion"),
@@ -387,7 +388,6 @@ func (h *Handler) handleRestoreDBClusterFromSnapshot(vals url.Values) (any, erro
 		return nil, err
 	}
 
-	restoreOpts.CallerAccount = vals.Get(callerAccountParam)
 	cluster, err := h.Backend.RestoreDBClusterFromSnapshot(clusterID, snapshotID, engine, restoreOpts)
 	if err != nil {
 		return nil, err
@@ -1057,6 +1057,7 @@ func (h *Handler) handleRestoreDBClusterFromS3(vals url.Values) (any, error) {
 	sourceEngine := vals.Get("SourceEngine")
 	sourceEngineVersion := vals.Get("SourceEngineVersion")
 	s3ClusterOpts := DBClusterOptions{
+		CallerAccount:                   vals.Get(callerAccountParam),
 		MasterSecretRequest:             parseMasterSecretRequest(vals),
 		MasterUserPassword:              vals.Get("MasterUserPassword"),
 		EnableIAMDatabaseAuthentication: vals.Get("EnableIAMDatabaseAuthentication") == formTrue,
