@@ -179,7 +179,7 @@ func (b *InMemoryBackend) TaggedResources() []TaggedEntry {
 }
 
 // InventoryResources lists every cluster, service, task definition, task, container instance, task set,
-// capacity provider, daemon task definition and express gateway service plus every tagged ARN of the tag store.
+// capacity provider, daemon, daemon task definition and express gateway service plus every tagged ARN of the tag store.
 func (b *InMemoryBackend) InventoryResources() []TaggedEntry {
 	return b.entries(true)
 }
@@ -218,7 +218,7 @@ func (b *InMemoryBackend) resourceARNsLocked() []string {
 		0,
 		b.clusters.Len()+b.services.Len()+b.taskDefByArn.Len()+b.tasks.Len()+b.containerInstances.Len()+
 			b.taskSets.Len()+b.capacityProviders.Len()+b.daemonTaskDefByArn.Len()+
-			b.expressGatewayServices.Len(),
+			b.expressGatewayServices.Len()+b.daemons.Len(),
 	)
 
 	for _, v := range b.clusters.All() {
@@ -255,6 +255,10 @@ func (b *InMemoryBackend) resourceARNsLocked() []string {
 
 	for _, v := range b.expressGatewayServices.All() {
 		out = append(out, v.ServiceArn)
+	}
+
+	for _, v := range b.daemons.All() {
+		out = append(out, v.DaemonArn)
 	}
 
 	return out

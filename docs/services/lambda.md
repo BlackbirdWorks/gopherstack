@@ -111,7 +111,7 @@ Register gVisor in `/etc/docker/daemon.json` and restart dockerd:
 { "runtimes": { "runsc": { "path": "/usr/local/bin/runsc" } } }
 ```
 
-At startup Gopherstack lists the daemon's runtimes and refuses to start if the one for the chosen mode is missing. `--lambda-isolation=firecracker` is rejected at startup.
+At startup Gopherstack lists the daemon's runtimes and refuses to start if the one for the chosen mode is missing. `--lambda-isolation=firecracker` is accepted but mocked: functions run in the container executor and each function's first start logs "would run in a Firecracker micro-VM".
 
 ## Differences from AWS
 

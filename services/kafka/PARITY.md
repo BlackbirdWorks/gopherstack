@@ -125,8 +125,7 @@ gaps: []
   #     a best-effort placeholder; gopherstack has no cross-account VPC-connection
   #     ownership model to draw a different value from.
 items_still_open:
-  - "UpdateSecurity relaunches the docker broker as a fresh container: topics and messages written before the update are lost (BrokerRuntime in broker.go has no volume support, so there is no persistent log dir to carry across the relaunch)"
-  - "IAM / resource-policy evaluation: ListGroups, DescribeCluster, DescribeLogDirs and transactional/ACL APIs are not gated by the per-API IAM check; a partially denied multi-topic request is rejected as a whole; denied AlterConfigs/CreatePartitions/DescribeConfigs/OffsetFetch/DescribeGroups/DeleteGroups requests close the connection instead of returning an authorization error; Metadata with a null topic list is not filtered"
+  - "IAM / resource-policy evaluation: a partially denied DescribeConfigs/AlterConfigs/IncrementalAlterConfigs (mixed topic and broker resources) and a multi-group OffsetFetch v8+ are rejected as a whole instead of per resource or group; every other multi-topic and multi-group request is split per entry"
 structural_gaps:
   - "Docker engine (--kafka-engine=docker) runs ONE single-node KRaft broker per provisioned cluster (apache/kafka 3.9.1); serverless clusters and the MSK Topic API metadata are not backed by a real multi-broker cluster. Clusters with no explicit encryption/auth settings keep the original single plaintext listener; any explicit EncryptionInfo or ClientAuthentication switches to MSK-style listeners (see 2026-10-18 section)."
 deferred: []
@@ -154,6 +153,9 @@ topics/messages are lost). Default stub mode is unchanged. Covered by `broker_te
 runtime, no Docker) and `lambda.TestMSKESMRealBroker` (Docker).
 
 ## Notes
+
+### 2026-12-30 IAM gate replies and broker data
+Denied DeleteRecords, TxnOffsetCommit, CreateACLs, DeleteACLs, ElectLeaders, AlterPartitionAssignments, AlterUserSCRAMCredentials, AlterReplicaLogDirs and AlterClientQuotas now get protocol error replies (kmsg response shapes) instead of a closed connection. ListGroups drops groups the principal may not DescribeGroup; AddPartitionsToTxn is gated on AlterTransactionalId plus WriteData per topic (versions above 3, the broker-to-broker batched form, are capped out of ApiVersions and require AlterCluster). Partial denial forwards a trimmed request upstream and merges the authorization errors into the reply. UpdateSecurity keeps the broker log: each docker broker mounts a host data dir at `/var/lib/kafka/data` (`KAFKA_LOG_DIRS`), the replacement mounts the same dir and starts only after the old container is removed; the dir is deleted with the cluster. Tests: `iam_gate_replies_internal_test.go`, `iam_gate_partial_internal_test.go`, `security_update_test.go`, docker-gated `TestBroker_UpdateSecurityKeepsMessagesDocker`; gate tests now read with a deadline.
 
 **2026-09-19 (list-summary-shapes sweep, CLEAN -- no bug found):** member-by-member
 diffed the 7 census-flagged List ops (ListChannels, ListClusterOperations,
@@ -764,3 +766,7 @@ Docker engine brokers now honour the cluster's EncryptionInfo and ClientAuthenti
 - ListAssessmentFindings on an assessment that is still IN_PROGRESS answers ConflictException.
 - Both families settle instantly at lifecycle delay 0 and otherwise follow the cluster lifecycle delay; a reassignment never FAILS, so DescribeTopicReassignment never returns errorInfo.
 - StartTopicReassignment accepts a target instance type that is the cluster's current type or one it was moved away from by UpdateBrokerType (the emulator has no mixed-mode node groups); patterns are anchored full-name regular expressions.
+
+## Closed items and emulator limits
+
+- Data-plane IAM gate: DescribeCluster, DescribeLogDirs, DescribeACLs (kafka-cluster:DescribeCluster), EndTxn and AddOffsetsToTxn (kafka-cluster:AlterTransactionalId, plus AlterGroup for the group) are gated, and denied AlterConfigs, IncrementalAlterConfigs, DescribeConfigs, CreatePartitions, OffsetFetch, DescribeGroups and DeleteGroups requests answer with the protocol authorization error (iam_actions.go, iam_replies.go). An all-topics Metadata request is already filtered to the topics the principal may DescribeTopic (iam_gate.go metadataFilter).

@@ -3,6 +3,7 @@ package organizations
 import (
 	"cmp"
 	"slices"
+	"strings"
 )
 
 // maxOUDepth is the maximum depth for organizational units (root=0, OUs=1-5).
@@ -359,6 +360,37 @@ func (b *InMemoryBackend) OrganizationalUnitIDsForAccount(accountID string) ([]s
 	return chain, nil
 }
 
+// OrganizationPathForAccount is the account's aws:PrincipalOrgPaths value: "<org>/<root>/<ou>/.../", outermost first.
+func (b *InMemoryBackend) OrganizationPathForAccount(accountID string) (string, error) {
+	b.mu.RLock("OrganizationPathForAccount")
+	defer b.mu.RUnlock()
+
+	if b.org == nil {
+		return "", ErrOrgNotFound
+	}
+
+	parent, ok := b.accountParent[accountID]
+	if !ok {
+		return "", ErrAccountNotFound
+	}
+
+	var chain []string
+
+	for range maxOUDepth + 1 {
+		next, isOU := b.ouParent[parent]
+		if !isOU {
+			break
+		}
+
+		chain = append(chain, parent)
+		parent = next
+	}
+
+	slices.Reverse(chain)
+
+	return b.org.ID + "/" + parent + "/" + strings.Join(append(chain, ""), "/"), nil
+}
+
 // collectAccountIDsLocked must be called with b.mu held (read or write).
 func (b *InMemoryBackend) collectAccountIDsLocked(parentID string, out *[]string) {
 	for acctID, pid := range b.accountParent {
@@ -407,4 +439,38 @@ func (b *InMemoryBackend) OrganizationIdentity() (string, string, error) {
 	}
 
 	return b.org.ID, b.org.MasterAccountID, nil
+}
+
+// AccountsUnder returns the IDs of the accounts directly or indirectly under a root or OU, sorted.
+func (b *InMemoryBackend) AccountsUnder(parentID string) ([]string, error) {
+	b.mu.RLock("AccountsUnder")
+	defer b.mu.RUnlock()
+
+	if b.org == nil {
+		return nil, ErrOrgNotFound
+	}
+
+	if err := b.checkParentLocked(parentID); err != nil {
+		return nil, err
+	}
+
+	var out []string
+
+	queue := []string{parentID}
+	for len(queue) > 0 {
+		id := queue[0]
+		queue = queue[1:]
+
+		for acct := range b.accountChildrenByParent[id] {
+			out = append(out, acct)
+		}
+
+		for _, ouID := range b.ousByParent[id] {
+			queue = append(queue, ouID)
+		}
+	}
+
+	slices.Sort(out)
+
+	return out, nil
 }

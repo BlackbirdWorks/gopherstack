@@ -29,6 +29,8 @@ const (
 	functionURLModeBuffered  = "BUFFERED"
 	functionURLModeStreaming = "RESPONSE_STREAM"
 
+	functionURLDefaultAccessKey = "test"
+
 	functionURLForbiddenMsg = "Forbidden. For troubleshooting Function URL authorization issues, " +
 		"see: https://docs.aws.amazon.com/lambda/latest/dg/urls-auth.html"
 
@@ -290,20 +292,39 @@ func (b *InMemoryBackend) enforceFunctionURLAuth(cfg *FunctionURLConfig, r *http
 		return nil
 	}
 
-	if !strings.HasPrefix(r.Header.Get("Authorization"), "AWS4-HMAC-SHA256") ||
-		sigV4Service(r.Header.Get("Authorization")) != lambdaWorkerService {
+	auth := r.Header.Get("Authorization")
+	if !strings.HasPrefix(auth, "AWS4-HMAC-SHA256") || sigV4Service(auth) != lambdaWorkerService {
 		return ErrFunctionURLForbidden
 	}
 
-	b.mu.RLock("functionURLSecret")
-	secret := b.sigV4Secret
-	b.mu.RUnlock()
+	secret, known := b.functionURLSecret(sigV4AccessKey(auth), r.Header.Get("X-Amz-Security-Token"))
+	if !known {
+		return ErrFunctionURLForbidden
+	}
 
 	if sErr := httputils.NewSigV4Validator(secret).Verify(r); sErr != nil {
 		return ErrFunctionURLForbidden
 	}
 
 	return nil
+}
+
+// functionURLSecret returns the signing secret for accessKeyID: the default static credential uses the
+// server-wide secret, anything else must resolve to an IAM access key or STS session.
+func (b *InMemoryBackend) functionURLSecret(accessKeyID, sessionToken string) (string, bool) {
+	b.mu.RLock("functionURLSecret")
+	secret, resolve := b.sigV4Secret, b.credResolver
+	b.mu.RUnlock()
+
+	if accessKeyID == functionURLDefaultAccessKey {
+		return secret, true
+	}
+
+	if resolve == nil || accessKeyID == "" {
+		return "", false
+	}
+
+	return resolve(accessKeyID, sessionToken)
 }
 
 // sigV4Credential returns the Credential= scope parts: access key, date, region, service.

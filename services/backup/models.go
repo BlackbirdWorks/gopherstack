@@ -12,6 +12,7 @@ import (
 const (
 	VaultTypeBackupVault = "BACKUP_VAULT"
 	VaultTypeAirGapped   = "LOGICALLY_AIR_GAPPED_BACKUP_VAULT"
+	VaultTypeLocal       = "LOCAL_BACKUP_VAULT"
 )
 
 // Lifecycle holds backup retention lifecycle settings for a rule or recovery point.
@@ -112,6 +113,7 @@ type Vault struct {
 	EncryptionKeyArn       string     `json:"encryptionKeyArn,omitempty"`
 	CreatorRequestID       string     `json:"creatorRequestId,omitempty"`
 	VaultType              string     `json:"vaultType,omitempty"`
+	ApplianceArn           string     `json:"applianceArn,omitempty"`
 	AccountID              string     `json:"accountId"`
 	Region                 string     `json:"region"`
 	NumberOfRecoveryPoints int64      `json:"numberOfRecoveryPoints"`

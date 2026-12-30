@@ -9,15 +9,14 @@
 | --- | --- |
 | PARITY entries audited | 76 (75 ok, 1 partial) |
 | Feature families | 1 (1 ok) |
-| Known gaps | 2 |
+| Known gaps | 1 |
 | Structural gaps (can't be emulated) | 6 |
 | Deferred items | 0 |
 | Resource leaks | clean |
 
 ### Known gaps
 
-- Docker runtime: Task-level cpu/memory: registration, RunTask and StartTask reject container sums above the task values, and each container is capped individually (a container without a hard memory limit gets the task memory as its ceiling, NanoCPUs is the task vCPUs), but Docker has no task-level cgroup, so the aggregate across containers that have no hard limit is not policed at run time.
-- Kubernetes runtime (CONTAINER_RUNTIME=kubernetes, docs/kubernetes.md): dependsOn START is not ordered (native sidecar init containers could express it), no security-group enforcement (NetworkPolicy could express it), and tasks are not adopted after a restart (Pods carry the managed labels needed to claim them).
+- Kubernetes runtime (CONTAINER_RUNTIME=kubernetes, docs/kubernetes.md): no security-group enforcement. A NetworkPolicy needs the task's security-group rules exported statically (sgfilter.Source only answers per-flow questions), peer-group references need per-Pod group labels, and nothing here runs a CNI that enforces NetworkPolicy to verify the result.
 
 ### Structural gaps
 

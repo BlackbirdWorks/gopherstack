@@ -131,6 +131,20 @@ func (e *clusterEngine) restore(ctx context.Context, data jsontext.Value, md map
 	return clusterArn, nil
 }
 
+func (e *clusterEngine) restoreMetadata(data jsontext.Value) map[string]string {
+	var snap clusterSnapshot
+	if json.Unmarshal(data, &snap, jsonx.V1()) != nil {
+		return nil
+	}
+
+	key := "DBClusterIdentifier"
+	if e.resourceType == resourceTypeRedshift {
+		key = "ClusterIdentifier"
+	}
+
+	return map[string]string{key: snap.ClusterID + restoredSuffix}
+}
+
 func (e *clusterEngine) discard(ctx context.Context, data jsontext.Value) error {
 	var snap clusterSnapshot
 	if err := json.Unmarshal(data, &snap, jsonx.V1()); err != nil {
@@ -141,8 +155,16 @@ func (e *clusterEngine) discard(ctx context.Context, data jsontext.Value) error 
 }
 
 type fsxSnapshot struct {
-	BackupID     string `json:"backupId"`
-	FileSystemID string `json:"fileSystemId"`
+	BackupID         string   `json:"backupId"`
+	FileSystemID     string   `json:"fileSystemId"`
+	KmsKeyID         string   `json:"kmsKeyId,omitempty"`
+	SubnetIDs        []string `json:"subnetIds,omitempty"`
+	SecurityGroupIDs []string `json:"securityGroupIds,omitempty"`
+}
+
+// fsxSettingsSource is implemented by FSxService values that can report a file system's restorable settings.
+type fsxSettingsSource interface {
+	FileSystemSettings(id string) (FileSystemRestore, bool)
 }
 
 type fsxEngine struct{ svc FSxService }
@@ -158,7 +180,38 @@ func (e *fsxEngine) capture(_ context.Context, resourceArn string) (jsontext.Val
 		return nil, fmt.Errorf("back up file system %s: %w", id, err)
 	}
 
-	return json.Marshal(fsxSnapshot{BackupID: backupID, FileSystemID: id}, jsonx.V1())
+	snap := fsxSnapshot{BackupID: backupID, FileSystemID: id}
+	if src, ok := e.svc.(fsxSettingsSource); ok {
+		if settings, found := src.FileSystemSettings(id); found {
+			snap.KmsKeyID, snap.SubnetIDs = settings.KmsKeyID, settings.SubnetIDs
+			snap.SecurityGroupIDs = settings.SecurityGroupIDs
+		}
+	}
+
+	return json.Marshal(snap, jsonx.V1())
+}
+
+func (e *fsxEngine) restoreMetadata(data jsontext.Value) map[string]string {
+	var snap fsxSnapshot
+	if json.Unmarshal(data, &snap, jsonx.V1()) != nil {
+		return nil
+	}
+
+	md := map[string]string{}
+	if snap.KmsKeyID != "" {
+		md["KmsKeyId"] = snap.KmsKeyID
+	}
+	for key, list := range map[string][]string{"SubnetIds": snap.SubnetIDs, "SecurityGroupIds": snap.SecurityGroupIDs} {
+		if len(list) == 0 {
+			continue
+		}
+
+		if raw, err := json.Marshal(list, jsonx.V1()); err == nil {
+			md[key] = string(raw)
+		}
+	}
+
+	return md
 }
 
 func (e *fsxEngine) restore(_ context.Context, data jsontext.Value, md map[string]string) (string, error) {
@@ -229,6 +282,20 @@ func (e *storageGatewayEngine) capture(ctx context.Context, resourceArn string) 
 	logger.Load(ctx).InfoContext(ctx, "backup: would snapshot Storage Gateway volume", "volumeArn", resourceArn)
 
 	return json.Marshal(storageGatewaySnapshot{VolumeArn: resourceArn}, jsonx.V1())
+}
+
+func (e *storageGatewayEngine) restoreMetadata(data jsontext.Value) map[string]string {
+	var snap storageGatewaySnapshot
+	if json.Unmarshal(data, &snap, jsonx.V1()) != nil {
+		return nil
+	}
+
+	gateway, ok := storageGatewayVolumeFromARN(snap.VolumeArn)
+	if !ok {
+		return nil
+	}
+
+	return map[string]string{"GatewayArn": arn.Build(storageGatewayService, e.region, e.accountID, "gateway/"+gateway)}
 }
 
 func (e *storageGatewayEngine) restore(ctx context.Context, data jsontext.Value, md map[string]string) (string, error) {

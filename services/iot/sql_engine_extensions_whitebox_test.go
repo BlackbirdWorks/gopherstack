@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/roleauth"
 )
 
@@ -240,6 +241,7 @@ type fakeLookups struct {
 	shadow    []byte
 	lambdaOut []byte
 	gotLambda []byte
+	gotAcct   string
 	secret    SecretValue
 	reads     int
 }
@@ -251,7 +253,11 @@ func (f *fakeLookups) GetItem(_ context.Context, _, _ string, key map[string]any
 	return f.item, f.err
 }
 
-func (f *fakeLookups) GetSecretValue(context.Context, string, string) (SecretValue, error) {
+func (f *fakeLookups) GetSecretValue(ctx context.Context, _, _ string) (SecretValue, error) {
+	if m, ok := awsmeta.Key.Get(ctx); ok && m != nil {
+		f.gotAcct = m.Account
+	}
+
 	return f.secret, f.err
 }
 
@@ -580,4 +586,34 @@ func TestRuleWithoutFromRunsOnlyViaBasicIngest(t *testing.T) {
 	assert.False(t, rule.fire(&ruleMessage{
 		topic: "a", payload: []byte(`{"n":0}`), original: []byte(`{"n":0}`), ingest: true,
 	}))
+}
+
+func TestSQLSecretLookupUsesRuleAccount(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		account string
+	}{
+		{name: "home_account", account: "123456789012"},
+		{name: "other_account", account: "210987654321"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := &fakeLookups{secret: SecretValue{ARN: "arn", String: `x`}}
+			msg, _ := lookupMessage(t, f, nil)
+			msg.account = tt.account
+
+			parsed, err := ParseRuleSQLVersion(
+				"SELECT get_secret('s','SecretString','role') AS k FROM 'a'", sqlVersionLatest)
+			require.NoError(t, err)
+
+			parsed.apply(msg)
+			require.NoError(t, msg.fatal)
+			assert.Equal(t, tt.account, f.gotAcct)
+		})
+	}
 }

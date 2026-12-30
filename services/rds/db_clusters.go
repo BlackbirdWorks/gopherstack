@@ -49,13 +49,13 @@ func (b *InMemoryBackend) CreateDBCluster(
 	var globalCluster *GlobalCluster
 	if opts.GlobalClusterIdentifier != "" {
 		var gcExists bool
-		if globalCluster, gcExists = b.globalClusters.Get(opts.GlobalClusterIdentifier); !gcExists {
+		if globalCluster, gcExists = viewOf(b.caller, b.globalClusters).Get(opts.GlobalClusterIdentifier); !gcExists {
 			return nil, fmt.Errorf(
 				"%w: global cluster %s not found", ErrGlobalClusterNotFound, opts.GlobalClusterIdentifier)
 		}
 	}
 
-	if opts.DBSubnetGroupName != "" && !b.subnetGroups.Has(opts.DBSubnetGroupName) {
+	if opts.DBSubnetGroupName != "" && !b.subnetGroupVisibleLocked(opts.DBSubnetGroupName) {
 		return nil, fmt.Errorf("%w: subnet group %s not found", ErrSubnetGroupNotFound, opts.DBSubnetGroupName)
 	}
 
@@ -439,7 +439,7 @@ func (b *InMemoryBackend) DeleteDBClusterWithOptions(
 	delete(b.clusterRoles, canonicalID)
 	b.deleteClusterEndpointsLocked(canonicalID)
 	if deleteAutomatedBackups {
-		if backup, hasBackup := b.clusterAutomatedBackups.Get(canonicalID); hasBackup {
+		if backup, hasBackup := viewOf(b.caller, b.clusterAutomatedBackups).Get(canonicalID); hasBackup {
 			b.clusterAutomatedBackups.Delete(clusterAutomatedBackupsKeyFn(backup))
 		}
 	}
@@ -457,7 +457,7 @@ func (b *InMemoryBackend) DeleteDBClusterWithOptions(
 // clusterID is compared case-insensitively since DBClusterIdentifier is a
 // case-insensitive AWS identifier (see normalizeID).
 func (b *InMemoryBackend) deleteClusterEndpointsLocked(clusterID string) {
-	for _, ep := range b.clusterEndpoints.All() {
+	for _, ep := range viewOf(b.caller, b.clusterEndpoints).All() {
 		if !idEqual(ep.DBClusterIdentifier, clusterID) {
 			continue
 		}
@@ -792,7 +792,7 @@ func (b *InMemoryBackend) putRestoredClusterLocked(
 	opts DBClusterOptions,
 	seed engineSeed,
 ) (*DBCluster, error) {
-	if opts.DBSubnetGroupName != "" && !b.subnetGroups.Has(opts.DBSubnetGroupName) {
+	if opts.DBSubnetGroupName != "" && !b.subnetGroupVisibleLocked(opts.DBSubnetGroupName) {
 		return nil, fmt.Errorf("%w: subnet group %s not found", ErrSubnetGroupNotFound, opts.DBSubnetGroupName)
 	}
 	if err := validateServerlessV2Scaling(opts.ServerlessV2Scaling); err != nil {
@@ -1370,7 +1370,7 @@ func guardClusterMajorUpgrade(cluster *DBCluster, opts DBClusterOptions) error {
 
 // applyRestoreClusterOpts sets the network, log-export and Performance Insights members shared by the cluster restores.
 func (b *InMemoryBackend) applyRestoreClusterOpts(cluster *DBCluster, opts DBClusterOptions) error {
-	if opts.DBSubnetGroupName != "" && !b.subnetGroups.Has(opts.DBSubnetGroupName) {
+	if opts.DBSubnetGroupName != "" && !b.subnetGroupVisibleLocked(opts.DBSubnetGroupName) {
 		return fmt.Errorf("%w: subnet group %s not found", ErrSubnetGroupNotFound, opts.DBSubnetGroupName)
 	}
 

@@ -1,5 +1,7 @@
 package fsx
 
+import "slices"
+
 // BackupFileSystem creates a user-initiated backup of a file system.
 func (b *InMemoryBackend) BackupFileSystem(fileSystemID string) (*Backup, error) {
 	return b.CreateBackup(&createBackupInput{FileSystemID: fileSystemID})
@@ -31,4 +33,17 @@ func (b *InMemoryBackend) FileSystemExists(fileSystemID string) bool {
 	defer b.mu.RUnlock()
 
 	return b.fileSystems.Has(fileSystemID)
+}
+
+// FileSystemRestoreSettings returns the KMS key, subnets and security groups a restore of the file system would reuse.
+func (b *InMemoryBackend) FileSystemRestoreSettings(fileSystemID string) (string, []string, []string, bool) {
+	b.mu.RLock("FileSystemRestoreSettings")
+	defer b.mu.RUnlock()
+
+	fs, ok := b.fileSystems.Get(fileSystemID)
+	if !ok {
+		return "", nil, nil, false
+	}
+
+	return fs.KmsKeyID, slices.Clone(fs.SubnetIDs), slices.Clone(fs.SecurityGroupIDs), true
 }

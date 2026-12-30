@@ -189,6 +189,7 @@ type InMemoryBackend struct {
 	mu                         *lockmetrics.RWMutex
 	allocator                  *portalloc.Allocator
 	docker                     *redisdocker.Engine
+	iamAuth                    IAMAuthResolver
 	engineMode                 string
 	defaultRegion              string
 	accountID                  string

@@ -13,6 +13,11 @@ func WireSignin(byName map[string]service.Registerable) {
 	wireSignin(byName)
 }
 
+// WireSecurityHub wires Security Hub Scopes.AwsOrganizations to the Organizations OU tree.
+func WireSecurityHub(byName map[string]service.Registerable) {
+	wireSecurityHubOrganizations(byName)
+}
+
 // WireAWSKeyLookups wires customer-managed KMS key references on AWS services to KMS.
 func WireAWSKeyLookups(byName map[string]service.Registerable) {
 	wireAWSKeyLookups(byName)

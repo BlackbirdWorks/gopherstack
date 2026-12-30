@@ -293,6 +293,7 @@ func toXMLCluster(c *DBCluster) xmlDBCluster {
 		ReadReplicaIdentifiers:       xmlReadReplicaIdentifierList{Members: c.ReadReplicaIdentifiers},
 		NetworkType:                  c.NetworkType,
 		ServerlessV2Scaling:          toXMLScaling(c.ServerlessV2Scaling),
+		ServerlessV2PlatformVersion:  platformVersionOf(c),
 		VpcSecurityGroups:            xmlVpcSecurityGroupMembershipList{Members: vpcSGs},
 		EnabledCloudwatchLogsExports: xmlLogTypeList{Members: logTypes},
 		DBClusterMembers:             xmlDBClusterMemberList{},
@@ -360,6 +361,7 @@ type xmlDBCluster struct {
 	ReadReplicaIdentifiers       xmlReadReplicaIdentifierList      `xml:"ReadReplicaIdentifiers"`
 	NetworkType                  string                            `xml:"NetworkType,omitempty"`
 	ServerlessV2Scaling          *xmlServerlessV2Scaling           `xml:"ServerlessV2ScalingConfiguration,omitempty"`
+	ServerlessV2PlatformVersion  string                            `xml:"ServerlessV2PlatformVersion,omitempty"`
 	VpcSecurityGroups            xmlVpcSecurityGroupMembershipList `xml:"VpcSecurityGroups"`
 	EnabledCloudwatchLogsExports xmlLogTypeList                    `xml:"EnabledCloudwatchLogsExports"`
 	DBClusterMembers             xmlDBClusterMemberList            `xml:"DBClusterMembers"`
@@ -501,4 +503,12 @@ func parseCloudwatchDisableLogTypes(vals url.Values) []string {
 		}
 		types = append(types, t)
 	}
+}
+
+func platformVersionOf(c *DBCluster) string {
+	if c.ServerlessV2Scaling == nil {
+		return ""
+	}
+
+	return serverlessPlatformFor(c.Engine, c.EngineVersion)
 }

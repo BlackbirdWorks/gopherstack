@@ -141,13 +141,15 @@ func (b *InMemoryBackend) evaluate(ctx context.Context, key string) {
 
 	runs, actionAlerts := b.fireActionsLocked(rec, calc, limit)
 	deliveries = append(deliveries, actionAlerts...)
-	notifier := b.notifier
+	notifier, auth := b.notifier, b.roleAuth
 	b.mu.Unlock()
 
 	for _, d := range deliveries {
 		if notifier == nil {
 			break
 		}
+
+		d.Subscribers = permittedSubscribers(ctx, auth, d)
 
 		if err := notifier.Notify(ctx, d); err != nil {
 			logger.Load(ctx).WarnContext(ctx, "budgets: alert delivery failed", "budget", d.BudgetName, "error", err)

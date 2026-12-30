@@ -120,20 +120,32 @@ func (b *InMemoryBackend) startUnitLocked(c *Cluster) {
 		}
 
 		if !current {
-			teardown(inst)
+			teardown(inst, false)
 		}
 	})
 }
 
-func teardown(inst Instance) {
+// Retainer is implemented by instances whose data survives Retain, for a backend shutdown or restore that keeps
+// the cluster.
+type Retainer interface {
+	Retain(ctx context.Context)
+}
+
+func teardown(inst Instance, keep bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), engineTeardownLimit)
 	defer cancel()
+
+	if r, ok := inst.(Retainer); ok && keep {
+		r.Retain(ctx)
+
+		return
+	}
 
 	inst.Close(ctx)
 }
 
 // reapUnitLocked stops the data plane of a cluster in the background; callers hold b.mu.
-func (b *InMemoryBackend) reapUnitLocked(identifier string) {
+func (b *InMemoryBackend) reapUnitLocked(identifier string, keep bool) {
 	e := b.engine
 	if e == nil {
 		return
@@ -148,17 +160,18 @@ func (b *InMemoryBackend) reapUnitLocked(identifier string) {
 	u.cancel()
 
 	if u.inst != nil {
-		e.wg.Go(func() { teardown(u.inst) })
+		e.wg.Go(func() { teardown(u.inst, keep) })
 	}
 }
 
-func (b *InMemoryBackend) reapAllUnitsLocked() {
+// reapAllUnitsLocked stops every data plane; keep decides per cluster whether its data is retained.
+func (b *InMemoryBackend) reapAllUnitsLocked(keep func(id string) bool) {
 	if b.engine == nil {
 		return
 	}
 
 	for id := range b.engine.units {
-		b.reapUnitLocked(id)
+		b.reapUnitLocked(id, keep != nil && keep(id))
 	}
 }
 
@@ -203,7 +216,7 @@ func (b *InMemoryBackend) Close() {
 	e := b.engine
 	if e != nil {
 		e.closed = true
-		b.reapAllUnitsLocked()
+		b.reapAllUnitsLocked(func(string) bool { return true })
 	}
 	b.mu.Unlock()
 

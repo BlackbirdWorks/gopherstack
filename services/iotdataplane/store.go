@@ -1,6 +1,9 @@
 package iotdataplane
 
 import (
+	"context"
+	"fmt"
+
 	"github.com/blackbirdworks/gopherstack/pkgs/lockmetrics"
 	"github.com/blackbirdworks/gopherstack/pkgs/store"
 )
@@ -17,6 +20,7 @@ import (
 type InMemoryBackend struct {
 	mu               *lockmetrics.RWMutex
 	broker           MQTTPublisher
+	publishAuth      PublishAuthorizer
 	registry         *store.Registry
 	shadows          *store.Table[shadowEntry]     // key: thingName#shadowName
 	shadowsByThing   *store.Index[shadowEntry]     // secondary index keyed by thingName
@@ -56,4 +60,31 @@ func (b *InMemoryBackend) SetBroker(broker MQTTPublisher) {
 	if notifier, ok := broker.(ConnectionNotifier); ok {
 		notifier.SetConnectionObserver(b)
 	}
+}
+
+// SetPublishAuthorizer wires the custom-authorizer runner for HTTP Publish.
+func (b *InMemoryBackend) SetPublishAuthorizer(a PublishAuthorizer) {
+	b.mu.Lock("SetPublishAuthorizer")
+	defer b.mu.Unlock()
+
+	b.publishAuth = a
+}
+
+// AuthorizePublish authorizes an HTTP Publish made with a custom authorizer; without one wired it is rejected.
+func (b *InMemoryBackend) AuthorizePublish(
+	ctx context.Context, authorizer string, headers map[string]string, rawQuery, topic string,
+) error {
+	b.mu.RLock("AuthorizePublish")
+	a := b.publishAuth
+	b.mu.RUnlock()
+
+	if a == nil {
+		return ErrUnauthorized
+	}
+
+	if err := a.AuthorizeHTTPPublish(ctx, authorizer, headers, rawQuery, topic); err != nil {
+		return fmt.Errorf("%w: %w", ErrUnauthorized, err)
+	}
+
+	return nil
 }

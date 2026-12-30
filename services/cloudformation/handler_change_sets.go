@@ -53,6 +53,8 @@ func (h *Handler) handleCreateChangeSet(form url.Values, c *echo.Context) error 
 			ResourceTypes:     parseMemberList(form, "ResourceTypes."),
 			DisableValidation: strings.EqualFold(form.Get("DisableValidation"), "true"),
 
+			IncludeNestedStacks: strings.EqualFold(form.Get("IncludeNestedStacks"), "true"),
+
 			NotificationARNs:      parseNotificationARNs(form),
 			RoleARN:               form.Get("RoleARN"),
 			RollbackConfiguration: parseRollbackConfiguration(form),
@@ -150,6 +152,10 @@ func (h *Handler) handleListChangeSets(form url.Values, c *echo.Context) error {
 		ExecutionStatus string `xml:"ExecutionStatus,omitempty"`
 		CreationTime    string `xml:"CreationTime"`
 		Description     string `xml:"Description,omitempty"`
+
+		ParentChangeSetID   string `xml:"ParentChangeSetId,omitempty"`
+		RootChangeSetID     string `xml:"RootChangeSetId,omitempty"`
+		IncludeNestedStacks bool   `xml:"IncludeNestedStacks"`
 	}
 	members := make([]summaryXML, 0, len(summaries))
 	for _, s := range summaries {
@@ -163,6 +169,10 @@ func (h *Handler) handleListChangeSets(form url.Values, c *echo.Context) error {
 			ExecutionStatus: s.ExecutionStatus,
 			CreationTime:    s.CreationTime.UTC().Format("2006-01-02T15:04:05Z"),
 			Description:     s.Description,
+
+			ParentChangeSetID:   s.ParentChangeSetID,
+			RootChangeSetID:     s.RootChangeSetID,
+			IncludeNestedStacks: s.IncludeNestedStacks,
 		})
 	}
 
@@ -199,6 +209,7 @@ type changeResourceXML struct {
 	LogicalID    string            `xml:"LogicalResourceId"`
 	PhysicalID   string            `xml:"PhysicalResourceId,omitempty"`
 	ResourceType string            `xml:"ResourceType"`
+	ChangeSetID  string            `xml:"ChangeSetId,omitempty"`
 	Replacement  string            `xml:"Replacement,omitempty"`
 	Scope        []string          `xml:"Scope>member,omitempty"`
 	Details      []changeDetailXML `xml:"Details>member,omitempty"`
@@ -238,6 +249,7 @@ func (h *Handler) handleDescribeChangeSet(form url.Values, c *echo.Context) erro
 				LogicalID:    ch.ResourceChange.LogicalID,
 				PhysicalID:   ch.ResourceChange.PhysicalID,
 				ResourceType: ch.ResourceChange.ResourceType,
+				ChangeSetID:  ch.ResourceChange.ChangeSetID,
 				Replacement:  ch.ResourceChange.Replacement,
 				Scope:        ch.ResourceChange.Scope,
 				Details:      details,
@@ -246,22 +258,25 @@ func (h *Handler) handleDescribeChangeSet(form url.Values, c *echo.Context) erro
 	}
 
 	type descResult struct {
-		NextToken             string                 `xml:"NextToken,omitempty"`
+		RollbackConfiguration *RollbackConfiguration `xml:"RollbackConfiguration,omitempty"`
+		CreationTime          string                 `xml:"CreationTime"`
 		ChangeSetID           string                 `xml:"ChangeSetId"`
-		ChangeSetName         string                 `xml:"ChangeSetName"`
 		StackID               string                 `xml:"StackId"`
 		StackName             string                 `xml:"StackName"`
 		Status                string                 `xml:"Status"`
 		StatusReason          string                 `xml:"StatusReason,omitempty"`
 		ExecutionStatus       string                 `xml:"ExecutionStatus,omitempty"`
-		CreationTime          string                 `xml:"CreationTime"`
+		NextToken             string                 `xml:"NextToken,omitempty"`
+		ChangeSetName         string                 `xml:"ChangeSetName"`
+		RootChangeSetID       string                 `xml:"RootChangeSetId,omitempty"`
+		ParentChangeSetID     string                 `xml:"ParentChangeSetId,omitempty"`
 		Description           string                 `xml:"Description,omitempty"`
+		NotificationARNs      []string               `xml:"NotificationARNs>member,omitempty"`
+		Parameters            []Parameter            `xml:"Parameters>member,omitempty"`
+		Changes               []changeEntryXML       `xml:"Changes>member"`
 		Capabilities          []string               `xml:"Capabilities>member,omitempty"`
 		Tags                  []Tag                  `xml:"Tags>member,omitempty"`
-		Parameters            []Parameter            `xml:"Parameters>member,omitempty"`
-		NotificationARNs      []string               `xml:"NotificationARNs>member,omitempty"`
-		RollbackConfiguration *RollbackConfiguration `xml:"RollbackConfiguration,omitempty"`
-		Changes               []changeEntryXML       `xml:"Changes>member"`
+		IncludeNestedStacks   bool                   `xml:"IncludeNestedStacks"`
 	}
 	type response struct {
 		XMLName   xml.Name   `xml:"DescribeChangeSetResponse"`
@@ -289,6 +304,9 @@ func (h *Handler) handleDescribeChangeSet(form url.Values, c *echo.Context) erro
 			RollbackConfiguration: cs.RollbackConfiguration,
 			Changes:               changes,
 			NextToken:             changePage.Next,
+			ParentChangeSetID:     cs.ParentChangeSetID,
+			RootChangeSetID:       cs.RootChangeSetID,
+			IncludeNestedStacks:   cs.IncludeNestedStacks,
 		},
 		RequestID: uuid.New().String(),
 	})

@@ -142,6 +142,7 @@ func (b *InMemoryBackend) purgeDaemonsLocked(clusterName string) {
 		// doc comment (daemon.go) -- both tables are keyed by their own ARN, not
 		// DaemonArn, so a direct delete-by-DaemonArn here would never match.
 		b.deleteDaemonAncillaryLocked(d.DaemonArn)
+		b.deleteResourceTagsLocked(d.DaemonArn)
 	}
 }
 

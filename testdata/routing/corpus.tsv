@@ -1459,8 +1459,8 @@ POST	localhost:4566	/audit/frameworks	backup				User-Agent:aws-sdk-go-v2/1.41.0 
 POST	localhost:4566	/audit/frameworks						Backup	Backup
 POST	localhost:4566	/legal-holds	backup				User-Agent:aws-sdk-go-v2/1.41.0 ua/2.1 os/linux lang/go#1.26 api/backup#1.0.0	Backup	Backup
 POST	localhost:4566	/legal-holds						Backup	Backup
-PUT	localhost:4566	/local-backup-vaults/xbackup	backup				User-Agent:aws-sdk-go-v2/1.41.0 ua/2.1 os/linux lang/go#1.26 api/backup#1.0.0	S3	S3
-PUT	localhost:4566	/local-backup-vaults/xbackup						S3	S3
+PUT	localhost:4566	/local-backup-vaults/xbackup	backup				User-Agent:aws-sdk-go-v2/1.41.0 ua/2.1 os/linux lang/go#1.26 api/backup#1.0.0	Backup	Backup
+PUT	localhost:4566	/local-backup-vaults/xbackup						Backup	Backup
 PUT	localhost:4566	/logically-air-gapped-backup-vaults/xbackup	backup				User-Agent:aws-sdk-go-v2/1.41.0 ua/2.1 os/linux lang/go#1.26 api/backup#1.0.0	Backup	Backup
 PUT	localhost:4566	/logically-air-gapped-backup-vaults/xbackup						Backup	Backup
 POST	localhost:4566	/audit/report-plans	backup				User-Agent:aws-sdk-go-v2/1.41.0 ua/2.1 os/linux lang/go#1.26 api/backup#1.0.0	Backup	Backup
@@ -20527,6 +20527,10 @@ GET	localhost:4566	/listtagsforresource/key.txt	s3					S3	S3
 PUT	localhost:4566	/listtagsforresource/key.txt	s3	application/octet-stream		body		S3	S3
 GET	localhost:4566	/listtagsforresource/key.txt					User-Agent:aws-sdk-go-v2/1.41.0 ua/2.1 os/linux lang/go#1.26 api/s3#1.0.0	S3	S3
 HEAD	localhost:4566	/listtagsforresource	s3					S3	S3
+GET	localhost:4566	/local-backup-vaults/key.txt	s3					S3	S3
+PUT	localhost:4566	/local-backup-vaults/key.txt	s3	application/octet-stream		body		S3	S3
+GET	localhost:4566	/local-backup-vaults/key.txt					User-Agent:aws-sdk-go-v2/1.41.0 ua/2.1 os/linux lang/go#1.26 api/s3#1.0.0	Backup	Backup
+HEAD	localhost:4566	/local-backup-vaults	s3					S3	S3
 GET	localhost:4566	/log-levels/key.txt	s3					S3	S3
 PUT	localhost:4566	/log-levels/key.txt	s3	application/octet-stream		body		S3	S3
 GET	localhost:4566	/log-levels/key.txt					User-Agent:aws-sdk-go-v2/1.41.0 ua/2.1 os/linux lang/go#1.26 api/s3#1.0.0	S3	S3

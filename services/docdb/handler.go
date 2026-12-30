@@ -69,6 +69,7 @@ func (h *Handler) GetSupportedOperations() []string {
 		"AddTagsToResource",
 		"RemoveTagsFromResource",
 		"DescribeDBEngineVersions",
+		"DescribeServerlessV2PlatformVersions",
 		"DescribeOrderableDBInstanceOptions",
 		"DescribeGlobalClusters",
 		"AddSourceIdentifierToSubscription",
@@ -282,6 +283,8 @@ func (h *Handler) dispatchExtended2(ctx context.Context, action string, vals url
 		return h.handleAddTagsToResource(ctx, vals)
 	case "RemoveTagsFromResource":
 		return h.handleRemoveTagsFromResource(ctx, vals)
+	case "DescribeServerlessV2PlatformVersions":
+		return h.handleDescribeServerlessV2PlatformVersions(ctx, vals)
 	case "DescribeDBEngineVersions":
 		return h.handleDescribeDBEngineVersions(ctx, vals)
 	case "DescribeOrderableDBInstanceOptions":

@@ -8,6 +8,8 @@ import (
 	"time"
 
 	mobyclient "github.com/moby/moby/client"
+
+	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 )
 
 const (
@@ -39,6 +41,8 @@ type imageBinder interface {
 	CommitInstance(ctx context.Context, providerID, name, amiID string) (string, error)
 	// DiscoverImages lists local images tagged with the AMI convention.
 	DiscoverImages(ctx context.Context) ([]DiscoveredImage, error)
+	// RemoveImage deletes a committed local image.
+	RemoveImage(ctx context.Context, ref string) error
 }
 
 // imageBindingBackend is the backend side of AMI to Docker image binding.
@@ -262,6 +266,9 @@ type imageAPI interface {
 	ImageInspect(
 		ctx context.Context, imageID string, opts ...mobyclient.ImageInspectOption,
 	) (mobyclient.ImageInspectResult, error)
+	ImageRemove(
+		ctx context.Context, imageID string, opts mobyclient.ImageRemoveOptions,
+	) (mobyclient.ImageRemoveResult, error)
 }
 
 // CommitInstance implements imageBinder.
@@ -325,4 +332,36 @@ func (d *DockerCompute) imageArch(ctx context.Context, ia imageAPI, ref string) 
 	}
 
 	return archX8664
+}
+
+// RemoveImage implements imageBinder; only images this provider committed are removed.
+func (d *DockerCompute) RemoveImage(ctx context.Context, ref string) error {
+	ia, ok := d.api.(imageAPI)
+	if !ok || !strings.HasPrefix(ref, localImageRepo) {
+		return nil
+	}
+
+	if _, err := ia.ImageRemove(ctx, ref, mobyclient.ImageRemoveOptions{PruneChildren: true}); err != nil {
+		return fmt.Errorf("docker image remove %s: %w", ref, err)
+	}
+
+	return nil
+}
+
+// removeCommittedImage deletes the local Docker image behind a deregistered AMI so a restart cannot rediscover it.
+func (h *Handler) removeCommittedImage(ctx context.Context, ref string) {
+	if !strings.HasPrefix(ref, localImageRepo) {
+		return
+	}
+
+	_, c := h.computeBackend()
+
+	binder, ok := c.(imageBinder)
+	if !ok {
+		return
+	}
+
+	if err := binder.RemoveImage(ctx, ref); err != nil {
+		logger.Load(ctx).WarnContext(ctx, "ec2 committed image not removed", "image", ref, "error", err)
+	}
 }

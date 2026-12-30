@@ -127,6 +127,66 @@ func (b *InMemoryBackend) AssociationParent(id string) string {
 		return b.vpcOfCIDRAssocLocked(id)
 	}
 
+	return b.otherAssociationParentLocked(id)
+}
+
+// otherAssociationParentLocked resolves the association kinds that name a parent in their own record.
+func (b *InMemoryBackend) otherAssociationParentLocked(id string) string {
+	switch {
+	case strings.HasPrefix(id, "iip-assoc-"):
+		if a, ok := b.iamAssociations.Get(id); ok {
+			return a.InstanceID
+		}
+	case strings.HasPrefix(id, "subnet-cidr-assoc-"):
+		return b.subnetOfCIDRAssocLocked(id)
+	case strings.HasPrefix(id, "cvpn-assoc-"):
+		return b.endpointOfClientVPNAssocLocked(id)
+	case strings.HasPrefix(id, "secnacl-assoc-"):
+		if a, ok := b.secondaryNetworkACLAssociations.Get(id); ok {
+			return a.ACLID
+		}
+	case strings.HasPrefix(id, "vengrtbassoc-"):
+		if a, ok := b.virtualEdgeRouteTableAssociations.Get(id); ok {
+			return a.SecondarySubnetID
+		}
+	case strings.HasPrefix(id, "trunk-assoc-"):
+		if a, ok := b.trunkInterfaceAssociations.Get(id); ok {
+			return a.TrunkInterfaceID
+		}
+	case strings.HasPrefix(id, "lgw-route-table-vpc-assoc-"):
+		if a, ok := b.localGatewayRouteTableVpcAssociations.Get(id); ok {
+			return a.LocalGatewayRouteTableID
+		}
+	case strings.HasPrefix(id, "lgw-route-table-virtual-interface-group-assoc-"):
+		if a, ok := b.localGatewayRouteTableVifGroupAssociations.Get(id); ok {
+			return a.LocalGatewayRouteTableID
+		}
+	}
+
+	return ""
+}
+
+func (b *InMemoryBackend) subnetOfCIDRAssocLocked(id string) string {
+	for subnetID, assocs := range b.subnetCIDRAssociations {
+		for _, a := range assocs {
+			if a.AssociationID == id {
+				return subnetID
+			}
+		}
+	}
+
+	return ""
+}
+
+func (b *InMemoryBackend) endpointOfClientVPNAssocLocked(id string) string {
+	for _, ep := range b.clientVpnEndpoints.All() {
+		for _, tn := range ep.TargetNetworks {
+			if tn.AssociationID == id {
+				return ep.ClientVpnEndpointID
+			}
+		}
+	}
+
 	return ""
 }
 

@@ -15,6 +15,7 @@ const (
 	kindTxn     = "transactional-id"
 
 	actionAlterGroup    = "AlterGroup"
+	actionAlterTxnID    = "AlterTransactionalId"
 	actionDescribeGroup = "DescribeGroup"
 
 	errCodeTopicAuth   int16 = 29
@@ -35,6 +36,8 @@ type access struct {
 // rule is what a request needs. deny builds the protocol-level rejection; nil means the connection is closed.
 type rule struct {
 	deny     func() kmsg.Response
+	split    *topicSplit
+	filter   func(g *gate, version int16) func([]byte) ([]byte, bool)
 	accesses []access
 	silent   bool
 }
@@ -73,6 +76,10 @@ func (r rule) allowed(authz iamAuthorizer, clusterArn string) bool {
 	return true
 }
 
+func clusterRule(action string, deny func() kmsg.Response) rule {
+	return rule{accesses: []access{{action: action, kind: kindCluster}}, deny: deny}
+}
+
 func topicAccesses(action string, names ...string) []access {
 	out := make([]access, 0, len(names))
 	for _, n := range names {
@@ -99,21 +106,63 @@ func ruleFor(req kmsg.Request) (rule, bool) {
 func adminRuleFor(req kmsg.Request) (rule, bool) {
 	switch r := req.(type) {
 	case *kmsg.DeleteRecordsRequest:
-		names := make([]string, 0, len(r.Topics))
-		for _, t := range r.Topics {
-			names = append(names, t.Topic)
-		}
-
-		return rule{accesses: topicAccesses("DeleteTopic", names...)}, true
+		return deleteRecordsRule(r), true
 	case *kmsg.TxnOffsetCommitRequest:
-		return rule{accesses: []access{{action: actionAlterGroup, kind: kindGroup, name: r.Group}}}, true
-	case *kmsg.CreateACLsRequest, *kmsg.DeleteACLsRequest, *kmsg.AlterPartitionAssignmentsRequest,
-		*kmsg.ElectLeadersRequest, *kmsg.AlterUserSCRAMCredentialsRequest, *kmsg.AlterReplicaLogDirsRequest,
-		*kmsg.AlterClientQuotasRequest:
-		return rule{accesses: []access{{action: "AlterCluster", kind: kindCluster}}}, true
+		return rule{
+			accesses: []access{{action: actionAlterGroup, kind: kindGroup, name: r.Group}},
+			deny:     func() kmsg.Response { return txnOffsetCommitDeny(r) },
+		}, true
+	case *kmsg.AddPartitionsToTxnRequest:
+		return addPartitionsToTxnRule(r), true
+	case *kmsg.ListGroupsRequest:
+		return rule{filter: (*gate).listGroupsFilter}, true
+	case *kmsg.DescribeClusterRequest:
+		return clusterRule("DescribeCluster", func() kmsg.Response { return describeClusterDeny(r) }), true
+	case *kmsg.DescribeLogDirsRequest:
+		return clusterRule("DescribeCluster", func() kmsg.Response { return describeLogDirsDeny(r) }), true
+	case *kmsg.DescribeACLsRequest:
+		return clusterRule("DescribeCluster", func() kmsg.Response { return describeACLsDeny(r) }), true
+	case *kmsg.EndTxnRequest:
+		return rule{
+			accesses: []access{{action: actionAlterTxnID, kind: kindTxn, name: r.TransactionalID}},
+			deny:     func() kmsg.Response { return endTxnDeny(r) },
+		}, true
+	case *kmsg.AddOffsetsToTxnRequest:
+		return rule{
+			accesses: []access{
+				{action: actionAlterTxnID, kind: kindTxn, name: r.TransactionalID},
+				{action: actionAlterGroup, kind: kindGroup, name: r.Group},
+			},
+			deny: func() kmsg.Response { return addOffsetsToTxnDeny(r) },
+		}, true
 	}
 
-	return rule{}, false
+	return clusterAdminRuleFor(req)
+}
+
+func clusterAdminRuleFor(req kmsg.Request) (rule, bool) {
+	var deny func() kmsg.Response
+
+	switch r := req.(type) {
+	case *kmsg.CreateACLsRequest:
+		deny = func() kmsg.Response { return createACLsDeny(r) }
+	case *kmsg.DeleteACLsRequest:
+		deny = func() kmsg.Response { return deleteACLsDeny(r) }
+	case *kmsg.AlterPartitionAssignmentsRequest:
+		deny = func() kmsg.Response { return alterPartitionAssignmentsDeny(r) }
+	case *kmsg.ElectLeadersRequest:
+		deny = func() kmsg.Response { return electLeadersDeny(r) }
+	case *kmsg.AlterUserSCRAMCredentialsRequest:
+		deny = func() kmsg.Response { return alterSCRAMDeny(r) }
+	case *kmsg.AlterReplicaLogDirsRequest:
+		deny = func() kmsg.Response { return alterReplicaLogDirsDeny(r) }
+	case *kmsg.AlterClientQuotasRequest:
+		deny = func() kmsg.Response { return alterClientQuotasDeny(r) }
+	default:
+		return rule{}, false
+	}
+
+	return rule{accesses: []access{{action: "AlterCluster", kind: kindCluster}}, deny: deny}, true
 }
 
 func topicRuleFor(req kmsg.Request) (rule, bool) {
@@ -136,13 +185,13 @@ func topicRuleFor(req kmsg.Request) (rule, bool) {
 		return initProducerRule(r), true
 	case *kmsg.DescribeConfigsRequest:
 		return configRule(r.Resources, describeConfigRes, "DescribeTopicDynamicConfiguration",
-			"DescribeClusterDynamicConfiguration"), true
+			"DescribeClusterDynamicConfiguration", func() kmsg.Response { return describeConfigsDeny(r) }), true
 	case *kmsg.IncrementalAlterConfigsRequest:
 		return configRule(r.Resources, incrementalConfigRes, "AlterTopicDynamicConfiguration",
-			"AlterClusterDynamicConfiguration"), true
+			"AlterClusterDynamicConfiguration", func() kmsg.Response { return incrementalAlterConfigsDeny(r) }), true
 	case *kmsg.AlterConfigsRequest:
 		return configRule(r.Resources, alterConfigRes, "AlterTopicDynamicConfiguration",
-			"AlterClusterDynamicConfiguration"), true
+			"AlterClusterDynamicConfiguration", func() kmsg.Response { return alterConfigsDeny(r) }), true
 	}
 
 	return rule{}, false
@@ -171,6 +220,36 @@ func groupRuleFor(req kmsg.Request) (rule, bool) {
 	return rule{}, false
 }
 
+func deleteRecordsRule(r *kmsg.DeleteRecordsRequest) rule {
+	names := make([]string, 0, len(r.Topics))
+	for _, t := range r.Topics {
+		names = append(names, t.Topic)
+	}
+
+	return rule{
+		accesses: topicAccesses("DeleteTopic", names...),
+		deny:     func() kmsg.Response { return deleteRecordsDeny(r, errCodeTopicAuth) },
+		split:    deleteRecordsSplit(r),
+	}
+}
+
+func addPartitionsToTxnRule(r *kmsg.AddPartitionsToTxnRequest) rule {
+	if r.Version > addPartitionsMaxNamedVersion {
+		return rule{accesses: []access{{action: "AlterCluster", kind: kindCluster}}}
+	}
+
+	acc := []access{{action: actionAlterTxnID, kind: kindTxn, name: r.TransactionalID}}
+	for _, t := range r.Topics {
+		acc = append(acc, access{action: "WriteData", kind: kindTopic, name: t.Topic})
+	}
+
+	return rule{
+		accesses: acc,
+		deny:     func() kmsg.Response { return addPartitionsToTxnDeny(r, errCodeTxnAuth) },
+		split:    addPartitionsToTxnSplit(r),
+	}
+}
+
 func groupRule(group string, deny func() kmsg.Response) rule {
 	return rule{accesses: []access{{action: actionAlterGroup, kind: kindGroup, name: group}}, deny: deny}
 }
@@ -183,7 +262,8 @@ func produceRule(r *kmsg.ProduceRequest) rule {
 
 	return rule{
 		accesses: topicAccesses("WriteData", names...),
-		deny:     func() kmsg.Response { return produceDeny(r) },
+		deny:     func() kmsg.Response { return produceDeny(r, errCodeTopicAuth) },
+		split:    produceSplit(r),
 		silent:   r.Acks == 0,
 	}
 }
@@ -194,7 +274,11 @@ func fetchRule(r *kmsg.FetchRequest) rule {
 		names = append(names, t.Topic)
 	}
 
-	return rule{accesses: topicAccesses("ReadData", names...), deny: func() kmsg.Response { return fetchDeny(r) }}
+	return rule{
+		accesses: topicAccesses("ReadData", names...),
+		deny:     func() kmsg.Response { return fetchDeny(r, errCodeTopicAuth) },
+		split:    fetchSplit(r),
+	}
 }
 
 func metadataRule(r *kmsg.MetadataRequest) rule {
@@ -205,7 +289,9 @@ func metadataRule(r *kmsg.MetadataRequest) rule {
 
 	return rule{
 		accesses: topicAccesses("DescribeTopic", names...),
-		deny:     func() kmsg.Response { return metadataDeny(r) },
+		deny:     func() kmsg.Response { return metadataDeny(r, errCodeTopicAuth) },
+		split:    metadataSplit(r),
+		filter:   metadataAllTopicsFilter(r),
 	}
 }
 
@@ -217,7 +303,8 @@ func listOffsetsRule(r *kmsg.ListOffsetsRequest) rule {
 
 	return rule{
 		accesses: topicAccesses("DescribeTopic", names...),
-		deny:     func() kmsg.Response { return listOffsetsDeny(r) },
+		deny:     func() kmsg.Response { return listOffsetsDeny(r, errCodeTopicAuth) },
+		split:    listOffsetsSplit(r),
 	}
 }
 
@@ -229,7 +316,8 @@ func createTopicsRule(r *kmsg.CreateTopicsRequest) rule {
 
 	return rule{
 		accesses: topicAccesses("CreateTopic", names...),
-		deny:     func() kmsg.Response { return createTopicsDeny(r) },
+		deny:     func() kmsg.Response { return createTopicsDeny(r, errCodeTopicAuth) },
+		split:    createTopicsSplit(r),
 	}
 }
 
@@ -245,7 +333,8 @@ func deleteTopicsNames(r *kmsg.DeleteTopicsRequest) []string {
 func deleteTopicsRule(r *kmsg.DeleteTopicsRequest) rule {
 	return rule{
 		accesses: topicAccesses("DeleteTopic", deleteTopicsNames(r)...),
-		deny:     func() kmsg.Response { return deleteTopicsDeny(r) },
+		deny:     func() kmsg.Response { return deleteTopicsDeny(r, errCodeTopicAuth) },
+		split:    deleteTopicsSplit(r),
 	}
 }
 
@@ -255,13 +344,17 @@ func createPartitionsRule(r *kmsg.CreatePartitionsRequest) rule {
 		names = append(names, t.Topic)
 	}
 
-	return rule{accesses: topicAccesses("AlterTopic", names...)}
+	return rule{
+		accesses: topicAccesses("AlterTopic", names...),
+		deny:     func() kmsg.Response { return createPartitionsDeny(r, errCodeTopicAuth) },
+		split:    createPartitionsSplit(r),
+	}
 }
 
 func initProducerRule(r *kmsg.InitProducerIDRequest) rule {
 	if r.TransactionalID != nil {
 		return rule{
-			accesses: []access{{action: "AlterTransactionalId", kind: kindTxn, name: *r.TransactionalID}},
+			accesses: []access{{action: actionAlterTxnID, kind: kindTxn, name: *r.TransactionalID}},
 			deny:     func() kmsg.Response { return initProducerDeny(r, errCodeTxnAuth) },
 		}
 	}
@@ -280,7 +373,11 @@ func offsetCommitRule(r *kmsg.OffsetCommitRequest) rule {
 		acc = append(acc, access{action: "ReadData", kind: kindTopic, name: t.Topic})
 	}
 
-	return rule{accesses: acc, deny: func() kmsg.Response { return offsetCommitDeny(r) }}
+	return rule{
+		accesses: acc,
+		deny:     func() kmsg.Response { return offsetCommitDeny(r, errCodeGroupAuth) },
+		split:    offsetCommitSplit(r),
+	}
 }
 
 func offsetFetchRule(r *kmsg.OffsetFetchRequest) rule {
@@ -293,7 +390,7 @@ func offsetFetchRule(r *kmsg.OffsetFetchRequest) rule {
 		groups = append(groups, access{action: actionDescribeGroup, kind: kindGroup, name: g.Group})
 	}
 
-	return rule{accesses: groups}
+	return rule{accesses: groups, deny: func() kmsg.Response { return offsetFetchDeny(r) }}
 }
 
 func describeGroupsRule(r *kmsg.DescribeGroupsRequest) rule {
@@ -302,7 +399,8 @@ func describeGroupsRule(r *kmsg.DescribeGroupsRequest) rule {
 		acc = append(acc, access{action: actionDescribeGroup, kind: kindGroup, name: g})
 	}
 
-	return rule{accesses: acc}
+	return rule{accesses: acc, deny: func() kmsg.Response { return describeGroupsDeny(r, errCodeGroupAuth) },
+		split: describeGroupsSplit(r)}
 }
 
 func deleteGroupsRule(r *kmsg.DeleteGroupsRequest) rule {
@@ -311,7 +409,8 @@ func deleteGroupsRule(r *kmsg.DeleteGroupsRequest) rule {
 		acc = append(acc, access{action: "DeleteGroup", kind: kindGroup, name: g})
 	}
 
-	return rule{accesses: acc}
+	return rule{accesses: acc, deny: func() kmsg.Response { return deleteGroupsDeny(r, errCodeGroupAuth) },
+		split: deleteGroupsSplit(r)}
 }
 
 const (
@@ -337,7 +436,9 @@ func alterConfigRes(r kmsg.AlterConfigsRequestResource) configRes {
 	return configRes{name: r.ResourceName, typ: r.ResourceType}
 }
 
-func configRule[T any](resources []T, conv func(T) configRes, topicAction, clusterAction string) rule {
+func configRule[T any](
+	resources []T, conv func(T) configRes, topicAction, clusterAction string, deny func() kmsg.Response,
+) rule {
 	acc := make([]access, 0, len(resources))
 
 	for _, res := range resources {
@@ -351,7 +452,7 @@ func configRule[T any](resources []T, conv func(T) configRes, topicAction, clust
 		}
 	}
 
-	return rule{accesses: acc}
+	return rule{accesses: acc, deny: deny}
 }
 
 func ptrOrEmpty(s *string) string {

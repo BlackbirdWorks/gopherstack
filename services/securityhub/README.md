@@ -9,15 +9,10 @@
 | --- | --- |
 | PARITY entries audited | 120 (119 ok, 1 partial) |
 | Feature families | 2 (2 ok) |
-| Known gaps | 2 |
+| Known gaps | none |
 | Structural gaps (can't be emulated) | 4 |
 | Deferred items | 0 |
 | Resource leaks | clean |
-
-### Known gaps
-
-- GetRemediationsV2 and ListExposuresByRemediationV2 (sdk_completeness_test.go notImplemented): remediation targets (RemediationV2Item: Trait, Priority, Outcome, RemediationSummary, Resource) and ExposureFinding items are produced by Security Hub exposure analysis of other services' resources; the pinned SDK exposes no operation that creates them and this backend stores only ASFF findings (findings.go) and ingested OCSF findings (findings_v2.go:670), so every non-empty answer would be invented and an always-empty one would be a stub.
-- GetSoftwareV2/GetSoftwareResourcesV2/GetSoftwareStatisticsV2.Scopes (AwsOrganizations OU filtering): accepted but not applied; this backend has no organizational-unit tree to filter against.
 
 ### Structural gaps
 
@@ -26,7 +21,7 @@ These do not block an A grade — no implementation could produce real data here
 - UpdateConfigurationPolicy.UpdatedReason has no read member in the SDK, so it cannot be surfaced.
 - ListSecurityControlDefinitions.StandardsArn is unapplied: the 3-control catalog carries no per-standard control mapping (AWS-owned catalog data).
 - OCSF-only filter fields with no ASFF source (evidences.api/dst/src non-IP, vendor_attributes.*, resources.image.*, databucket.tags, compliance.assessments.*, activity_name) resolve to no value: ingestion is ASFF-only.
-- CSPM Connector status stays PENDING/UNKNOWN (no out-of-band Azure signal); Scopes.AwsOrganizations is accepted but not applied (no OU tree without the Organizations service).
+- CSPM Connector status stays PENDING/UNKNOWN (no out-of-band Azure signal); Scopes.AwsOrganizations filters GetSoftwareV2, GetSoftwareResourcesV2, GetSoftwareStatisticsV2, GetResourcesV2, GetResourcesStatisticsV2, GetFindingsV2 and GetFindingStatisticsV2 through the Organizations OU tree; StartExportJobV2 stores it but does not apply it, and the delegated-administrator restriction is not enforced (AWS documents the restriction, not the error returned to other callers).
 
 ## More
 

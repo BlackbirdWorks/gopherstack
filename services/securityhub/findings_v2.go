@@ -669,6 +669,7 @@ func matchesWholeWord(fieldVal, word string) bool {
 
 func (b *InMemoryBackend) GetFindingsV2(
 	filters map[string]any,
+	accounts map[string]struct{},
 	sortCriteria []map[string]any,
 	nextToken string,
 	maxResults int,
@@ -679,7 +680,7 @@ func (b *InMemoryBackend) GetFindingsV2(
 	var results []map[string]any
 
 	for key, f := range b.findings {
-		if matchesFindingFiltersV2(f, filters) {
+		if findingInScope(accounts, f) && matchesFindingFiltersV2(f, filters) {
 			out := maps.Clone(f)
 			out["metadata"] = map[string]any{"uid": key}
 			results = append(results, out)

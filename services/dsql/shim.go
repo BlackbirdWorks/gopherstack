@@ -77,13 +77,59 @@ func rewriteSQL(sql string) string {
 		return rewriteIAMGrant(m)
 	}
 
-	for _, u := range unsupportedStatements() {
-		if u.re.MatchString(stmt) {
-			return raiseUnsupported(u.feature)
+	if feature := unsupportedFeature(stmt); feature != "" {
+		return raiseUnsupported(feature)
+	}
+
+	return rejectLaterStatements(sql)
+}
+
+// rejectLaterStatements applies the unsupported-feature rules to every statement after the first of a
+// multi-statement query.
+func rejectLaterStatements(sql string) string {
+	stmts := splitStatements(sql)
+	if len(stmts) <= 1 {
+		return sql
+	}
+
+	for _, st := range stmts[1:] {
+		switch {
+		case asyncIndexRE.MatchString(st):
+			return raiseUnsupported("multiple statements with CREATE INDEX ASYNC")
+		case plainIndexRE.MatchString(st):
+			return raiseWith(unsupportedSQLState, plainIndexMessage)
+		case iamGrantRE.MatchString(st):
+			return raiseUnsupported("multiple statements with AWS IAM GRANT")
+		}
+
+		if feature := unsupportedFeature(st); feature != "" {
+			return raiseUnsupported(feature)
 		}
 	}
 
 	return sql
+}
+
+// unsupportedFeature names the unsupported feature a statement uses, looking inside DO block bodies too.
+func unsupportedFeature(stmt string) string {
+	for _, u := range unsupportedStatements() {
+		if u.re.MatchString(stmt) {
+			return u.feature
+		}
+	}
+
+	body, ok := doBlockBody(stmt)
+	if !ok {
+		return ""
+	}
+
+	for _, inner := range innerStatements(body) {
+		if f := unsupportedFeature(inner); f != "" {
+			return f
+		}
+	}
+
+	return ""
 }
 
 func rewriteAsyncIndex(m []string) string {

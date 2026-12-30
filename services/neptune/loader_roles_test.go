@@ -37,6 +37,15 @@ func (a *scriptedAuth) AuthorizeRole(principal, role, action, resource string) e
 	return a.deny[role+"|"+action]
 }
 
+func (a *scriptedAuth) AuthorizeRoleChain(principal string, roles []string, action, resource string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	a.calls = append(a.calls, authCall{principal, strings.Join(roles, ","), action, resource})
+
+	return a.deny[strings.Join(roles, ",")+"|"+action]
+}
+
 func (a *scriptedAuth) seen() []authCall {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -72,10 +81,18 @@ func TestBulkLoaderRoleAssumption(t *testing.T) {
 			wantErrCode: "S3_ACCESS_DENIED_ERROR", wantTriples: "0",
 			deny:     map[string]error{roleA + "|s3:GetObject": roleauth.ErrAccessDenied},
 			wantCall: authCall{roleauth.PrincipalRDS, roleA, "s3:GetObject", "arn:aws:s3:::lake/d/a.nt"}},
-		{name: "chain checks the first hop", role: roleA + "," + roleB, wantStatus: "LOAD_FAILED",
+		{name: "chain evaluates every hop", role: roleA + "," + roleB, wantStatus: "LOAD_FAILED",
 			wantFeed: "LOAD_S3_ACCESS_DENIED_ERROR", wantErrCode: "S3_ACCESS_DENIED_ERROR", wantTriples: "0",
-			deny:     map[string]error{roleA + "|sts:AssumeRole": roleauth.ErrAccessDenied},
-			wantCall: authCall{roleauth.PrincipalRDS, roleA, "sts:AssumeRole", roleB}},
+			deny:     map[string]error{roleA + "," + roleB + "|s3:GetObject": roleauth.ErrAccessDenied},
+			wantCall: authCall{roleauth.PrincipalRDS, roleA + "," + roleB, "s3:GetObject", "arn:aws:s3:::lake/d/a.nt"}},
+		{name: "chain allowed", role: roleA + "," + roleB, wantStatus: "LOAD_COMPLETED", wantFeed: "LOAD_COMPLETED",
+			wantTriples: "1",
+			wantCall: authCall{
+				roleauth.PrincipalRDS,
+				roleA + "," + roleB,
+				"s3:GetObject",
+				"arn:aws:s3:::lake/d/a.nt",
+			}},
 	}
 
 	for _, tt := range tests {

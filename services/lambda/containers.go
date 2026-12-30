@@ -774,6 +774,7 @@ func (b *InMemoryBackend) startContainer(
 	applyDebugPlan(ctx, &spec)
 	b.applyDockerFlags(ctx, &spec)
 	spec.OCIRuntime = b.ociRuntime
+	b.noteMicroVM(ctx, fn)
 
 	if srv == nil {
 		containerID, err := b.docker.CreateAndStart(ctx, spec)
@@ -950,6 +951,7 @@ func (b *InMemoryBackend) createZipContainer(
 	applyDebugPlan(ctx, &spec)
 	b.applyDockerFlags(ctx, &spec)
 	spec.OCIRuntime = b.ociRuntime
+	b.noteMicroVM(ctx, fn)
 
 	return b.docker.CreateAndStart(ctx, spec)
 }

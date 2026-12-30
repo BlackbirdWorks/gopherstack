@@ -60,6 +60,7 @@ func (p *Provider) Init(ctx *service.AppContext) (service.Registerable, error) {
 	)
 
 	backend.ociRuntime = ociRuntime
+	backend.microVMMock = settings.Isolation == IsolationFirecracker
 
 	handler := NewHandler(backend)
 	handler.DefaultRegion = region

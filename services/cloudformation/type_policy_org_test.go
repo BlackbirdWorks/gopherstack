@@ -161,6 +161,8 @@ func (d *shiftingDirectory) OrganizationalUnitIDsForAccount(string) ([]string, e
 	return nil, nil
 }
 
+func (d *shiftingDirectory) OrganizationPathForAccount(string) (string, error) { return "", nil }
+
 func (d *shiftingDirectory) OrganizationIdentity() (string, string, error) {
 	id := d.ids[min(d.calls, len(d.ids)-1)]
 	d.calls++

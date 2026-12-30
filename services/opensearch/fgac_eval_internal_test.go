@@ -753,3 +753,34 @@ func TestPasswordHashing(t *testing.T) {
 	assert.False(t, masterPasswordMatches(hash, "wrong"))
 	assert.False(t, masterPasswordMatches("", "x"))
 }
+
+func TestEffectivePerms_HostMapping(t *testing.T) {
+	t.Parallel()
+
+	cfg := newSecurityConfig("d")
+	cfg.Roles["lan"] = &SecurityRole{
+		IndexPermissions: []RoleIndexPermission{{IndexPatterns: []string{"lan-*"}, AllowedActions: []string{"read"}}},
+	}
+	cfg.RolesMapping["lan"] = &RoleMapping{Hosts: []string{"10.1.*", "192.168.0.0/16", "build.internal"}}
+
+	tests := []struct {
+		name  string
+		hosts []string
+		want  bool
+	}{
+		{name: "glob", hosts: []string{"10.1.4.9"}, want: true},
+		{name: "cidr", hosts: []string{"192.168.44.2"}, want: true},
+		{name: "hostname", hosts: []string{"build.internal"}, want: true},
+		{name: "other address", hosts: []string{"172.16.0.1"}},
+		{name: "no host", hosts: nil},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			perms := buildEffectivePerms(cfg, SecurityPrincipal{Name: "u", Hosts: tt.hosts})
+			assert.Equal(t, tt.want, perms.AllowIndex("lan-1", "indices:data/read/search"))
+		})
+	}
+}

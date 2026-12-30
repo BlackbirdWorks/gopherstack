@@ -9,14 +9,10 @@
 | --- | --- |
 | PARITY entries audited | 59 (52 ok, 7 partial) |
 | Feature families | 4 (4 ok) |
-| Known gaps | 1 |
+| Known gaps | none |
 | Structural gaps (can't be emulated) | 3 |
 | Deferred items | 0 |
 | Resource leaks | clean |
-
-### Known gaps
-
-- GetEvent, GetEventActor, ListEventActors, ListEvents, ListEventsByWebACL (sdk_completeness_test.go notImplemented): events exist only for the AWS WAF API Security managed rule group (EventCategory API_SECURITY). An evaluator and data-plane hook now exist (eval.go, pkgs/wafhook) but every event carries a Category (OWASP API risk id), Confidence (LOW/MEDIUM/HIGH), ApiPatterns and a fully qualified label such as awswaf:managed:aws:api-security:credential-stuffing-high whose derivation is unpublished: the behavioral detections score a client against a per-resource learned baseline with undisclosed thresholds, and the public documentation does not give a verifiable mapping from the deterministic JWT structure checks to Category and Confidence. Managed rule groups evaluate as non-matching here, so no genuine event can be produced, and inventing thresholds or mappings would fabricate them. The five ops stay in the not-implemented manifest.
 
 ### Structural gaps
 

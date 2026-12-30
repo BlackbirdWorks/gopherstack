@@ -6,6 +6,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 
@@ -24,6 +25,9 @@ const (
 	assumedRoleResourcePrefx = "assumed-role/"
 	securityExceptionType    = "security_exception"
 )
+
+// updateRestrictedReason is the security plugin's message for a partial update on an index with DLS, FLS or masking.
+const updateRestrictedReason = "Update is not supported when FLS or DLS or Field Masking is activated"
 
 type fgacCtxKey struct{}
 
@@ -105,8 +109,19 @@ func arnAccount(a string) string {
 	return parts[4]
 }
 
-// authenticateFGAC resolves the caller of a request to a security principal.
+// authenticateFGAC resolves the caller of a request to a security principal carrying its remote address.
 func (h *Handler) authenticateFGAC(r *http.Request, dom *Domain) (SecurityPrincipal, bool) {
+	p, ok := h.authenticatePrincipal(r, dom)
+	if ok {
+		if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil && host != "" {
+			p.Hosts = []string{host}
+		}
+	}
+
+	return p, ok
+}
+
+func (h *Handler) authenticatePrincipal(r *http.Request, dom *Domain) (SecurityPrincipal, bool) {
 	aso := dom.AdvancedSecurityOptions
 
 	switch {
@@ -119,6 +134,8 @@ func (h *Handler) authenticateFGAC(r *http.Request, dom *Domain) (SecurityPrinci
 		}
 
 		return h.Backend.AuthenticateInternalUser(dom.Name, user, pass)
+	case strings.HasPrefix(r.Header.Get("Authorization"), bearerPrefix):
+		return jwtPrincipal(r, aso.JWTOptions)
 	case r.Header.Get("Authorization") == "" && h.Backend.AnonymousAuthActive(aso):
 		return SecurityPrincipal{Name: anonymousUserName, BackendRoles: []string{anonymousBackendRole}}, true
 	}
@@ -200,6 +217,12 @@ func (h *Handler) serveAuthorized(w http.ResponseWriter, r *http.Request, op dat
 
 			return
 		}
+	}
+
+	if op.updatesRestrictedIndex(perms) {
+		writeRawJSON(w, http.StatusForbidden, securityExceptionBody(updateRestrictedReason))
+
+		return
 	}
 
 	if !res.restricted() {
@@ -391,10 +414,37 @@ func (h *Handler) authorizeBulkAction(r *http.Request, defaultIndex string, act 
 		action = actionDeleteDoc
 	}
 
-	if index == "" || auth.perms.AllowIndex(index, action) {
+	if index == "" {
+		return nil, false
+	}
+
+	if action == actionUpdateDoc && auth.perms.updateBlocked(index) {
+		return bulkErrorItem(act.Op, index, act.ID, http.StatusForbidden,
+			securityExceptionType, updateRestrictedReason), true
+	}
+
+	if auth.perms.AllowIndex(index, action) {
 		return nil, false
 	}
 
 	return bulkErrorItem(act.Op, index, act.ID, http.StatusForbidden,
 		securityExceptionType, noPermissionsReason(action, auth.perms.Principal)), true
+}
+
+// updateBlocked reports whether a partial update on the index is refused because document or field
+// restrictions apply to the caller there.
+func (e EffectivePerms) updateBlocked(index string) bool {
+	res, err := e.restrictionFor(index, actionUpdateDoc)
+
+	return err != nil || res.restricted()
+}
+
+func (o dataOp) updatesRestrictedIndex(perms EffectivePerms) bool {
+	for _, c := range o.Indices {
+		if c.Action == actionUpdateDoc && perms.updateBlocked(c.Index) {
+			return true
+		}
+	}
+
+	return false
 }

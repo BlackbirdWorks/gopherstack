@@ -19,6 +19,8 @@ const (
 	PrincipalS3        = "s3.amazonaws.com"
 	PrincipalRDS       = "rds.amazonaws.com"
 	PrincipalLambda    = "lambda.amazonaws.com"
+	PrincipalPipeline  = "codepipeline.amazonaws.com"
+	PrincipalBudgets   = "budgets.amazonaws.com"
 )
 
 const arnFields = 6
@@ -42,6 +44,29 @@ func Authorize(a Authorizer, servicePrincipal, roleArn, action, resource string)
 	}
 
 	return a.AuthorizeRole(servicePrincipal, roleArn, action, resource)
+}
+
+// ChainAuthorizer evaluates role chaining: servicePrincipal assumes roleArns[0], each role assumes the next, and
+// the last role performs action on resource.
+type ChainAuthorizer interface {
+	AuthorizeRoleChain(servicePrincipal string, roleArns []string, action, resource string) error
+}
+
+// AuthorizeChain is nil-safe. Without chain support only the first hop is evaluated: the service assuming
+// roleArns[0] and, for a longer chain, that role's sts:AssumeRole on roleArns[1].
+func AuthorizeChain(a Authorizer, servicePrincipal string, roleArns []string, action, resource string) error {
+	switch {
+	case a == nil || len(roleArns) == 0:
+		return nil
+	case len(roleArns) == 1:
+		return a.AuthorizeRole(servicePrincipal, roleArns[0], action, resource)
+	}
+
+	if ca, ok := a.(ChainAuthorizer); ok {
+		return ca.AuthorizeRoleChain(servicePrincipal, roleArns, action, resource)
+	}
+
+	return a.AuthorizeRole(servicePrincipal, roleArns[0], "sts:AssumeRole", roleArns[1])
 }
 
 // ResourceAuthorizer answers whether a service principal may act on a resource under that

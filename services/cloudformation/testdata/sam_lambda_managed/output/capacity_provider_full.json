@@ -1,0 +1,101 @@
+{
+ "Cp": {
+  "Properties": {
+   "CapacityProviderName": "cp1",
+   "CapacityProviderScalingConfig": {
+    "MaxVCpuCount": 10,
+    "ScalingMode": "Manual",
+    "ScalingPolicies": [
+     {
+      "PredefinedMetricType": "LambdaCapacityProviderAverageCPUUtilization",
+      "TargetValue": 50.0
+     }
+    ]
+   },
+   "InstanceRequirements": {
+    "AllowedInstanceTypes": [
+     "c5.large"
+    ],
+    "Architectures": [
+     "x86_64"
+    ]
+   },
+   "KmsKeyArn": "arn:aws:kms:us-east-1:123456789012:key/x",
+   "PermissionsConfig": {
+    "CapacityProviderOperatorRoleArn": {
+     "Fn::GetAtt": [
+      "CpOperatorRole",
+      "Arn"
+     ]
+    }
+   },
+   "PropagateTags": {
+    "ExplicitTags": [
+     {
+      "Key": "m",
+      "Value": "n"
+     }
+    ],
+    "Mode": "Explicit"
+   },
+   "Tags": [
+    {
+     "Key": "a",
+     "Value": "b"
+    },
+    {
+     "Key": "lambda:createdBy",
+     "Value": "SAM"
+    }
+   ],
+   "TelemetryConfig": {
+    "LoggingConfig": {
+     "LogFormat": "JSON"
+    }
+   },
+   "VpcConfig": {
+    "SecurityGroupIds": [
+     "sg-1"
+    ],
+    "SubnetIds": [
+     "subnet-1"
+    ]
+   }
+  },
+  "Type": "AWS::Lambda::CapacityProvider"
+ },
+ "CpOperatorRole": {
+  "Properties": {
+   "AssumeRolePolicyDocument": {
+    "Statement": [
+     {
+      "Action": [
+       "sts:AssumeRole"
+      ],
+      "Effect": "Allow",
+      "Principal": {
+       "Service": [
+        "lambda.amazonaws.com"
+       ]
+      }
+     }
+    ],
+    "Version": "2012-10-17"
+   },
+   "ManagedPolicyArns": [
+    "arn:aws:iam::aws:policy/AWSLambdaManagedEC2ResourceOperator"
+   ],
+   "Tags": [
+    {
+     "Key": "lambda:createdBy",
+     "Value": "SAM"
+    },
+    {
+     "Key": "a",
+     "Value": "b"
+    }
+   ]
+  },
+  "Type": "AWS::IAM::Role"
+ }
+}

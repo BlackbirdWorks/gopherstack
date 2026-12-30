@@ -1380,6 +1380,7 @@ func setupChaosAndRegistry(
 	wireRDSIAMAuth(e, services, cli.EnforceIAM)
 	wireDSQLAuth(e, services, cli.EnforceIAM)
 	wireNeptuneIAMAuth(services, cli.EnforceIAM)
+	wireMemoryDBIAMAuth(services, cli.EnforceIAM)
 	wireDocDBCA(e, services)
 	wireKafkaAuth(e, services, cli.EnforceIAM)
 

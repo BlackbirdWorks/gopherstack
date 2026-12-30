@@ -79,6 +79,7 @@ type fakeTarget struct {
 	prepared map[string]dmsengine.PrepMode
 	loaded   map[string][]dmsengine.Row
 	failPrep map[string]error
+	deferred map[string][2]bool
 	applied  []dmsengine.Change
 	commits  int
 	mu       sync.Mutex
@@ -87,6 +88,7 @@ type fakeTarget struct {
 func newFakeTarget() *fakeTarget {
 	return &fakeTarget{
 		prepared: map[string]dmsengine.PrepMode{}, loaded: map[string][]dmsengine.Row{}, failPrep: map[string]error{},
+		deferred: map[string][2]bool{},
 	}
 }
 
@@ -102,6 +104,7 @@ func (f *fakeTarget) Prepare(_ context.Context, t dmsengine.TargetTable, m dmsen
 	}
 
 	f.prepared[t.Key()] = m
+	f.deferred[t.Key()] = [2]bool{t.DeferKey, f.deferred[t.Key()][1]}
 	f.loaded[t.Key()] = nil
 
 	return nil
@@ -118,7 +121,14 @@ func (f *fakeTarget) Load(_ context.Context, t dmsengine.TargetTable, rows []dms
 	return nil
 }
 
-func (f *fakeTarget) EndLoad(context.Context, dmsengine.TargetTable) error { return nil }
+func (f *fakeTarget) EndLoad(_ context.Context, t dmsengine.TargetTable) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.deferred[t.Key()] = [2]bool{f.deferred[t.Key()][0], t.DeferKey}
+
+	return nil
+}
 
 func (f *fakeTarget) Apply(_ context.Context, _ dmsengine.TargetTable, c dmsengine.Change) error {
 	f.mu.Lock()
@@ -495,3 +505,41 @@ func TestTaskSourceFailure(t *testing.T) {
 type failingSource struct{ fakeSource }
 
 func (f *failingSource) Ping(context.Context) error { return errBoom }
+
+func TestTaskCreatePkAfterFullLoad(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		settings string
+		want     bool
+	}{
+		{name: "default creates key up front", settings: ""},
+		{name: "setting defers the key", settings: `{"FullLoadSettings":{"CreatePkAfterFullLoad":true}}`, want: true},
+		{
+			name:     "truncate keeps the existing key",
+			settings: `{"FullLoadSettings":{"CreatePkAfterFullLoad":true,"TargetTablePrepMode":"TRUNCATE_BEFORE_LOAD"}}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			src, tgt := twoTables(), newFakeTarget()
+			mappings, err := dmsengine.ParseMappings(selectAll)
+			require.NoError(t, err)
+
+			settings, err := dmsengine.ParseTaskSettings(tt.settings)
+			require.NoError(t, err)
+
+			task := dmsengine.NewTask(dmsengine.TaskConfig{
+				Source: src, Target: tgt, MigrationType: dmsengine.MigrationFullLoad, Mappings: mappings,
+				Settings: settings, SourceFamily: dmsengine.FamilyMySQL,
+			})
+
+			require.NoError(t, task.Run(t.Context()).Err)
+			assert.Equal(t, [2]bool{tt.want, tt.want}, tgt.deferred["app.items"])
+		})
+	}
+}

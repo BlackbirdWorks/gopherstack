@@ -1,0 +1,15 @@
+Transform: AWS::Serverless-2016-10-31
+Conditions:
+  Enabled:
+    Fn::Equals: [a, a]
+Resources:
+  Cp:
+    Type: AWS::Serverless::CapacityProvider
+    Properties:
+      VpcConfig:
+        SubnetIds: [subnet-1]
+      OperatorRole: arn:aws:iam::123456789012:role/op
+      ScalingConfig:
+        MaxVCpuCount: 4
+    Condition: Enabled
+    DeletionPolicy: Retain

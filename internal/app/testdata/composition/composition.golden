@@ -2806,6 +2806,7 @@ Budgets.Backend.executor	iface	set *budgetsExecutor
 Budgets.Backend.executor.iam	ptr	set *iam.Handler
 Budgets.Backend.executor.org	ptr	set *organizations.Handler
 Budgets.Backend.executor.ssm	ptr	set *ssm.Handler
+Budgets.Backend.roleAuth	iface	nil
 CUR	root	*cur.Handler
 CUR.Backend	ptr	set *cur.InMemoryBackend
 CUR.Backend.now	func	set
@@ -3698,6 +3699,7 @@ CodePipeline.Backend.codeDeployBackend.handler	ptr	set *codedeploy.Handler
 CodePipeline.Backend.artifactS3	iface	set *s3.InMemoryBackend
 CodePipeline.Backend.stackDeployer	iface	set *codepipelineStackDeployer
 CodePipeline.Backend.stackDeployer.handler	ptr	set *cloudformation.Handler
+CodePipeline.Backend.roleAuth	iface	nil
 CodePipeline.Backend.ecsDeployer	iface	set *codepipelineECSDeployer
 CodePipeline.Backend.ecsDeployer.handler	ptr	set *ecs.Handler
 CodePipeline.Backend.imageSource	iface	set *codepipelineImageSource
@@ -6227,6 +6229,7 @@ IoTAnalytics.ops	map	nonempty
 IoTDataPlane	root	*iotdataplane.Handler
 IoTDataPlane.Backend	iface	set *iotdataplane.InMemoryBackend
 IoTDataPlane.Backend.broker	iface	set *iot.Broker
+IoTDataPlane.Backend.publishAuth	iface	set *iot.InMemoryBackend
 IoTWireless	root	*iotwireless.Handler
 IoTWireless.Backend	iface	set *iotwireless.InMemoryBackend
 IoTWireless.Backend.logLevelsConfig	ptr	nil *iotwireless.LogLevelsConfig
@@ -6785,6 +6788,7 @@ Lambda.Backend.asyncDelivery.sns	ptr	set *sns.InMemoryBackend
 Lambda.Backend.asyncDelivery.lambda	ptr	set *lambda.InMemoryBackend
 Lambda.Backend.esmS3	iface	set lambdaESMS3Destination
 Lambda.Backend.esmS3.s3	iface	set *s3.InMemoryBackend
+Lambda.Backend.credResolver	func	set
 Lambda.workerCtx.v	unsafe	nil
 LambdaWeb	root	*lambdaweb.Handler
 LambdaWeb.Backend	iface	set *lambdaweb.InMemoryBackend
@@ -7324,6 +7328,7 @@ MemoryDB.Backend.arnToResource	map	nonempty
 MemoryDB.Backend.parameterGroups	map	nonempty
 MemoryDB.Backend.sgEnforcer.v	unsafe	nil
 MemoryDB.Backend.clock	func	nil
+MemoryDB.Backend.iamAuth	func	set
 Neptune	root	*neptune.Handler
 Neptune.Backend	iface	set *neptune.InMemoryBackend
 Neptune.Backend.subnets	iface	set ec2SubnetAdapter
@@ -10954,6 +10959,8 @@ SecretsManager.janitor	ptr	set *secretsmanager.Janitor
 SecretsManager.janitor.Backend	ptr	set *secretsmanager.InMemoryBackend
 SecurityHub	root	*securityhub.Handler
 SecurityHub.Backend	iface	set *securityhub.InMemoryBackend
+SecurityHub.Backend.orgDirectory	iface	set securityHubOrgs
+SecurityHub.Backend.orgDirectory.org	ptr	set *organizations.InMemoryBackend
 SecurityHub.Backend.orgConfig	ptr	nil *securityhub.OrgConfig
 SecurityHub.Backend.hub	ptr	nil *securityhub.Hub
 SecurityHub.Backend.adminAccount	ptr	nil *securityhub.AdminAccount

@@ -751,13 +751,17 @@ func parseHistoryTime(s string) (time.Time, bool) {
 	return t, true
 }
 
-func (b *InMemoryBackend) GetFindingStatisticsV2(rules []GroupByRule, sortOrder string) []map[string]any {
+func (b *InMemoryBackend) GetFindingStatisticsV2(
+	rules []GroupByRule, accounts map[string]struct{}, sortOrder string,
+) []map[string]any {
 	b.mu.RLock("GetFindingStatisticsV2")
 	defer b.mu.RUnlock()
 
 	items := make([]map[string]any, 0, len(b.findings))
 	for _, f := range b.findings {
-		items = append(items, flattenFindingGroupByFields(f))
+		if findingInScope(accounts, f) {
+			items = append(items, flattenFindingGroupByFields(f))
+		}
 	}
 
 	return groupByResults(items, rules, ocsfStringFieldMap, sortOrder, matchesFindingFiltersV2)

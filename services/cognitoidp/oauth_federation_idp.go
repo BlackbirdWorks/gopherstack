@@ -53,6 +53,7 @@ type oidcConfig struct {
 	authorizeURL  string
 	tokenURL      string
 	attributesURL string
+	peopleURL     string
 	jwksURI       string
 	attrMethod    string
 	scopes        string
@@ -110,6 +111,11 @@ func loadOIDCConfig(ctx context.Context, providerType string, details map[string
 	}
 
 	applySocialDefaults(cfg)
+
+	if providerType == providerTypeGoogle {
+		cfg.peopleURL = cmp.Or(details[detailAttributes], googlePeopleBase)
+	}
+
 	dropEmptyFieldSelection(cfg)
 
 	if cfg.clientID == "" || (cfg.issuer == "" && cfg.hasIDToken) {
@@ -366,6 +372,10 @@ func (c *oidcConfig) fetchAttributes(ctx context.Context, accessToken string, cl
 		maps.Copy(claims, info)
 
 		return nil
+	}
+
+	if c.providerType == providerTypeGoogle {
+		info = overlayPeople(claims, flattenPeople(info))
 	}
 
 	if sub, ok := info[claimSub]; ok && claimString(sub) != claimString(claims[claimSub]) {

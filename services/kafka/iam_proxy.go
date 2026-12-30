@@ -207,19 +207,23 @@ func gatedVersionLimit(key int16) (int16, bool) {
 		return produceMaxNamedVersion, true
 	case offsetCommitAPIKey:
 		return offsetCommitMaxNamedVersion, true
+	case addPartitionsToTxnAPIKey:
+		return addPartitionsMaxNamedVersion, true
 	}
 
 	return 0, false
 }
 
 const (
-	fetchAPIKey                 int16 = 1
-	produceAPIKey               int16 = 0
-	offsetCommitAPIKey          int16 = 8
-	fetchMaxNamedVersion        int16 = 12
-	produceMaxNamedVersion      int16 = 12
-	offsetCommitMaxNamedVersion int16 = 9
-	apiVersionsRespCorrLen            = 4
+	fetchAPIKey                  int16 = 1
+	produceAPIKey                int16 = 0
+	offsetCommitAPIKey           int16 = 8
+	fetchMaxNamedVersion         int16 = 12
+	produceMaxNamedVersion       int16 = 12
+	offsetCommitMaxNamedVersion  int16 = 9
+	addPartitionsToTxnAPIKey     int16 = 24
+	addPartitionsMaxNamedVersion int16 = 3
+	apiVersionsRespCorrLen             = 4
 )
 
 // capVersions rewrites an ApiVersions response so clients never negotiate topic-ID-only request versions.
@@ -368,10 +372,24 @@ func writeFrame(w io.Writer, payload []byte) error {
 
 // readRequestBody skips the request header (including flexible tagged fields) and decodes the body.
 func readRequestBody(frame []byte, req kmsg.Request) error {
+	off, err := requestBodyOffset(frame, req.IsFlexible())
+	if err != nil {
+		return err
+	}
+
+	if err = req.ReadFrom(frame[off:]); err != nil {
+		return fmt.Errorf("%w: %w", errIAMProxyFrame, err)
+	}
+
+	return nil
+}
+
+// requestBodyOffset is where the request body starts, past the header and its tagged fields.
+func requestBodyOffset(frame []byte, flexible bool) (int, error) {
 	const fixed = 8
 
 	if len(frame) < fixed+2 {
-		return errIAMProxyFrame
+		return 0, errIAMProxyFrame
 	}
 
 	off := fixed
@@ -383,21 +401,14 @@ func readRequestBody(frame []byte, req kmsg.Request) error {
 	}
 
 	if off > len(frame) {
-		return errIAMProxyFrame
+		return 0, errIAMProxyFrame
 	}
 
-	if req.IsFlexible() {
-		var err error
-		if off, err = skipTaggedFields(frame, off); err != nil {
-			return err
-		}
+	if flexible {
+		return skipTaggedFields(frame, off)
 	}
 
-	if err := req.ReadFrom(frame[off:]); err != nil {
-		return fmt.Errorf("%w: %w", errIAMProxyFrame, err)
-	}
-
-	return nil
+	return off, nil
 }
 
 func skipTaggedFields(b []byte, off int) (int, error) {

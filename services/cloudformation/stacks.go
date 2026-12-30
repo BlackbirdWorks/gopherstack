@@ -2,6 +2,7 @@ package cloudformation
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sort"
 	"time"
@@ -127,6 +128,46 @@ func (b *InMemoryBackend) CreateNestedStack(
 	}
 
 	return stack.StackID, nil
+}
+
+// UpdateNestedStack implements NestedStackCreator. Must be called while b.mu is held by caller.
+// The child is updated to its final status inside the parent's step; a child that fails fails the parent resource.
+func (b *InMemoryBackend) UpdateNestedStack(
+	ctx context.Context,
+	stackID, templateURL, templateBody string,
+	params []Parameter,
+) error {
+	if templateBody == "" && templateURL != "" {
+		fetched, err := b.FetchS3URL(ctx, templateURL)
+		if err != nil {
+			return err
+		}
+
+		templateBody = fetched
+	}
+
+	stepAsync := b.stepAsync
+	b.stepAsync = false
+
+	defer func() { b.stepAsync = stepAsync }()
+
+	stack, err := b.updateStackLocked(ctx, stackID, templateBody, params, StackOptions{}, false)
+	if errors.Is(err, ErrNoUpdates) {
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	if stack.StackStatus != statusUpdateComplete {
+		return awsErrorf(
+			ErrNestedStackFailed, "Embedded stack %s was not successfully updated: %s",
+			stack.StackID, stack.StackStatusReason,
+		)
+	}
+
+	return nil
 }
 
 // DeleteNestedStack implements NestedStackCreator. Must be called while b.mu is held by caller.

@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"time"
 
+	"github.com/blackbirdworks/gopherstack/pkgs/awstime"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 )
 
@@ -886,6 +887,7 @@ type IntegrationConfig struct {
 	ContinuousSync   *bool             `json:"ContinuousSync,omitempty"`
 	SourceProperties map[string]string `json:"SourceProperties,omitempty"`
 	RefreshInterval  string            `json:"RefreshInterval,omitempty"`
+	TargetNamespace  string            `json:"TargetNamespace,omitempty"`
 }
 
 // IdentityCenterConfig represents the Glue Identity Center configuration.
@@ -1042,8 +1044,9 @@ type MLTaskRunProperties struct {
 
 // ResourceURI holds a URI for a UDF resource.
 type ResourceURI struct {
-	ResourceType string `json:"ResourceType,omitempty"`
-	URI          string `json:"Uri,omitempty"`
+	LastModified *awstime.EpochTime `json:"LastModified,omitempty"`
+	ResourceType string             `json:"ResourceType,omitempty"`
+	URI          string             `json:"Uri,omitempty"`
 }
 
 // UserDefinedFunction represents a Glue UDF.

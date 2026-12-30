@@ -583,6 +583,10 @@ func (h *Handler) handleImportSnapshot(vals url.Values, reqID string) (any, erro
 		return nil, err
 	}
 
+	if sb := h.sharing(); sb != nil && callerOf(vals) != "" {
+		sb.ClaimSnapshotOwner(callerOf(vals), task.SnapshotID)
+	}
+
 	return &importSnapshotResponse{
 		RequestID:    reqID,
 		ImportTaskID: task.ImportTaskID,

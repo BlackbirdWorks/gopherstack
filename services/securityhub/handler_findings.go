@@ -189,7 +189,12 @@ func (h *Handler) handleGetFindingsV2(c *echo.Context, body map[string]any) erro
 		return pagingErrorResponse(c)
 	}
 
-	findings, next := h.Backend.GetFindingsV2(filters, sortCriteria, nextToken, maxResults)
+	accounts, err := h.Backend.ResolveOrgScopes(orgScopesFromBody(body))
+	if err != nil {
+		return typedErrorResponse(c, http.StatusBadRequest, "ValidationException", err.Error())
+	}
+
+	findings, next := h.Backend.GetFindingsV2(filters, accounts, sortCriteria, nextToken, maxResults)
 
 	if findings == nil {
 		findings = []map[string]any{}
@@ -291,7 +296,12 @@ func (h *Handler) handleGetFindingStatisticsV2(c *echo.Context, body map[string]
 	rules := groupByRulesFromBody(body[keyGroupByRules])
 	sortOrder, _ := body[keySortOrder].(string)
 
-	stats := h.Backend.GetFindingStatisticsV2(rules, sortOrder)
+	accounts, err := h.Backend.ResolveOrgScopes(orgScopesFromBody(body))
+	if err != nil {
+		return typedErrorResponse(c, http.StatusBadRequest, "ValidationException", err.Error())
+	}
+
+	stats := h.Backend.GetFindingStatisticsV2(rules, accounts, sortOrder)
 
 	if stats == nil {
 		stats = []map[string]any{}

@@ -32,6 +32,7 @@ func (b *InMemoryBackend) CreateBlueGreenDeployment(
 
 	target := source + "-green"
 	deployment := &BlueGreenDeployment{
+		OwnerAccountID:                b.caller,
 		BlueGreenDeploymentIdentifier: id,
 		BlueGreenDeploymentName:       name,
 		Source:                        source,
@@ -49,31 +50,9 @@ func (b *InMemoryBackend) CreateBlueGreenDeployment(
 func (b *InMemoryBackend) DescribeBlueGreenDeployments(id string) ([]BlueGreenDeployment, error) {
 	b.mu.RLock("DescribeBlueGreenDeployments")
 	defer b.mu.RUnlock()
-	if id != "" {
-		d, exists := b.blueGreenDeployments.Get(id)
-		if !exists {
-			return nil, fmt.Errorf("%w: blue/green deployment %s not found", ErrBlueGreenDeploymentNotFound, id)
-		}
-		cp := *d
 
-		return []BlueGreenDeployment{cp}, nil
-	}
-	result := make([]BlueGreenDeployment, 0, b.blueGreenDeployments.Len())
-	for _, d := range b.blueGreenDeployments.All() {
-		result = append(result, *d)
-	}
-	slices.SortFunc(result, func(a, b BlueGreenDeployment) int {
-		if a.BlueGreenDeploymentIdentifier < b.BlueGreenDeploymentIdentifier {
-			return -1
-		}
-		if a.BlueGreenDeploymentIdentifier > b.BlueGreenDeploymentIdentifier {
-			return 1
-		}
-
-		return 0
-	})
-
-	return result, nil
+	return describeOwnedLocked(viewOf(b.caller, b.blueGreenDeployments), id, ErrBlueGreenDeploymentNotFound,
+		"blue/green deployment", func(d *BlueGreenDeployment) string { return d.BlueGreenDeploymentIdentifier })
 }
 
 // isKnownBlueGreenDeploymentFilterName reports whether name is a
@@ -147,7 +126,7 @@ func matchesAllBlueGreenDeploymentFilters(d BlueGreenDeployment, filters map[str
 func (b *InMemoryBackend) DeleteBlueGreenDeployment(id string) (*BlueGreenDeployment, error) {
 	b.mu.Lock("DeleteBlueGreenDeployment")
 	defer b.mu.Unlock()
-	d, exists := b.blueGreenDeployments.Get(id)
+	d, exists := viewOf(b.caller, b.blueGreenDeployments).Get(id)
 	if !exists {
 		return nil, fmt.Errorf("%w: blue/green deployment %s not found", ErrBlueGreenDeploymentNotFound, id)
 	}
@@ -161,7 +140,7 @@ func (b *InMemoryBackend) DeleteBlueGreenDeployment(id string) (*BlueGreenDeploy
 func (b *InMemoryBackend) SwitchoverBlueGreenDeployment(id string) (*BlueGreenDeployment, error) {
 	b.mu.Lock("SwitchoverBlueGreenDeployment")
 	defer b.mu.Unlock()
-	d, exists := b.blueGreenDeployments.Get(id)
+	d, exists := viewOf(b.caller, b.blueGreenDeployments).Get(id)
 	if !exists {
 		return nil, fmt.Errorf("%w: blue/green deployment %s not found", ErrBlueGreenDeploymentNotFound, id)
 	}

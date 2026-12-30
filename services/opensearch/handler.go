@@ -237,7 +237,7 @@ func indexRest(rest string) string {
 	segs := strings.Split(strings.TrimPrefix(rest, "/"), "/")
 	if len(segs) >= 2 && segs[0] != "" && segs[0] != segIndex && !strings.HasPrefix(segs[0], "_") {
 		switch segs[1] {
-		case indexOpDoc, indexOpSearch, indexOpCount, segBulk:
+		case indexOpDoc, indexOpSearch, indexOpCount, segBulk, indexOpCreate, indexOpUpdate:
 			return "/index" + rest
 		}
 	}
@@ -253,7 +253,7 @@ func rewriteStrategyRequest(r *http.Request, osr endpointstrategy.OpenSearchRequ
 	segs := strings.Split(strings.TrimPrefix(osr.Rest, "/"), "/")
 	switch {
 	case r.Method == http.MethodPut && len(segs) >= 2 && segs[0] != "" && !strings.HasPrefix(segs[0], "_") &&
-		segs[1] == indexOpDoc:
+		(segs[1] == indexOpDoc || segs[1] == indexOpCreate):
 		r2.Method = http.MethodPost
 	case len(segs) == 1 && segs[0] != "" && !strings.HasPrefix(segs[0], "_"):
 		r2.URL.Path = openSearchPathPrefix + "/" + osr.Domain + "/index/" + segs[0]

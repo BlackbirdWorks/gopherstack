@@ -187,6 +187,12 @@ type fsxAdapter struct{ bk *fsxbackend.InMemoryBackend }
 
 func (a fsxAdapter) HasFileSystem(id string) bool { return a.bk.FileSystemExists(id) }
 
+func (a fsxAdapter) FileSystemSettings(id string) (backupbackend.FileSystemRestore, bool) {
+	kms, subnets, groups, ok := a.bk.FileSystemRestoreSettings(id)
+
+	return backupbackend.FileSystemRestore{KmsKeyID: kms, SubnetIDs: subnets, SecurityGroupIDs: groups}, ok
+}
+
 func (a fsxAdapter) CreateBackup(fileSystemID string) (string, error) {
 	b, err := a.bk.BackupFileSystem(fileSystemID)
 	if err != nil {

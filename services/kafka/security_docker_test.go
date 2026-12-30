@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/kmsg"
 
 	"github.com/blackbirdworks/gopherstack/services/kafka"
 )
@@ -174,13 +175,18 @@ func TestBroker_IAMPerAPIActionsDocker(t *testing.T) {
 	pool := x509.NewCertPool()
 	require.True(t, pool.AppendCertsFromPEM(b.BrokerCAPEM()))
 
-	produce := func(topic string) error {
+	newClient := func() *kgo.Client {
 		cl, cerr := kgo.NewClient(kgo.SeedBrokers(ep.SaslIam),
 			kgo.DialTLSConfig(&tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}),
 			kgo.SASL(mskIAM("AKIAMSKTEST", "iam-secret")), kgo.AllowAutoTopicCreation(),
 			kgo.RecordDeliveryTimeout(15*time.Second), kgo.RecordRetries(1))
 		require.NoError(t, cerr)
 
+		return cl
+	}
+
+	produce := func(topic string) error {
+		cl := newClient()
 		defer cl.Close()
 
 		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
@@ -188,6 +194,8 @@ func TestBroker_IAMPerAPIActionsDocker(t *testing.T) {
 
 		return cl.ProduceSync(ctx, &kgo.Record{Topic: topic, Value: []byte("v")}).FirstErr()
 	}
+
+	awaitTopicLeader(t, newClient(), "allowed-topic")
 
 	tests := []struct {
 		wantErr error
@@ -212,4 +220,73 @@ func TestBroker_IAMPerAPIActionsDocker(t *testing.T) {
 			require.ErrorIs(t, perr, tt.wantErr)
 		})
 	}
+}
+
+func awaitTopicLeader(t *testing.T, cl *kgo.Client, topic string) {
+	t.Helper()
+
+	t.Cleanup(cl.Close)
+
+	require.Eventually(t, func() bool {
+		req := kmsg.NewPtrMetadataRequest()
+		req.AllowAutoTopicCreation = true
+		rt := kmsg.NewMetadataRequestTopic()
+		rt.Topic = new(topic)
+		req.Topics = append(req.Topics, rt)
+
+		resp, err := req.RequestWith(t.Context(), cl)
+		if err != nil || len(resp.Topics) != 1 || resp.Topics[0].ErrorCode != 0 {
+			return false
+		}
+
+		parts := resp.Topics[0].Partitions
+
+		return len(parts) > 0 && parts[0].ErrorCode == 0 && parts[0].Leader >= 0
+	}, time.Minute, 250*time.Millisecond)
+}
+
+func TestBroker_UpdateSecurityKeepsMessagesDocker(t *testing.T) {
+	t.Parallel()
+
+	rt := dockerRuntimeOrSkip(t)
+	b := newTestBackend(t)
+	b.EnableBrokers(kafka.BrokerConfig{Runtime: rt, StartTimeout: 3 * time.Minute})
+	t.Cleanup(b.Close)
+
+	c, err := b.CreateCluster(t.Context(), "keep-msgs", "3.9.1", 1, kafka.BrokerNodeGroupInfo{}, nil, nil)
+	require.NoError(t, err)
+	awaitActive(t, b, c.ClusterArn)
+
+	before, _ := b.ManagedEndpointsFor(c.ClusterArn)
+
+	cl, err := kgo.NewClient(kgo.SeedBrokers(before.Plaintext), kgo.AllowAutoTopicCreation())
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+
+	require.NoError(t, cl.ProduceSync(ctx, &kgo.Record{Topic: "kept", Value: []byte("survives")}).FirstErr())
+	cl.Close()
+
+	_, err = b.UpdateSecurity(t.Context(), c.ClusterArn, kafka.UpdateSecuritySettings{
+		EncryptionInfo: &kafka.EncryptionInfo{EncryptionInTransit: &kafka.EncryptionInTransit{ClientBroker: "TLS"}},
+	})
+	require.NoError(t, err)
+	awaitActive(t, b, c.ClusterArn)
+
+	after, _ := b.ManagedEndpointsFor(c.ClusterArn)
+	pool := x509.NewCertPool()
+	require.True(t, pool.AppendCertsFromPEM(b.BrokerCAPEM()))
+
+	reader, err := kgo.NewClient(kgo.SeedBrokers(after.TLS),
+		kgo.DialTLSConfig(&tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}),
+		kgo.ConsumeTopics("kept"), kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()))
+	require.NoError(t, err)
+
+	defer reader.Close()
+
+	fetches := reader.PollFetches(ctx)
+	require.NoError(t, fetches.Err())
+	require.NotEmpty(t, fetches.Records())
+	assert.Equal(t, "survives", string(fetches.Records()[0].Value))
 }

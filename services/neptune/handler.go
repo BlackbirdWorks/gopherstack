@@ -111,6 +111,7 @@ func (h *Handler) GetSupportedOperations() []string {
 		"DescribeGlobalClusters",
 		"DescribeOrderableDBInstanceOptions",
 		"DescribePendingMaintenanceActions",
+		"DescribeServerlessV2PlatformVersions",
 		"DescribeValidDBInstanceModifications",
 		"FailoverDBCluster",
 		"FailoverGlobalCluster",

@@ -88,7 +88,7 @@ func dataPlaneTargetOf(r *http.Request) (dataPlaneTarget, bool) {
 
 func isDocumentOp(seg string) bool {
 	switch seg {
-	case indexOpDoc, indexOpSearch, indexOpCount, segBulk, "_create", "_update":
+	case indexOpDoc, indexOpSearch, indexOpCount, segBulk, indexOpCreate, indexOpUpdate:
 		return true
 	default:
 		return false

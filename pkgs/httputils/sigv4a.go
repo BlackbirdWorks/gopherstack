@@ -65,7 +65,7 @@ func (v *SigV4Validator) VerifyV4a(r *http.Request) *SigV4Error {
 	}
 
 	scope := strings.Join([]string{parsed.date, parsed.service, sigV4TerminalScope}, "/")
-	canonical := buildCanonicalRequest(r, parsed.signedHeaders, payloadHash)
+	canonical := buildCanonicalRequest(r, parsed.service, parsed.signedHeaders, payloadHash)
 	hashed := sha256.Sum256([]byte(strings.Join([]string{
 		SigV4aAlgorithm, amzDate, scope, hashHex([]byte(canonical)),
 	}, "\n")))

@@ -207,6 +207,7 @@ type NestedStackCreator interface {
 		parentID string,
 	) (string, error)
 	DeleteNestedStack(ctx context.Context, stackID string) error
+	UpdateNestedStack(ctx context.Context, stackID, templateURL, templateBody string, params []Parameter) error
 }
 
 // parentStackIDKey carries the StackId of the stack currently being

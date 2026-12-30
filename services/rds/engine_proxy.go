@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5/pgproto3"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
+	"github.com/blackbirdworks/gopherstack/pkgs/pgfront"
 )
 
 const (
@@ -44,9 +45,8 @@ const guardReplacement = `DO $$ BEGIN RAISE EXCEPTION 'permission denied to set 
 	`USING ERRCODE = '42501'; END $$`
 
 var (
-	errUnsupportedStartup = errors.New("unsupported startup message")
-	errInvalidFrame       = errors.New("invalid frame length")
-	errFrameTooLarge      = errors.New("frame too large")
+	errInvalidFrame  = errors.New("invalid frame length")
+	errFrameTooLarge = errors.New("frame too large")
 )
 
 // pgProxy fronts a Postgres container: TLS termination plus IAM token authentication.
@@ -221,85 +221,13 @@ func sameEndpoint(tokenHost, advertised string) bool {
 	return loop(th) && loop(ah)
 }
 
-type clientConn struct {
-	net.Conn
-	backend *pgproto3.Backend
-	tls     bool
-}
-
-func (c *clientConn) fatal(code, msg string) {
-	c.backend.Send(&pgproto3.ErrorResponse{Severity: pgFatal, SeverityUnlocalized: pgFatal, Code: code, Message: msg})
-	_ = c.backend.Flush()
-}
-
-func (p *pgProxy) startup(conn net.Conn) (*clientConn, *pgproto3.StartupMessage, error) {
-	c := &clientConn{Conn: conn, backend: pgproto3.NewBackend(conn, conn)}
-
-	for {
-		msg, err := c.backend.ReceiveStartupMessage()
-		if err != nil {
-			return nil, nil, fmt.Errorf("startup: %w", err)
-		}
-
-		switch m := msg.(type) {
-		case *pgproto3.SSLRequest:
-			if c, err = p.negotiateSSL(c); err != nil {
-				return nil, nil, err
-			}
-		case *pgproto3.GSSEncRequest:
-			if _, err = conn.Write([]byte{'N'}); err != nil {
-				return nil, nil, fmt.Errorf("gss refuse: %w", err)
-			}
-		case *pgproto3.StartupMessage:
-			return c, m, nil
-		case *pgproto3.CancelRequest:
-			p.forwardCancel(m)
-
-			return nil, nil, io.EOF
-		default:
-			return nil, nil, errUnsupportedStartup
-		}
-	}
-}
-
-// negotiateSSL answers an SSLRequest: upgrade to TLS when a certificate is available, else refuse.
-func (p *pgProxy) negotiateSSL(c *clientConn) (*clientConn, error) {
-	if p.tlsCfg == nil {
-		if _, err := c.Conn.Write([]byte{'N'}); err != nil {
-			return nil, fmt.Errorf("ssl refuse: %w", err)
-		}
-
-		return c, nil
-	}
-
-	if _, err := c.Conn.Write([]byte{'S'}); err != nil {
-		return nil, fmt.Errorf("ssl accept: %w", err)
-	}
-
-	tc := tls.Server(c.Conn, p.tlsCfg)
-	if err := tc.HandshakeContext(context.Background()); err != nil {
-		return nil, fmt.Errorf("tls handshake: %w", err)
-	}
-
-	return &clientConn{Conn: tc, backend: pgproto3.NewBackend(tc, tc), tls: true}, nil
-}
-
 func (p *pgProxy) forwardCancel(m *pgproto3.CancelRequest) {
 	t, ok := p.be.proxyTarget(p.lb, p.port)
 	if !ok {
 		return
 	}
 
-	conn, err := (&net.Dialer{Timeout: proxyUpstreamTimeout}).DialContext(context.Background(), "tcp", t.login.Addr)
-	if err != nil {
-		return
-	}
-
-	defer func() { _ = conn.Close() }()
-
-	if buf, eerr := m.Encode(nil); eerr == nil {
-		_, _ = conn.Write(buf)
-	}
+	pgfront.ForwardCancel(t.login.Addr, m)
 }
 
 func (p *pgProxy) serve(raw net.Conn) {
@@ -318,7 +246,7 @@ func (p *pgProxy) serve(raw net.Conn) {
 
 	_ = raw.SetDeadline(time.Now().Add(proxyHandshakeTimeout))
 
-	c, start, err := p.startup(raw)
+	c, start, err := pgfront.Accept(raw, p.tlsCfg, p.forwardCancel)
 	if err != nil {
 		return
 	}
@@ -338,47 +266,30 @@ func (p *pgProxy) serve(raw net.Conn) {
 }
 
 // authenticate completes the client handshake and returns the authenticated upstream connection.
-func (p *pgProxy) authenticate(c *clientConn, start *pgproto3.StartupMessage) (net.Conn, bool, bool) {
+func (p *pgProxy) authenticate(c *pgfront.Conn, start *pgproto3.StartupMessage) (net.Conn, bool, bool) {
 	user := start.Parameters["user"]
 
-	c.backend.Send(&pgproto3.AuthenticationCleartextPassword{})
-
-	if err := c.backend.Flush(); err != nil {
-		return nil, false, false
-	}
-
-	if err := c.backend.SetAuthType(pgproto3.AuthTypeCleartextPassword); err != nil {
-		return nil, false, false
-	}
-
-	msg, err := c.backend.Receive()
-	if err != nil {
-		return nil, false, false
-	}
-
-	pw, ok := msg.(*pgproto3.PasswordMessage)
+	pw, ok := c.RequestPassword()
 	if !ok {
-		c.fatal(pgAuthFailedCode, "expected password response")
-
 		return nil, false, false
 	}
 
 	t, ok := p.be.proxyTarget(p.lb, p.port)
 	if !ok {
-		c.fatal(pgConnFailureCode, "database is shutting down")
+		c.Fatal(pgConnFailureCode, "database is shutting down")
 
 		return nil, false, false
 	}
 
 	login, tokenUser := t.login, ""
 
-	if t.auth.enabled && looksLikeAuthToken(pw.Password) {
-		tokenUser, ok = p.verifyToken(c, t, user, pw.Password)
+	if t.auth.enabled && looksLikeAuthToken(pw) {
+		tokenUser, ok = p.verifyToken(c, t, user, pw)
 		if !ok {
 			return nil, false, false
 		}
 	} else {
-		login.User, login.Password = user, pw.Password
+		login.User, login.Password = user, pw
 	}
 
 	up, hj, ok := p.dialUpstream(c, login, start, tokenUser)
@@ -386,7 +297,7 @@ func (p *pgProxy) authenticate(c *clientConn, start *pgproto3.StartupMessage) (n
 		return nil, false, false
 	}
 
-	if !p.completeStartup(c, hj) {
+	if !c.CompleteStartup(hj) {
 		_ = up.Close()
 
 		return nil, false, false
@@ -395,14 +306,14 @@ func (p *pgProxy) authenticate(c *clientConn, start *pgproto3.StartupMessage) (n
 	return up, tokenUser != "", true
 }
 
-func (p *pgProxy) verifyToken(c *clientConn, t proxyTarget, user, password string) (string, bool) {
+func (p *pgProxy) verifyToken(c *pgfront.Conn, t proxyTarget, user, password string) (string, bool) {
 	deny := func() (string, bool) {
-		c.fatal(pgAuthFailedCode, fmt.Sprintf("PAM authentication failed for user %q", user))
+		c.Fatal(pgAuthFailedCode, fmt.Sprintf("PAM authentication failed for user %q", user))
 
 		return "", false
 	}
 
-	if !c.tls {
+	if !c.TLS {
 		return deny()
 	}
 
@@ -424,7 +335,7 @@ func (p *pgProxy) verifyToken(c *clientConn, t proxyTarget, user, password strin
 }
 
 func (p *pgProxy) dialUpstream(
-	c *clientConn, login EngineLogin, start *pgproto3.StartupMessage, sessionUser string,
+	c *pgfront.Conn, login EngineLogin, start *pgproto3.StartupMessage, sessionUser string,
 ) (net.Conn, *pgconn.HijackedConn, bool) {
 	db := start.Parameters["database"]
 	if db == "" {
@@ -438,7 +349,7 @@ func (p *pgProxy) dialUpstream(
 
 	cfg, err := pgconn.ParseConfig(u.String())
 	if err != nil {
-		c.fatal(pgConnFailureCode, "invalid connection parameters")
+		c.Fatal(pgConnFailureCode, "invalid connection parameters")
 
 		return nil, nil, false
 	}
@@ -466,7 +377,7 @@ func (p *pgProxy) dialUpstream(
 		if err != nil {
 			_ = pc.Close(ctx)
 
-			c.fatal(pgAuthFailedCode, fmt.Sprintf("PAM authentication failed for user %q", sessionUser))
+			c.Fatal(pgAuthFailedCode, fmt.Sprintf("PAM authentication failed for user %q", sessionUser))
 
 			return nil, nil, false
 		}
@@ -481,7 +392,7 @@ func (p *pgProxy) dialUpstream(
 	if err != nil {
 		_ = pc.Close(ctx)
 
-		c.fatal(pgConnFailureCode, "upstream connection unavailable")
+		c.Fatal(pgConnFailureCode, "upstream connection unavailable")
 
 		return nil, nil, false
 	}
@@ -489,28 +400,15 @@ func (p *pgProxy) dialUpstream(
 	return hj.Conn, hj, true
 }
 
-func (p *pgProxy) relayConnectError(c *clientConn, err error, sessionUser string) {
+func (p *pgProxy) relayConnectError(c *pgfront.Conn, err error, sessionUser string) {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && sessionUser == "" {
-		c.fatal(pgErr.Code, pgErr.Message)
+		c.Fatal(pgErr.Code, pgErr.Message)
 
 		return
 	}
 
-	c.fatal(pgConnFailureCode, "could not connect to the database")
-}
-
-func (p *pgProxy) completeStartup(c *clientConn, hj *pgconn.HijackedConn) bool {
-	c.backend.Send(&pgproto3.AuthenticationOk{})
-
-	for k, v := range hj.ParameterStatuses {
-		c.backend.Send(&pgproto3.ParameterStatus{Name: k, Value: v})
-	}
-
-	c.backend.Send(&pgproto3.BackendKeyData{ProcessID: hj.PID, SecretKey: hj.SecretKey})
-	c.backend.Send(&pgproto3.ReadyForQuery{TxStatus: hj.TxStatus})
-
-	return c.backend.Flush() == nil
+	c.Fatal(pgConnFailureCode, "could not connect to the database")
 }
 
 func quotePGIdent(s string) string {

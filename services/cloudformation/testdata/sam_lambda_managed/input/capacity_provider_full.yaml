@@ -1,0 +1,24 @@
+Transform: AWS::Serverless-2016-10-31
+Resources:
+  Cp:
+    Type: AWS::Serverless::CapacityProvider
+    Properties:
+      CapacityProviderName: cp1
+      VpcConfig:
+        SubnetIds: [subnet-1]
+        SecurityGroupIds: [sg-1]
+      Tags:
+        a: b
+      PropagateTags: true
+      InstanceRequirements:
+        Architectures: [x86_64]
+        AllowedTypes: [c5.large]
+      ScalingConfig:
+        MaxVCpuCount: 10
+        AverageCPUUtilization: 50
+      KmsKeyArn: arn:aws:kms:us-east-1:123456789012:key/x
+      LoggingConfig:
+        LogFormat: JSON
+      ManagedResourceTags:
+        Tags:
+          m: n

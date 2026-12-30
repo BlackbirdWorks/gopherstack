@@ -31,6 +31,7 @@ type richDockerAPI struct {
 	commits    []mobyclient.ContainerCommitOptions
 	execs      [][]string
 	removedVol []string
+	removedImg []string
 	helperSeq  int
 	rmu        sync.Mutex
 	running    bool
@@ -156,6 +157,22 @@ func (r *richDockerAPI) ImageList(
 	}
 
 	return mobyclient.ImageListResult{Items: items}, nil
+}
+
+func (r *richDockerAPI) ImageRemove(
+	_ context.Context, ref string, _ mobyclient.ImageRemoveOptions,
+) (mobyclient.ImageRemoveResult, error) {
+	r.rmu.Lock()
+	defer r.rmu.Unlock()
+
+	if _, ok := r.images[ref]; !ok {
+		return mobyclient.ImageRemoveResult{}, errFakeBoom
+	}
+
+	delete(r.images, ref)
+	r.removedImg = append(r.removedImg, ref)
+
+	return mobyclient.ImageRemoveResult{}, nil
 }
 
 func (r *richDockerAPI) ImageInspect(

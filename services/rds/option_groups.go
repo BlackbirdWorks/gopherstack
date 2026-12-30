@@ -16,6 +16,7 @@ func (b *InMemoryBackend) CreateOptionGroup(name, engine, majorVersion, descript
 		return nil, fmt.Errorf("%w: option group %s already exists", ErrOptionGroupAlreadyExists, name)
 	}
 	og := &OptionGroup{
+		OwnerAccountID:         b.caller,
 		OptionGroupName:        name,
 		OptionGroupDescription: description,
 		OptionGroupArn:         b.rdsARN("og", name),
@@ -36,7 +37,7 @@ func (b *InMemoryBackend) DescribeOptionGroups(name string) ([]OptionGroup, erro
 	b.mu.RLock("DescribeOptionGroups")
 	defer b.mu.RUnlock()
 	if name != "" {
-		og, exists := b.optionGroups.Get(name)
+		og, exists := b.optionGroupLocked(name)
 		if !exists {
 			return nil, fmt.Errorf("%w: option group %s not found", ErrOptionGroupNotFound, name)
 		}
@@ -48,6 +49,10 @@ func (b *InMemoryBackend) DescribeOptionGroups(name string) ([]OptionGroup, erro
 	}
 	result := make([]OptionGroup, 0, b.optionGroups.Len())
 	for _, og := range b.optionGroups.All() {
+		if !ownsSnapshot(b.caller, og.OwnerAccountID) {
+			continue
+		}
+
 		cp := *og
 		cp.Options = make([]OptionGroupOption, len(og.Options))
 		copy(cp.Options, og.Options)
@@ -71,7 +76,7 @@ func (b *InMemoryBackend) DescribeOptionGroups(name string) ([]OptionGroup, erro
 func (b *InMemoryBackend) DeleteOptionGroup(name string) error {
 	b.mu.Lock("DeleteOptionGroup")
 	defer b.mu.Unlock()
-	if _, exists := b.optionGroups.Get(name); !exists {
+	if _, exists := b.optionGroupLocked(name); !exists {
 		return fmt.Errorf("%w: option group %s not found", ErrOptionGroupNotFound, name)
 	}
 	b.optionGroups.Delete(name)
@@ -88,7 +93,7 @@ func (b *InMemoryBackend) ModifyOptionGroup(
 ) (*OptionGroup, error) {
 	b.mu.Lock("ModifyOptionGroup")
 	defer b.mu.Unlock()
-	og, exists := b.optionGroups.Get(name)
+	og, exists := b.optionGroupLocked(name)
 	if !exists {
 		return nil, fmt.Errorf("%w: option group %s not found", ErrOptionGroupNotFound, name)
 	}
@@ -131,7 +136,7 @@ func (b *InMemoryBackend) CopyOptionGroup(
 	b.mu.Lock("CopyOptionGroup")
 	defer b.mu.Unlock()
 
-	src, exists := b.optionGroups.Get(sourceGroupName)
+	src, exists := b.optionGroupLocked(sourceGroupName)
 	if !exists {
 		return nil, fmt.Errorf("%w: option group %s not found", ErrOptionGroupNotFound, sourceGroupName)
 	}
@@ -152,6 +157,7 @@ func (b *InMemoryBackend) CopyOptionGroup(
 	copy(opts, src.Options)
 
 	og := &OptionGroup{
+		OwnerAccountID:         b.caller,
 		OptionGroupName:        targetGroupName,
 		OptionGroupDescription: targetDescription,
 		OptionGroupArn:         b.rdsARN("og", targetGroupName),

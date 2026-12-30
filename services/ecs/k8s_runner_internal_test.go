@@ -656,3 +656,75 @@ func TestK8sRunner_PullAuthForSameHost(t *testing.T) {
 		})
 	}
 }
+
+func TestK8sRunner_AdoptTask(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		mutate    func(*corev1.Pod)
+		td        func() *TaskDefinition
+		name      string
+		wantAdopt bool
+	}{
+		{name: "running pod", wantAdopt: true, td: twoContainerTD},
+		{
+			name: "image changed", td: func() *TaskDefinition {
+				td := twoContainerTD()
+				td.ContainerDefinitions[0].Image = "other"
+
+				return td
+			},
+		},
+		{
+			name: "pod finished", td: twoContainerTD,
+			mutate: func(p *corev1.Pod) { p.Status.Phase = corev1.PodSucceeded },
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := newK8sHarness(t, podRunning)
+			task := newTestTask()
+			require.NoError(t, env.runner.RunTask(task, twoContainerTD()))
+
+			if tt.mutate != nil {
+				env.updatePod(t, tt.mutate)
+			}
+
+			fresh := newK8sRunner(t.Context(), env.rt)
+			fresh.SetTaskCompletionHandler(env.ev.exit)
+			fresh.claim = func(service, resource string) (container.ManagedContainer, bool) {
+				if service != "ecs" || resource != ecsResourceKey(task.TaskArn, "") {
+					return container.ManagedContainer{}, false
+				}
+
+				return container.ManagedContainer{ID: k8sTestPod, Running: true}, true
+			}
+
+			adopter, ok := any(fresh).(taskAdopter)
+			require.True(t, ok, "k8s runner must adopt pods after a restart")
+			require.Equal(t, tt.wantAdopt, adopter.AdoptTask(t.Context(), task, tt.td()))
+
+			if !tt.wantAdopt {
+				assert.Empty(t, env.pods(t), "an unusable pod is removed")
+
+				return
+			}
+
+			assert.Equal(t, []string{k8sTestPod + "/web", k8sTestPod + "/side"}, fresh.ContainerIDs(task.TaskArn))
+
+			env.updatePod(t, terminate("web", 3, "Error"))
+			require.Eventually(t, func() bool {
+				for _, e := range env.ev.exitsSeen() {
+					if e.name == "web" && e.code == 3 {
+						return true
+					}
+				}
+
+				return false
+			}, eventuallyTimeout, eventuallyTick)
+		})
+	}
+}

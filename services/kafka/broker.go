@@ -38,6 +38,8 @@ const (
 	brokerProbeTimeout  = 5 * time.Second
 	brokerStopTimeout   = 30 * time.Second
 
+	brokerDataMount  = "/var/lib/kafka/data"
+	dataDirMode      = 0o777
 	keystoreDirMode  = 0o755
 	keystoreFileMode = 0o644
 	iamPasswordBytes = 24
@@ -69,14 +71,19 @@ type BrokerConfig struct {
 
 type liveBroker struct {
 	cancel       context.CancelFunc
+	after        <-chan struct{}
+	done         chan struct{}
+	stopped      chan struct{}
 	res          *brokerRes
 	scramApplied map[string]string
 	syncGate     chan struct{}
 	endpoints    ManagedEndpoints
+	dataDir      string
 	containerID  string
 	adminAddr    string
 	opArn        string
 	plan         brokerPlan
+	keepData     bool
 	ready        bool
 }
 
@@ -243,9 +250,10 @@ func (e *brokerEngine) reap(lbs []*liveBroker) {
 
 		lb.cancel()
 
-		if lb.containerID != "" || lb.res != nil {
-			e.wg.Go(func() { e.teardown(lb) })
-		}
+		e.wg.Go(func() {
+			<-lb.done
+			e.teardown(lb)
+		})
 	}
 }
 
@@ -254,6 +262,14 @@ func (e *brokerEngine) releasePort(port int) {
 }
 
 func (e *brokerEngine) teardown(lb *liveBroker) {
+	if lb.stopped != nil {
+		defer close(lb.stopped)
+	}
+
+	if lb.dataDir != "" && !lb.keepData {
+		defer func() { _ = os.RemoveAll(lb.dataDir) }()
+	}
+
 	if lb.containerID != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), brokerStopTimeout)
 		defer cancel()
@@ -437,8 +453,9 @@ func (e *brokerEngine) acquirePort(name string) (int, error) {
 	return portalloc.AcquireFrom(e.cfg.Ports, "msk-"+name)
 }
 
-// launchBrokerLocked registers a pending broker for cluster and starts it in the background.
-func (b *InMemoryBackend) launchBrokerLocked(clusterArn, name, opArn string) {
+// launchBrokerLocked registers a pending broker for cluster and starts it in the background. A broker replacing
+// prev keeps its data directory and starts only once prev has stopped.
+func (b *InMemoryBackend) launchBrokerLocked(clusterArn, name, opArn string, prev *liveBroker) {
 	e := b.engine
 	if e == nil {
 		return
@@ -450,14 +467,54 @@ func (b *InMemoryBackend) launchBrokerLocked(clusterArn, name, opArn string) {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	lb := &liveBroker{cancel: cancel, plan: plan, opArn: opArn, syncGate: make(chan struct{}, 1)}
+	lb := &liveBroker{
+		cancel: cancel, plan: plan, opArn: opArn, syncGate: make(chan struct{}, 1),
+		done: make(chan struct{}), stopped: make(chan struct{}),
+	}
+
+	if prev != nil {
+		prev.keepData = true
+		lb.dataDir, lb.after = prev.dataDir, prev.stopped
+	}
+
+	if lb.dataDir == "" {
+		lb.dataDir = newDataDir()
+	}
+
 	e.brokers[clusterArn] = lb
 
 	e.wg.Go(func() { b.runBroker(ctx, clusterArn, name, plan, lb) })
 }
 
+// newDataDir creates the host directory a broker keeps its log in; empty when it cannot be created.
+func newDataDir() string {
+	dir, err := os.MkdirTemp("", "gopherstack-msk-data-")
+	if err != nil {
+		return ""
+	}
+
+	//nolint:gosec // G302: the broker container writes its log as another uid
+	if err = os.Chmod(dir, dataDirMode); err != nil {
+		_ = os.RemoveAll(dir)
+
+		return ""
+	}
+
+	return dir
+}
+
 func (b *InMemoryBackend) runBroker(ctx context.Context, clusterArn, name string, plan brokerPlan, lb *liveBroker) {
+	defer close(lb.done)
+
 	e := b.engine
+
+	if lb.after != nil {
+		select {
+		case <-lb.after:
+		case <-ctx.Done():
+			return
+		}
+	}
 
 	trust, err := b.clientTrust(ctx, plan)
 	if err != nil {
@@ -484,7 +541,7 @@ func (b *InMemoryBackend) runBroker(ctx context.Context, clusterArn, name string
 
 			res = r
 
-			return e.spec(name, plan, r), nil
+			return e.spec(name, plan, r, lb.dataDir), nil
 		},
 		func() { e.teardown(&liveBroker{res: res}) })
 	if err != nil {
@@ -666,7 +723,7 @@ func (b *InMemoryBackend) relaunchBrokersLocked() {
 
 		c.State = ClusterStateCreating
 		c.StateInfo = nil
-		b.launchBrokerLocked(c.ClusterArn, c.ClusterName, "")
+		b.launchBrokerLocked(c.ClusterArn, c.ClusterName, "", nil)
 	}
 }
 

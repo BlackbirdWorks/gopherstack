@@ -8,6 +8,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/arn"
+	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	"github.com/blackbirdworks/gopherstack/pkgs/roleauth"
 )
@@ -101,7 +102,11 @@ func (h *ruleHook) readSecret(m *ruleMessage, role, id string) (SecretValue, err
 		return SecretValue{}, ErrActionTargetUnavailable
 	}
 
-	v, err := r.GetSecretValue(h.ctx, m.region, id)
+	ctx := awsmeta.Set(h.ctx, &awsmeta.Metadata{
+		Account: m.account, Region: m.region, Partition: awsmeta.DefaultPartition,
+	})
+
+	v, err := r.GetSecretValue(ctx, m.region, id)
 	if err != nil {
 		return SecretValue{}, err
 	}

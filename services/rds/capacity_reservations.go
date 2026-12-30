@@ -32,6 +32,7 @@ var capNameRegex = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
 // DBCapacityReservation reserves instance capacity in availability zones.
 type DBCapacityReservation struct {
+	OwnerAccountID    string    `json:"ownerAccountID,omitempty"`
 	CreateDate        time.Time `json:"createDate"`
 	StartDate         time.Time `json:"startDate,omitzero"`
 	EndDate           time.Time `json:"endDate,omitzero"`
@@ -167,13 +168,14 @@ func (b *InMemoryBackend) CreateDBCapacityReservation(
 	b.mu.Lock("CreateDBCapacityReservation")
 	defer b.mu.Unlock()
 
-	for _, r := range b.capacityReservations.All() {
+	for _, r := range viewOf(b.caller, b.capacityReservations).All() {
 		if idEqual(r.Name, in.Name) {
 			return nil, fmt.Errorf("%w: %s", ErrDBCapacityReservationAlreadyExists, in.Name)
 		}
 	}
 	id := awsid.New(capIDPrefix)
 	r := &DBCapacityReservation{
+		OwnerAccountID:    b.caller,
 		Identifier:        id,
 		Arn:               b.rdsARN("db-capacity-reservation", id),
 		Name:              in.Name,
@@ -228,10 +230,10 @@ func (b *InMemoryBackend) capacityViewLocked(r *DBCapacityReservation, now time.
 }
 
 func (b *InMemoryBackend) findCapacityLocked(ref string) (*DBCapacityReservation, bool) {
-	if r, ok := b.capacityReservations.Get(refID(ref)); ok {
+	if r, ok := viewOf(b.caller, b.capacityReservations).Get(refID(ref)); ok {
 		return r, true
 	}
-	for _, r := range b.capacityReservations.All() {
+	for _, r := range viewOf(b.caller, b.capacityReservations).All() {
 		if idEqual(r.Name, ref) {
 			return r, true
 		}
@@ -360,7 +362,7 @@ func (b *InMemoryBackend) DescribeDBCapacityReservations(
 	defer b.mu.RUnlock()
 
 	out := make([]DBCapacityReservation, 0)
-	for _, r := range b.capacityReservations.All() {
+	for _, r := range viewOf(b.caller, b.capacityReservations).All() {
 		if ref != "" && r.Identifier != refID(ref) && !idEqual(r.Name, ref) {
 			continue
 		}

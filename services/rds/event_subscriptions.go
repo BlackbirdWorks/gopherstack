@@ -21,7 +21,7 @@ func (b *InMemoryBackend) AddSourceIdentifierToSubscription(
 	b.mu.Lock("AddSourceIdentifierToSubscription")
 	defer b.mu.Unlock()
 
-	sub, exists := b.eventSubscriptions.Get(subscriptionName)
+	sub, exists := b.eventSubscriptionLocked(subscriptionName)
 	if !exists {
 		sub = &EventSubscription{
 			SubscriptionName: subscriptionName,
@@ -57,7 +57,7 @@ func (b *InMemoryBackend) RemoveSourceIdentifierFromSubscription(
 	b.mu.Lock("RemoveSourceIdentifierFromSubscription")
 	defer b.mu.Unlock()
 
-	sub, exists := b.eventSubscriptions.Get(subscriptionName)
+	sub, exists := b.eventSubscriptionLocked(subscriptionName)
 	if !exists {
 		return nil, fmt.Errorf("%w: subscription %s not found", ErrEventSubscriptionNotFound, subscriptionName)
 	}
@@ -92,6 +92,7 @@ func (b *InMemoryBackend) CreateEventSubscription(
 	cats := make([]string, len(eventCategories))
 	copy(cats, eventCategories)
 	sub := &EventSubscription{
+		OwnerAccountID:       b.caller,
 		SubscriptionName:     name,
 		SnsTopicArn:          snsTopicARN,
 		EventSubscriptionArn: b.rdsARN("es", name),
@@ -111,7 +112,7 @@ func (b *InMemoryBackend) CreateEventSubscription(
 func (b *InMemoryBackend) DeleteEventSubscription(name string) (*EventSubscription, error) {
 	b.mu.Lock("DeleteEventSubscription")
 	defer b.mu.Unlock()
-	sub, exists := b.eventSubscriptions.Get(name)
+	sub, exists := b.eventSubscriptionLocked(name)
 	if !exists {
 		return nil, fmt.Errorf("%w: subscription %s not found", ErrEventSubscriptionNotFound, name)
 	}
@@ -126,7 +127,7 @@ func (b *InMemoryBackend) DescribeEventSubscriptions(name string) ([]EventSubscr
 	b.mu.RLock("DescribeEventSubscriptions")
 	defer b.mu.RUnlock()
 	if name != "" {
-		sub, exists := b.eventSubscriptions.Get(name)
+		sub, exists := b.eventSubscriptionLocked(name)
 		if !exists {
 			return nil, fmt.Errorf("%w: subscription %s not found", ErrEventSubscriptionNotFound, name)
 		}
@@ -136,6 +137,10 @@ func (b *InMemoryBackend) DescribeEventSubscriptions(name string) ([]EventSubscr
 	}
 	result := make([]EventSubscription, 0, b.eventSubscriptions.Len())
 	for _, sub := range b.eventSubscriptions.All() {
+		if !ownsSnapshot(b.caller, sub.OwnerAccountID) {
+			continue
+		}
+
 		result = append(result, *sub)
 	}
 
@@ -150,7 +155,7 @@ func (b *InMemoryBackend) ModifyEventSubscription(
 ) (*EventSubscription, error) {
 	b.mu.Lock("ModifyEventSubscription")
 	defer b.mu.Unlock()
-	sub, exists := b.eventSubscriptions.Get(name)
+	sub, exists := b.eventSubscriptionLocked(name)
 	if !exists {
 		return nil, fmt.Errorf("%w: subscription %s not found", ErrEventSubscriptionNotFound, name)
 	}

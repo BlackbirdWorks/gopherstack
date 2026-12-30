@@ -240,6 +240,7 @@ func (b *InMemoryBackend) AddBlueGreenDeploymentInternal(name, source string) *B
 
 	id := "bgd-" + name
 	d := &BlueGreenDeployment{
+		OwnerAccountID:                b.caller,
 		BlueGreenDeploymentIdentifier: id,
 		BlueGreenDeploymentName:       name,
 		Source:                        source,
@@ -257,6 +258,7 @@ func (b *InMemoryBackend) AddSecurityGroupInternal(name, description string) *DB
 	defer b.mu.Unlock()
 
 	sg := &DBSecurityGroup{
+		OwnerAccountID:             b.caller,
 		DBSecurityGroupName:        name,
 		DBSecurityGroupDescription: description,
 		IPRanges:                   []IPRange{},

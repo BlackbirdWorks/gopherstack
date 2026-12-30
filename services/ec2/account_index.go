@@ -296,7 +296,8 @@ func (h *Handler) recordOwnership(action string, vals url.Values, resp any) {
 		s.ClaimResources(caller, ids)
 
 		for _, id := range ids {
-			if strings.HasPrefix(id, prefixVPC) && !strings.HasPrefix(id, prefixVPCE) {
+			if strings.HasPrefix(id, prefixVPC) && !strings.HasPrefix(id, prefixVPCE) &&
+				!strings.HasPrefix(id, prefixVPCEC) {
 				s.ClaimVPCResources(caller, id)
 			}
 		}
@@ -362,7 +363,7 @@ func deleteKinds(action string) []string {
 		verb = "Allocate"
 	}
 
-	for _, name := range []string{base, strings.TrimSuffix(base, "s")} {
+	for _, name := range []string{base, strings.TrimSuffix(base, "s"), strings.TrimSuffix(base, "ies") + "y"} {
 		if kinds, found := scopedCreates()[verb+name]; found {
 			return kinds
 		}

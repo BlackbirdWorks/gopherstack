@@ -159,6 +159,12 @@ func crossAccount(resource string, condCtx ConditionContext) bool {
 	return ok && condCtx.PrincipalAccount != "" && acct != condCtx.PrincipalAccount
 }
 
+// EvaluateResourcePolicy evaluates one resource-based policy document for the caller in ctx: only
+// statements whose Principal names ctx.PrincipalARN, its account or "*" participate.
+func EvaluateResourcePolicy(doc, action, resource string, ctx ConditionContext) EvaluationResult {
+	return EvaluatePolicies([]string{filterPrincipalDoc(doc, ctx)}, action, resource, ctx)
+}
+
 // filterPrincipalDocs drops resource-policy statements whose Principal does not name the caller.
 func filterPrincipalDocs(docs []string, condCtx ConditionContext) []string {
 	out := make([]string, 0, len(docs))

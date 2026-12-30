@@ -9,7 +9,7 @@
 | --- | --- |
 | PARITY entries audited | 16 (16 ok) |
 | Feature families | 4 (4 ok) |
-| Known gaps | 7 |
+| Known gaps | 5 |
 | Structural gaps (can't be emulated) | 2 |
 | Deferred items | 0 |
 | Resource leaks | clean |
@@ -17,12 +17,10 @@
 ### Known gaps
 
 - Data plane opt-in (DSQL_ENGINE=docker, or --engines=auto/docker with a reachable runtime; default stub keeps the control plane only). The cluster endpoint <id>.dsql.<region>.on.aws is not resolvable and clients cannot assume port 5432: connect to host/port from GET /_gopherstack/dsql/clusters/{id}; tokens are generated for the control-plane endpoint (also accepted: endpoint:port, loopback:port). The CA is served at /_gopherstack/dsql/ca.pem.
-- Cluster data is ephemeral: each data plane is a fresh postgres container with no volume, so a restart or snapshot restore re-creates clusters (CREATING until up) with an empty database.
-- Unsupported-feature rejection covers CREATE TRIGGER, DROP TRIGGER, ALTER TABLE ... DISABLE/ENABLE TRIGGER, isolation levels other than repeatable read, temporary tables, TRUNCATE, VACUUM, CREATE TABLESPACE, CREATE DATABASE and LANGUAGE plpgsql functions at the statement start only (not inside multi-statement strings or DO blocks). Foreign keys and sequences are accepted: the current User Guide documents both as supported (the bd issue text predates that). Plain CREATE INDEX is rejected (ASYNC required). The unsupported set matches the migration guide (no triggers, temporary tables, TRUNCATE, VACUUM, tablespaces or extra databases; SQL functions but no PL/pgSQL).
-- CREATE INDEX ASYNC runs a plain (blocking) CREATE INDEX in a background job: CONCURRENTLY deadlocks with a session in sys.wait_for_job, so a failed unique build leaves no INVALID index (DSQL leaves one). Old completed/failed rows are pruned on the next submit as documented; job_id is 26 base32 characters as in the docs, object_id is the index oid once built.
+- Unsupported-feature rejection covers CREATE TRIGGER, DROP TRIGGER, ALTER TABLE ... DISABLE/ENABLE TRIGGER, isolation levels other than repeatable read, temporary tables, TRUNCATE, VACUUM, CREATE TABLESPACE, CREATE DATABASE and LANGUAGE plpgsql functions at the start of each statement of a multi-statement query and inside DO blocks whose body is static statements or EXECUTE of a string literal (dynamic SQL built by concatenation is not analysed). Foreign keys and sequences are accepted: the current User Guide documents both as supported (the bd issue text predates that). Plain CREATE INDEX is rejected (ASYNC required). The unsupported set matches the migration guide (no triggers, temporary tables, TRUNCATE, VACUUM, tablespaces or extra databases; SQL functions but no PL/pgSQL).
+- CREATE INDEX ASYNC runs a plain (blocking) CREATE INDEX in a background job: CONCURRENTLY deadlocks with a session in sys.wait_for_job, a failed unique build leaves an INVALID unique index as DSQL does, but the build blocks writers where DSQL builds without blocking. Old completed/failed rows are pruned on the next submit as documented; job_id is 26 base32 characters as in the docs, object_id is the index oid once built.
 - Transaction rules are enforced inside PostgreSQL (event + statement triggers with transition tables), so they hold on both wire protocols. Still open, each with its blocker: the 5 minute transaction age limit ('transaction age limit of 300s exceeded') needs a hook at commit or a timer inside the server, and stock PostgreSQL has neither (a statement-time check would not fire for an idle transaction, and a test would need a 5 minute wait); the 1 KiB combined index key size limit ('key size too large') needs per-index key bytes of every written row, which the statement-level transition-table guard in services/dsql/bootstrap.go (gs_dml_ins) does not compute; the 128 MiB per-query memory limit ('query requires too much temp space, out of memory', 53200) has no PostgreSQL setting with that behaviour.
-- The cluster resource policy (PutClusterPolicy) is not evaluated at connect time; only the caller's identity policies are, and only when IAM enforcement is on. AWS IAM GRANT/REVOKE and sys.iam_pg_role_mappings are modelled (roles are logged in with an engine-private password), other sys.* views are absent.
-- The postgres TLS front proxy duplicates the framing and startup code in services/rds/engine_proxy.go; a shared pkgs/ package is a follow-up.
+- The postgres TLS front proxy shares startup, SSL negotiation, password request, cancel forwarding and startup completion with services/rds through pkgs/pgfront; the frame relay (relayFrontend/pump) stays per-service because the RDS guard and the DSQL rewrite and lifetime differ.
 
 ### Structural gaps
 

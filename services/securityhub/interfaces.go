@@ -169,16 +169,21 @@ type StorageBackend interface {
 	CreateAggregatorV2(regionLinkingMode string, regions []string) (*AggregatorV2, error)
 	GetAggregatorV2(arn string) (*AggregatorV2, error)
 	ListAggregatorsV2(nextToken string, maxResults int) ([]*AggregatorV2, string)
+	ResolveOrgScopes(scopes []OrgScope) (map[string]struct{}, error)
 	GetSoftwareV2(
 		filters map[string]any,
+		accounts map[string]struct{},
 		sorts []SortCriterion,
 		nextToken string,
 		maxResults int,
 	) ([]map[string]any, string)
 	GetSoftwareResourcesV2(
-		name, version, pkgType string, filters map[string]any, sorts []SortCriterion, nextToken string, maxResults int,
+		name, version, pkgType string, filters map[string]any, accounts map[string]struct{},
+		sorts []SortCriterion, nextToken string, maxResults int,
 	) ([]map[string]any, string)
-	GetSoftwareStatisticsV2(rules []GroupByRule, sortOrder string, maxResults int) []map[string]any
+	GetSoftwareStatisticsV2(
+		rules []GroupByRule, accounts map[string]struct{}, sortOrder string, maxResults int,
+	) []map[string]any
 	ListFreeTrialStatusesV2(
 		accountIDs, statuses []string, nextToken string, maxResults int,
 	) ([]AccountFreeTrialStatus, string)
@@ -220,6 +225,7 @@ type StorageBackend interface {
 	// Findings V2
 	GetFindingsV2(
 		filters map[string]any,
+		accounts map[string]struct{},
 		sortCriteria []map[string]any,
 		nextToken string,
 		maxResults int,
@@ -229,12 +235,14 @@ type StorageBackend interface {
 		metadataUids []string,
 		updates map[string]any,
 	) ([]map[string]any, []map[string]any)
-	GetFindingStatisticsV2(rules []GroupByRule, sortOrder string) []map[string]any
+	GetFindingStatisticsV2(rules []GroupByRule, accounts map[string]struct{}, sortOrder string) []map[string]any
 	GetFindingsTrendsV2(startTime, endTime string, filters map[string]any) []map[string]any
 
 	// Resources V2
-	GetResourcesV2(filters map[string]any, nextToken string, maxResults int) ([]map[string]any, string)
-	GetResourcesStatisticsV2(rules []GroupByRule, sortOrder string) []map[string]any
+	GetResourcesV2(
+		filters map[string]any, accounts map[string]struct{}, nextToken string, maxResults int,
+	) ([]map[string]any, string)
+	GetResourcesStatisticsV2(rules []GroupByRule, accounts map[string]struct{}, sortOrder string) []map[string]any
 	GetResourcesTrendsV2(startTime, endTime string, filters map[string]any) []map[string]any
 
 	// Products V2

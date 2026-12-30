@@ -316,6 +316,9 @@ GRANT EXECUTE ON FUNCTION sys.gs_create_index_async(text), sys.wait_for_job(text
 ALTER DATABASE postgres SET timezone TO 'UTC';
 ALTER DATABASE postgres SET default_transaction_isolation TO 'repeatable read';
 
+DROP EVENT TRIGGER IF EXISTS gs_ddl_start;
+DROP EVENT TRIGGER IF EXISTS gs_ddl_end;
+DROP EVENT TRIGGER IF EXISTS gs_ddl_limits;
 CREATE EVENT TRIGGER gs_ddl_start ON ddl_command_start EXECUTE FUNCTION sys.gs_ddl_start();
 CREATE EVENT TRIGGER gs_ddl_end ON ddl_command_end
 	WHEN TAG IN ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO') EXECUTE FUNCTION sys.gs_ddl_end();

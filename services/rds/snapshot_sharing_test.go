@@ -28,6 +28,7 @@ const (
 )
 
 type shareStack struct {
+	backend *rds.InMemoryBackend
 	clients map[string]*rdssdk.Client
 }
 
@@ -53,7 +54,7 @@ func newShareStack(t *testing.T) *shareStack {
 	srv := httptest.NewServer(e)
 	t.Cleanup(srv.Close)
 
-	s := &shareStack{clients: map[string]*rdssdk.Client{}}
+	s := &shareStack{backend: b, clients: map[string]*rdssdk.Client{}}
 
 	for _, acct := range []string{shareOwner, shareGuest, shareOther} {
 		cfg, err := awscfg.LoadDefaultConfig(t.Context(),

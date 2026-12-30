@@ -128,3 +128,60 @@ func TestSDKDockerEBSVolumes(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, api.volumes, "gopherstack-ebs-"+aws.ToString(vol.VolumeId))
 }
+
+func TestSDKDockerDeregisterImageRemovesCommittedImage(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		commit      bool
+		wantRemoved int
+	}{
+		{name: "committed image", commit: true, wantRemoved: 1},
+		{name: "discovered then deregistered", wantRemoved: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			h, _, api := newDockerHandler(t, DockerComputeConfig{Image: "alpine:3.20"})
+			client := newInternalSDKClient(t, h)
+			ctx := t.Context()
+
+			var amiID *string
+
+			if tt.commit {
+				run, err := client.RunInstances(ctx, &ec2sdk.RunInstancesInput{
+					ImageId: aws.String(amiAL2), MinCount: aws.Int32(1), MaxCount: aws.Int32(1),
+				})
+				require.NoError(t, err)
+
+				img, err := client.CreateImage(ctx, &ec2sdk.CreateImageInput{
+					InstanceId: run.Instances[0].InstanceId, Name: aws.String("gone"),
+				})
+				require.NoError(t, err)
+
+				amiID = img.ImageId
+			} else {
+				api.images["gopherstack-ec2/web:"+amiDiscover] = "x"
+				_, err := client.DescribeImages(ctx, &ec2sdk.DescribeImagesInput{Owners: []string{"self"}})
+				require.NoError(t, err)
+
+				amiID = aws.String(amiDiscover)
+			}
+
+			_, err := client.DeregisterImage(ctx, &ec2sdk.DeregisterImageInput{ImageId: amiID})
+			require.NoError(t, err)
+
+			api.rmu.Lock()
+			defer api.rmu.Unlock()
+
+			assert.Len(t, api.removedImg, tt.wantRemoved)
+
+			for ref := range api.images {
+				assert.NotContains(t, ref, aws.ToString(amiID), "the image stays rediscoverable")
+			}
+		})
+	}
+}

@@ -731,6 +731,8 @@ func (h *Handler) dispatchDBInstanceAction(
 		return h.handleModifyDBInstance(ctx, vals)
 	case "RebootDBInstance":
 		return h.handleRebootDBInstance(ctx, vals)
+	case "DescribeServerlessV2PlatformVersions":
+		return h.handleDescribeServerlessV2PlatformVersions(ctx, vals)
 	case "DescribeDBEngineVersions":
 		return h.handleDescribeDBEngineVersions(ctx, vals)
 	case "DescribeOrderableDBInstanceOptions":

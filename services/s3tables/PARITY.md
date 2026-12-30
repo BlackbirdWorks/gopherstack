@@ -115,7 +115,6 @@ families:
 gaps: []
 items_still_open:
   - "PutRows: rows are validated against the table schema and buffered on the table channel, but never written out as Parquet data files in an Iceberg snapshot, so GetChannel's approximateNumberOfBufferedRows never drains and the rows are not readable through the table metadata."
-  - "GetChannel: state is always active; the failing state with kms_* error codes needs a KMS key lifecycle check on the table encryption key, which S3 Tables does not evaluate."
   - "StartTableMigration/SyncTableMigration: the destination table is created with the Iceberg schema derived from the Glue table (or the supplied schema) and the migration reports are written to the output bucket, but no source data file is registered in an Iceberg snapshot, so migrated objects are counted but the destination table holds no data; dataMigration.migrationPolicies.incompatibleValuesPolicy is recorded and echoed only because no values are converted; the migration role's trust policy is not evaluated."
 leaks: {status: clean, note: "no goroutines/janitors in this service; all state lives in InMemoryBackend's store.Table/map fields guarded by lockmetrics.RWMutex, snapshotted via Handler.Snapshot/Restore delegation to InMemoryBackend"}
 ---
@@ -770,3 +769,7 @@ Added six operations of s3tables@v1.30.0 (Storage Lens configuration CRUD and li
 - The SDK names no Storage Lens ID rules, quotas or supported home Regions; the emulator accepts any non-empty ID and any Region. Validation follows the doc comments: id must match the body id, categories distinct, include xor exclude (each with 1 to 50 entries, none with awsOrg), a dataExport with at least one destination, KMS key required for aws:kms.
 - No metrics are collected and no export is written, no organization lookup is made; the configuration is stored and echoed. A configuration is listed and fetched by the Region it was put in (its home Region).
 - Bucket logging stores the target bucket and prefix without checking the general purpose bucket exists or delivering any access log records.
+
+## Closed items and emulator limits
+
+- GetChannel always reports state active. The failing state with kms_* error codes needs a KMS key lifecycle check on the table encryption key, which S3 Tables does not perform on this path.

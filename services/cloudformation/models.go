@@ -128,27 +128,29 @@ type StackResource struct {
 type ChangeSet struct {
 	CreationTime          time.Time              `xml:"CreationTime"                    json:"creationTime"`
 	RollbackConfiguration *RollbackConfiguration `xml:"RollbackConfiguration,omitempty" json:"rollbackConfiguration,omitempty"` //nolint:lll // AWS-compatible JSON field name exceeds line limit
-	Description           string                 `xml:"Description,omitempty"           json:"description,omitempty"`
-	TemplateBody          string                 `xml:"-"                               json:"templateBody,omitempty"`
-	StackID               string                 `xml:"StackId"                         json:"stackID"`
-	StackName             string                 `xml:"StackName"                       json:"stackName"`
-	Status                string                 `xml:"Status"                          json:"status"`
-	StatusReason          string                 `xml:"StatusReason,omitempty"          json:"statusReason,omitempty"`
-	ExecutionStatus       string                 `xml:"ExecutionStatus,omitempty"       json:"executionStatus,omitempty"`
-	ChangeSetType         string                 `xml:"ChangeSetType,omitempty"         json:"changeSetType,omitempty"`
 	ChangeSetID           string                 `xml:"ChangeSetId"                     json:"changeSetID"`
-	ChangeSetName         string                 `xml:"ChangeSetName"                   json:"changeSetName"`
-	Changes               []Change               `xml:"-"                               json:"changes,omitempty"`
-	Capabilities          []string               `xml:"-"                               json:"capabilities,omitempty"`
-	Tags                  []Tag                  `xml:"-"                               json:"tags,omitempty"`
-	Parameters            []Parameter            `xml:"-"                               json:"parameters,omitempty"`
-	// ResourceTypes/DisableValidation are CreateChangeSetInput members and
-	// NotificationARNs/RoleARN are applied to the stack on ExecuteChangeSet;
-	// none are part of DescribeChangeSetOutput's wire shape.
-	RoleARN           string   `xml:"-" json:"roleARN,omitempty"`
-	ResourceTypes     []string `xml:"-" json:"resourceTypes,omitempty"`
-	NotificationARNs  []string `xml:"-" json:"notificationARNs,omitempty"`
-	DisableValidation bool     `xml:"-" json:"disableValidation,omitempty"`
+	// RoleARN, ResourceTypes, NotificationARNs and DisableValidation are applied on ExecuteChangeSet and are not
+	// part of DescribeChangeSetOutput.
+	RoleARN             string      `xml:"-"                         json:"roleARN,omitempty"`
+	StackID             string      `xml:"StackId"                   json:"stackID"`
+	StackName           string      `xml:"StackName"                 json:"stackName"`
+	Status              string      `xml:"Status"                    json:"status"`
+	StatusReason        string      `xml:"StatusReason,omitempty"    json:"statusReason,omitempty"`
+	ExecutionStatus     string      `xml:"ExecutionStatus,omitempty" json:"executionStatus,omitempty"`
+	ChangeSetType       string      `xml:"ChangeSetType,omitempty"   json:"changeSetType,omitempty"`
+	Description         string      `xml:"Description,omitempty"     json:"description,omitempty"`
+	ChangeSetName       string      `xml:"ChangeSetName"             json:"changeSetName"`
+	RootChangeSetID     string      `xml:"-"                         json:"rootChangeSetID,omitempty"`
+	TemplateBody        string      `xml:"-"                         json:"templateBody,omitempty"`
+	ParentChangeSetID   string      `xml:"-"                         json:"parentChangeSetID,omitempty"`
+	Capabilities        []string    `xml:"-"                         json:"capabilities,omitempty"`
+	Parameters          []Parameter `xml:"-"                         json:"parameters,omitempty"`
+	ResourceTypes       []string    `xml:"-"                         json:"resourceTypes,omitempty"`
+	NotificationARNs    []string    `xml:"-"                         json:"notificationARNs,omitempty"`
+	Tags                []Tag       `xml:"-"                         json:"tags,omitempty"`
+	Changes             []Change    `xml:"-"                         json:"changes,omitempty"`
+	DisableValidation   bool        `xml:"-"                         json:"disableValidation,omitempty"`
+	IncludeNestedStacks bool        `xml:"-"                         json:"includeNestedStacks,omitempty"`
 }
 
 // ChangeSetSummary is a brief summary of a change set.
@@ -162,6 +164,10 @@ type ChangeSetSummary struct {
 	ExecutionStatus string    `xml:"ExecutionStatus,omitempty"`
 	CreationTime    time.Time `xml:"CreationTime"`
 	Description     string    `xml:"Description,omitempty"`
+
+	ParentChangeSetID   string `xml:"ParentChangeSetId,omitempty"`
+	RootChangeSetID     string `xml:"RootChangeSetId,omitempty"`
+	IncludeNestedStacks bool   `xml:"IncludeNestedStacks"`
 }
 
 // Change represents a single change in a change set.
@@ -176,6 +182,7 @@ type ResourceChange struct {
 	LogicalID    string                 `xml:"LogicalResourceId"            json:"logicalID"`
 	PhysicalID   string                 `xml:"PhysicalResourceId,omitempty" json:"physicalID,omitempty"`
 	ResourceType string                 `xml:"ResourceType"                 json:"resourceType"`
+	ChangeSetID  string                 `xml:"ChangeSetId,omitempty"        json:"changeSetID,omitempty"`
 	Replacement  string                 `xml:"Replacement,omitempty"        json:"replacement,omitempty"`
 	Scope        []string               `xml:"Scope,omitempty"              json:"scope,omitempty"`
 	Details      []ResourceChangeDetail `xml:"Details,omitempty"            json:"details,omitempty"`

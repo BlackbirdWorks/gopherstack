@@ -4,7 +4,9 @@ import (
 	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
 	"github.com/blackbirdworks/gopherstack/pkgs/roleauth"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
+	budgetsbackend "github.com/blackbirdworks/gopherstack/services/budgets"
 	cwlogsbackend "github.com/blackbirdworks/gopherstack/services/cloudwatchlogs"
+	codepipelinebackend "github.com/blackbirdworks/gopherstack/services/codepipeline"
 	ebbackend "github.com/blackbirdworks/gopherstack/services/eventbridge"
 	firehosebackend "github.com/blackbirdworks/gopherstack/services/firehose"
 	iambackend "github.com/blackbirdworks/gopherstack/services/iam"
@@ -82,6 +84,14 @@ func wireServiceRoleAuthorizer(services []service.Registerable, enforceIAM bool)
 		if bk, bkOk := h.Backend.(*lambdawebbackend.InMemoryBackend); bkOk {
 			bk.SetRoleAuthorizer(auth)
 		}
+	}
+
+	if h, ok := byName["CodePipeline"].(*codepipelinebackend.Handler); ok {
+		h.Backend.SetRoleAuthorizer(auth)
+	}
+
+	if h, ok := byName["Budgets"].(*budgetsbackend.Handler); ok {
+		h.Backend.SetRoleAuthorizer(auth)
 	}
 
 	wireDeliveryRoleAuthorizer(byName, auth)

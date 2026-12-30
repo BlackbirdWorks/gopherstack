@@ -47,3 +47,6 @@ var ErrDeliveryTimeout = errors.New("GatewayTimeoutException")
 // ErrUnsupportedDocumentEncoding is returned for a non-UTF-8 shadow document. Wire code
 // "UnsupportedDocumentEncodingException", HTTP 415 (IoT developer guide, Device Shadow error messages).
 var ErrUnsupportedDocumentEncoding = errors.New("unsupported documented encoding; supported encoding is UTF-8")
+
+// ErrUnauthorized is returned when a custom authorizer rejects an HTTP Publish.
+var ErrUnauthorized = errors.New("unauthorized")

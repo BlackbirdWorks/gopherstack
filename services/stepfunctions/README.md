@@ -16,7 +16,7 @@
 
 ### Known gaps
 
-- aws-sdk integrations not served (bd gopherstack-wdw): cloudfront, cloudfrontkeyvaluestore, glacier, iotanalytics, mediastoredata, bedrockagentcore, qldb, qldbsession, s3control, s3tables, timestreamquery and timestreamwrite; each fails SDK request or response parity, uses endpoint discovery or lacks a usable schema, so SFNCallSDK returns "AWS SDK integration is not available for service".
+- aws-sdk integrations not served (bd gopherstack-wdw), each failing a TestRequestParity or TestResponseParity run against the real SDK client (sdkwire/emulated_services_test.go lists the same reasons): cloudfront (no payload or If-Match header bindings), cloudfrontkeyvaluestore (SDK sends no request without its ARN-derived endpoint), glacier (SDK adds X-Amz-Glacier-Version and tree-hash headers), iotanalytics (header and payload bindings), s3tables (request and response differ from the SDK), s3control (account-id host prefix and S3UserMetadata maps), bedrockagentcore (streaming response decode differs), mediastoredata (streaming blob response decode differs), timestreamquery and timestreamwrite (every operation has EndpointDiscoveryRequired=true: the SDK first calls DescribeEndpoints and sends X-Amz-Target Timestream_20181101.DescribeEndpoints, so the schema wire layer cannot issue the operation request itself; adding them to the generator fails request parity for 32 of 34 operations and response parity for 27), qldb and qldbsession (the pinned SDK ships no schemas and no legacy extractor). SFNCallSDK returns "AWS SDK integration is not available for service" for these.
 
 ### Structural gaps
 

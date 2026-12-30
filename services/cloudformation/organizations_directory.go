@@ -9,6 +9,7 @@ import "errors"
 type OrganizationsDirectory interface {
 	ResolveAccountIDsUnderParent(parentID string) ([]string, error)
 	OrganizationalUnitIDsForAccount(accountID string) ([]string, error)
+	OrganizationPathForAccount(accountID string) (string, error)
 	OrganizationIdentity() (orgID, managementAccountID string, err error)
 }
 

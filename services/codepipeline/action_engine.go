@@ -215,6 +215,7 @@ func (b *InMemoryBackend) runOneAction(
 	}
 
 	switch {
+	case b.roleDenied(region, pipelineName, action, ae):
 	case action.ActionTypeID.Category == actionCategoryApproval:
 		ae.Status = statusInProgress
 		ae.Token = uuid.NewString()

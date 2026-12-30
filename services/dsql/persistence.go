@@ -75,7 +75,11 @@ func (b *InMemoryBackend) Restore(ctx context.Context, data []byte) error {
 		return fmt.Errorf("dsql: restore snapshot tables: %w", err)
 	}
 
-	b.reapAllUnitsLocked()
+	b.reapAllUnitsLocked(func(id string) bool {
+		_, ok := b.clusters.Get(id)
+
+		return ok
+	})
 	b.relaunchUnitsLocked()
 
 	return nil

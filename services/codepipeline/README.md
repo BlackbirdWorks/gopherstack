@@ -9,14 +9,10 @@
 | --- | --- |
 | PARITY entries audited | 22 (17 ok, 4 partial, 1 gap) |
 | Feature families | 6 (6 ok) |
-| Known gaps | 1 |
+| Known gaps | none |
 | Structural gaps (can't be emulated) | 7 |
 | Deferred items | 1 |
 | Resource leaks | clean |
-
-### Known gaps
-
-- Deploy/CloudFormation and the pipeline role ignore RoleArn for authorization (IAM evaluation is out of scope)
 
 ### Structural gaps
 

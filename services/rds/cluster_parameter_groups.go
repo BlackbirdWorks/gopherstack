@@ -18,6 +18,7 @@ func (b *InMemoryBackend) CreateDBClusterParameterGroup(name, family, descriptio
 		return nil, fmt.Errorf("%w: cluster parameter group %s already exists", ErrParameterGroupAlreadyExists, name)
 	}
 	pg := &DBParameterGroup{
+		OwnerAccountID:         b.caller,
 		DBParameterGroupName:   name,
 		DBParameterGroupArn:    b.rdsARN("cluster-pg", name),
 		DBParameterGroupFamily: family,
@@ -35,30 +36,10 @@ func (b *InMemoryBackend) CreateDBClusterParameterGroup(name, family, descriptio
 func (b *InMemoryBackend) DescribeDBClusterParameterGroups(name string) ([]DBParameterGroup, error) {
 	b.mu.RLock("DescribeDBClusterParameterGroups")
 	defer b.mu.RUnlock()
-	if name != "" {
-		pg, exists := b.clusterParameterGroups.Get(normalizeID(name))
-		if !exists {
-			return nil, fmt.Errorf("%w: cluster parameter group %s not found", ErrParameterGroupNotFound, name)
-		}
 
-		return []DBParameterGroup{copyDBParameterGroup(pg)}, nil
-	}
-	result := make([]DBParameterGroup, 0, b.clusterParameterGroups.Len())
-	for _, pg := range b.clusterParameterGroups.All() {
-		result = append(result, copyDBParameterGroup(pg))
-	}
-	slices.SortFunc(result, func(a, b DBParameterGroup) int {
-		if a.DBParameterGroupName < b.DBParameterGroupName {
-			return -1
-		}
-		if a.DBParameterGroupName > b.DBParameterGroupName {
-			return 1
-		}
-
-		return 0
-	})
-
-	return result, nil
+	return b.describeGroupsLocked(
+		b.clusterParameterGroups, b.clusterParameterGroupLocked, name, "cluster parameter group",
+	)
 }
 
 // CopyDBClusterParameterGroup creates a copy of the source cluster parameter group.
@@ -81,30 +62,10 @@ func (b *InMemoryBackend) CopyDBClusterParameterGroup(
 	b.mu.Lock("CopyDBClusterParameterGroup")
 	defer b.mu.Unlock()
 
-	src, exists := b.clusterParameterGroups.Get(normalizeID(sourceGroupName))
-	if !exists {
-		return nil, fmt.Errorf(
-			"%w: cluster parameter group %s not found",
-			ErrParameterGroupNotFound,
-			sourceGroupName,
-		)
-	}
-
-	if _, alreadyExists := b.clusterParameterGroups.Get(normalizeID(targetGroupName)); alreadyExists {
-		return nil, fmt.Errorf(
-			"%w: cluster parameter group %s already exists",
-			ErrParameterGroupAlreadyExists,
-			targetGroupName,
-		)
-	}
-
-	pg := copyParameterGroupTo(src, targetGroupName, targetDescription)
-	pg.DBParameterGroupArn = b.rdsARN("cluster-pg", targetGroupName)
-	b.clusterParameterGroups.Put(pg)
-
-	cp := copyDBParameterGroup(pg)
-
-	return &cp, nil
+	return b.copyGroupLocked(
+		b.clusterParameterGroups, b.clusterParameterGroupLocked, "cluster-pg", "cluster parameter group",
+		sourceGroupName, targetGroupName, targetDescription,
+	)
 }
 
 // DeleteDBClusterParameterGroup deletes a cluster parameter group.
@@ -114,7 +75,7 @@ func (b *InMemoryBackend) DeleteDBClusterParameterGroup(name string) error {
 	}
 	b.mu.Lock("DeleteDBClusterParameterGroup")
 	defer b.mu.Unlock()
-	pg, exists := b.clusterParameterGroups.Get(normalizeID(name))
+	pg, exists := b.clusterParameterGroupLocked(normalizeID(name))
 	if !exists {
 		return fmt.Errorf("%w: cluster parameter group %s not found", ErrParameterGroupNotFound, name)
 	}
@@ -131,7 +92,7 @@ func (b *InMemoryBackend) DeleteDBClusterParameterGroup(name string) error {
 func (b *InMemoryBackend) ModifyDBClusterParameterGroup(name string, params []DBParameter) (string, error) {
 	b.mu.Lock("ModifyDBClusterParameterGroup")
 	defer b.mu.Unlock()
-	pg, exists := b.clusterParameterGroups.Get(normalizeID(name))
+	pg, exists := b.clusterParameterGroupLocked(normalizeID(name))
 	if !exists {
 		return "", fmt.Errorf("%w: cluster parameter group %s not found", ErrParameterGroupNotFound, name)
 	}
@@ -149,7 +110,7 @@ func (b *InMemoryBackend) ModifyDBClusterParameterGroup(name string, params []DB
 func (b *InMemoryBackend) DescribeDBClusterParameters(groupName string) ([]DBParameter, error) {
 	b.mu.RLock("DescribeDBClusterParameters")
 	defer b.mu.RUnlock()
-	pg, exists := b.clusterParameterGroups.Get(normalizeID(groupName))
+	pg, exists := b.clusterParameterGroupLocked(normalizeID(groupName))
 	if !exists {
 		return nil, fmt.Errorf("%w: cluster parameter group %s not found", ErrParameterGroupNotFound, groupName)
 	}
@@ -179,7 +140,7 @@ func (b *InMemoryBackend) ResetDBClusterParameterGroup(
 ) (string, error) {
 	b.mu.Lock("ResetDBClusterParameterGroup")
 	defer b.mu.Unlock()
-	pg, exists := b.clusterParameterGroups.Get(normalizeID(groupName))
+	pg, exists := b.clusterParameterGroupLocked(normalizeID(groupName))
 	if !exists {
 		return "", fmt.Errorf("%w: cluster parameter group %s not found", ErrParameterGroupNotFound, groupName)
 	}

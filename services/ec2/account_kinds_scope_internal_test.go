@@ -41,25 +41,27 @@ func firstWithPrefix(t *testing.T, resp any, prefix string) string {
 	return ""
 }
 
+type scopeKind struct {
+	createVals    map[string]string
+	name          string
+	create        string
+	prefix        string
+	foreignAction string
+	foreignParam  string
+	describe      string
+	code          string
+	releases      bool
+}
+
+const (
+	scopeAcctA = "111111111111"
+	scopeAcctB = "222222222222"
+)
+
 func TestResourceAccountScopeKinds(t *testing.T) {
 	t.Parallel()
 
-	const (
-		acctA = "111111111111"
-		acctB = "222222222222"
-	)
-
-	tests := []struct {
-		createVals     map[string]string
-		name           string
-		create         string
-		prefix         string
-		foreignAction  string
-		foreignParam   string
-		describe       string
-		code           string
-		describeFilter string
-	}{
+	tests := []scopeKind{
 		{name: "egress only igw", create: "CreateEgressOnlyInternetGateway", prefix: prefixEIGW,
 			createVals:    map[string]string{"VpcId": "@vpc"},
 			foreignAction: "DeleteEgressOnlyInternetGateway", foreignParam: "EgressOnlyInternetGatewayId",
@@ -149,93 +151,131 @@ func TestResourceAccountScopeKinds(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			h := NewHandler(NewInMemoryBackend("000000000000", "us-east-1"))
-
-			mk := func(action, prefix string, kv ...string) string {
-				resp, err := h.dispatch(action, scopeVals("", kv...), "r")
-				require.NoError(t, err)
-
-				return firstWithPrefix(t, resp, prefix)
-			}
-
-			prereq := map[string]func() string{
-				"@vpc":  func() string { return mk("CreateVpc", prefixVPC, "CidrBlock", "10.50.0.0/16") },
-				"@vpc2": func() string { return mk("CreateVpc", prefixVPC, "CidrBlock", "10.60.0.0/16") },
-				"@subnet": func() string {
-					return mk(
-						"CreateSubnet",
-						prefixSubnet,
-						"VpcId",
-						mk("CreateVpc", prefixVPC, "CidrBlock", "10.70.0.0/16"),
-						"CidrBlock",
-						"10.70.1.0/24",
-					)
-				},
-				"@eni": func() string {
-					return mk(
-						"CreateNetworkInterface",
-						prefixENI,
-						"SubnetId",
-						mk(
-							"CreateSubnet",
-							prefixSubnet,
-							"VpcId",
-							mk("CreateVpc", prefixVPC, "CidrBlock", "10.80.0.0/16"),
-							"CidrBlock",
-							"10.80.1.0/24",
-						),
-					)
-				},
-				"@eip": func() string { return mk("AllocateAddress", prefixEIP, "Domain", "vpc") },
-				"@cgw": func() string {
-					return mk(
-						"CreateCustomerGateway",
-						prefixCGW,
-						"Type",
-						"ipsec.1",
-						"BgpAsn",
-						"65000",
-						"IpAddress",
-						"203.0.113.9",
-					)
-				},
-				"@vgw": func() string { return mk("CreateVpnGateway", prefixVGW, "Type", "ipsec.1") },
-				"@tgw": func() string { return mk("CreateTransitGateway", prefixTGW) },
-			}
-
-			cv := scopeVals(acctA)
-
-			for k, v := range tt.createVals {
-				if f, ok := prereq[v]; ok {
-					v = f()
-				}
-
-				cv.Set(k, v)
-			}
-
-			created, err := h.dispatch(tt.create, cv, "r")
-			require.NoError(t, err)
-
-			ref := tt.prefix
-			if !strings.HasPrefix(tt.prefix, "scope-") {
-				ref = firstWithPrefix(t, created, tt.prefix)
-			}
-
-			_, err = h.dispatch(tt.foreignAction, scopeVals(acctB, tt.foreignParam, ref), "r")
-			require.Error(t, err)
-
-			code, _ := opErrCode(err)
-			assert.Equal(t, tt.code, code)
-
-			otherList, err := h.dispatch(tt.describe, scopeVals(acctB), "r")
-			require.NoError(t, err)
-			assert.NotContains(t, respStrings(otherList), ref)
-
-			ownList, err := h.dispatch(tt.describe, scopeVals(acctA), "r")
-			require.NoError(t, err)
-			assert.Contains(t, respStrings(ownList), ref)
+			runScopeKind(t, tt)
 		})
 	}
+}
+
+func runScopeKind(t *testing.T, tt scopeKind) {
+	t.Helper()
+
+	backend := NewInMemoryBackend("000000000000", "us-east-1")
+	h := NewHandler(backend)
+
+	mk := func(action, prefix string, kv ...string) string {
+		resp, err := h.dispatch(action, scopeVals("", kv...), "r")
+		require.NoError(t, err)
+
+		return firstWithPrefix(t, resp, prefix)
+	}
+
+	prereq := map[string]func() string{
+		"@vpc":  func() string { return mk("CreateVpc", prefixVPC, "CidrBlock", "10.50.0.0/16") },
+		"@vpc2": func() string { return mk("CreateVpc", prefixVPC, "CidrBlock", "10.60.0.0/16") },
+		"@subnet": func() string {
+			return mk(
+				"CreateSubnet",
+				prefixSubnet,
+				"VpcId",
+				mk("CreateVpc", prefixVPC, "CidrBlock", "10.70.0.0/16"),
+				"CidrBlock",
+				"10.70.1.0/24",
+			)
+		},
+		"@eni": func() string {
+			return mk(
+				"CreateNetworkInterface",
+				prefixENI,
+				"SubnetId",
+				mk(
+					"CreateSubnet",
+					prefixSubnet,
+					"VpcId",
+					mk("CreateVpc", prefixVPC, "CidrBlock", "10.80.0.0/16"),
+					"CidrBlock",
+					"10.80.1.0/24",
+				),
+			)
+		},
+		"@eip": func() string { return mk("AllocateAddress", prefixEIP, "Domain", "vpc") },
+		"@cgw": func() string {
+			return mk(
+				"CreateCustomerGateway",
+				prefixCGW,
+				"Type",
+				"ipsec.1",
+				"BgpAsn",
+				"65000",
+				"IpAddress",
+				"203.0.113.9",
+			)
+		},
+		"@vgw": func() string { return mk("CreateVpnGateway", prefixVGW, "Type", "ipsec.1") },
+		"@ami": func() string {
+			inst := mk("RunInstances", "i-", "ImageId", "ami-12345678", "InstanceType", "m5.large",
+				"MinCount", "1", "MaxCount", "1")
+
+			return mk("CreateImage", "ami-", "InstanceId", inst, "Name", "usage")
+		},
+		"@macinstance": func() string {
+			return mk("RunInstances", "i-", "ImageId", "ami-12345678", "InstanceType", "mac1.metal",
+				"MinCount", "1", "MaxCount", "1")
+		},
+		"@instance": func() string {
+			return mk("RunInstances", "i-", "ImageId", "ami-12345678", "InstanceType", "m5.large",
+				"MinCount", "1", "MaxCount", "1")
+		},
+		"@tgw": func() string { return mk("CreateTransitGateway", prefixTGW) },
+	}
+
+	cv := scopeVals(scopeAcctA)
+
+	for k, v := range tt.createVals {
+		if f, ok := prereq[v]; ok {
+			v = f()
+		}
+
+		cv.Set(k, v)
+	}
+
+	created, err := h.dispatch(tt.create, cv, "r")
+	require.NoError(t, err)
+
+	ref := tt.prefix
+	if !strings.HasPrefix(tt.prefix, "scope-") {
+		ref = firstWithPrefix(t, created, tt.prefix)
+	}
+
+	_, err = h.dispatch(tt.foreignAction, scopeVals(scopeAcctB, tt.foreignParam, ref), "r")
+	require.Error(t, err)
+
+	code, _ := opErrCode(err)
+	assert.Equal(t, tt.code, code)
+
+	if tt.describe == "" {
+		return
+	}
+
+	otherList, err := h.dispatch(tt.describe, scopeVals(scopeAcctB), "r")
+	require.NoError(t, err)
+	assert.NotContains(t, respStrings(otherList), ref)
+
+	ownList, err := h.dispatch(tt.describe, scopeVals(scopeAcctA), "r")
+	require.NoError(t, err)
+	assert.Contains(t, respStrings(ownList), ref)
+
+	if !tt.releases {
+		return
+	}
+
+	_, err = h.dispatch(tt.foreignAction, scopeVals(scopeAcctA, tt.foreignParam, ref), "r")
+	require.NoError(t, err)
+
+	backend.mu.RLock("test")
+	_, owned := backend.resourceOwners[ref]
+	backend.mu.RUnlock()
+
+	assert.False(t, owned, "owner entry survives the delete")
 }
 
 func TestSlowCreateDoesNotBlockOtherAccounts(t *testing.T) {

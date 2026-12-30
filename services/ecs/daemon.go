@@ -376,7 +376,6 @@ func (b *InMemoryBackend) CreateDaemon(input CreateDaemonInput) (*Daemon, error)
 		PropagateTags:           input.PropagateTags,
 		EnableECSManagedTags:    input.EnableECSManagedTags,
 		EnableExecuteCommand:    input.EnableExecuteCommand,
-		Tags:                    copyTags(input.Tags),
 		Critical:                resolveDaemonCritical(input.Critical),
 	}
 
@@ -387,8 +386,12 @@ func (b *InMemoryBackend) CreateDaemon(input CreateDaemonInput) (*Daemon, error)
 
 	b.daemons.Put(d)
 
+	if len(input.Tags) > 0 {
+		b.setResourceTagsLocked(daemonArn, input.Tags)
+	}
+
 	out := *d
-	out.Tags = copyTags(d.Tags)
+	out.Tags = b.daemonTagsLocked(d)
 
 	return &out, nil
 }
@@ -414,6 +417,7 @@ func (b *InMemoryBackend) DeleteDaemon(daemonArn string) (*Daemon, error) {
 	}
 
 	b.deleteDaemonAncillaryLocked(daemonArn)
+	b.deleteResourceTagsLocked(daemonArn)
 
 	return &out, nil
 }
@@ -449,7 +453,7 @@ func (b *InMemoryBackend) DescribeDaemon(daemonArn string) (*Daemon, error) {
 	}
 
 	out := *d
-	out.Tags = copyTags(d.Tags)
+	out.Tags = b.daemonTagsLocked(d)
 
 	return &out, nil
 }
@@ -496,7 +500,7 @@ func (b *InMemoryBackend) UpdateDaemon(input UpdateDaemonInput) (*Daemon, error)
 	d.CurrentDaemonRevisionArn = rev.DaemonRevisionArn
 
 	out := *d
-	out.Tags = copyTags(d.Tags)
+	out.Tags = b.daemonTagsLocked(d)
 
 	return &out, nil
 }
@@ -845,3 +849,12 @@ func (b *InMemoryBackend) ListDaemonDeployments(input ListDaemonDeploymentsInput
 // in services.go), so no bookkeeping is required here. Must be called with the
 // write lock held.
 func (b *InMemoryBackend) addServiceRevisionLocked(_ *Service) {}
+
+// daemonTagsLocked prefers the tag store; Daemon.Tags only carries snapshots written before tags moved there.
+func (b *InMemoryBackend) daemonTagsLocked(d *Daemon) []Tag {
+	if t, ok := b.resourceTags[resourceTagKey(d.DaemonArn)]; ok {
+		return copyTags(t)
+	}
+
+	return copyTags(d.Tags)
+}

@@ -20,9 +20,10 @@ func (b *InMemoryBackend) AuthorizeDBSecurityGroupIngress(
 	b.mu.Lock("AuthorizeDBSecurityGroupIngress")
 	defer b.mu.Unlock()
 
-	sg, exists := b.dbSecurityGroups.Get(groupName)
+	sg, exists := viewOf(b.caller, b.dbSecurityGroups).Get(groupName)
 	if !exists {
 		sg = &DBSecurityGroup{
+			OwnerAccountID:      b.caller,
 			DBSecurityGroupName: groupName,
 			IPRanges:            []IPRange{},
 		}
@@ -53,7 +54,7 @@ func (b *InMemoryBackend) DescribeDBSecurityGroups(name string) ([]DBSecurityGro
 	b.mu.RLock("DescribeDBSecurityGroups")
 	defer b.mu.RUnlock()
 	if name != "" {
-		sg, exists := b.dbSecurityGroups.Get(name)
+		sg, exists := viewOf(b.caller, b.dbSecurityGroups).Get(name)
 		if !exists {
 			return nil, fmt.Errorf("%w: security group %s not found", ErrDBSecurityGroupNotFound, name)
 		}
@@ -62,7 +63,7 @@ func (b *InMemoryBackend) DescribeDBSecurityGroups(name string) ([]DBSecurityGro
 		return []DBSecurityGroup{cp}, nil
 	}
 	result := make([]DBSecurityGroup, 0, b.dbSecurityGroups.Len())
-	for _, sg := range b.dbSecurityGroups.All() {
+	for _, sg := range viewOf(b.caller, b.dbSecurityGroups).All() {
 		result = append(result, *sg)
 	}
 
@@ -87,7 +88,7 @@ func (b *InMemoryBackend) DeleteDBSecurityGroup(name string) error {
 
 	b.mu.Lock("DeleteDBSecurityGroup")
 	defer b.mu.Unlock()
-	if _, exists := b.dbSecurityGroups.Get(name); !exists {
+	if _, exists := viewOf(b.caller, b.dbSecurityGroups).Get(name); !exists {
 		return fmt.Errorf("%w: security group %s not found", ErrDBSecurityGroupNotFound, name)
 	}
 	for _, inst := range b.instances.All() {
@@ -113,7 +114,7 @@ func (b *InMemoryBackend) RevokeDBSecurityGroupIngress(groupName, cidrIP string)
 	}
 	b.mu.Lock("RevokeDBSecurityGroupIngress")
 	defer b.mu.Unlock()
-	sg, exists := b.dbSecurityGroups.Get(groupName)
+	sg, exists := viewOf(b.caller, b.dbSecurityGroups).Get(groupName)
 	if !exists {
 		return nil, fmt.Errorf("%w: security group %s not found", ErrDBSecurityGroupNotFound, groupName)
 	}
@@ -145,6 +146,7 @@ func (b *InMemoryBackend) CreateDBSecurityGroup(name, description string) (*DBSe
 		return nil, fmt.Errorf("%w: %s", ErrDBSecurityGroupAlreadyExists, name)
 	}
 	sg := &DBSecurityGroup{
+		OwnerAccountID:             b.caller,
 		DBSecurityGroupName:        name,
 		DBSecurityGroupDescription: description,
 		DBSecurityGroupArn:         b.rdsARN("secgrp", name),

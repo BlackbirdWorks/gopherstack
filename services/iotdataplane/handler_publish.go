@@ -16,6 +16,27 @@ import (
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 )
 
+const customAuthorizerParam = "x-amz-customauthorizer-name"
+
+func customAuthorizerName(r *http.Request) string {
+	if v := r.Header.Get("X-Amz-Customauthorizer-Name"); v != "" {
+		return v
+	}
+
+	return r.URL.Query().Get(customAuthorizerParam)
+}
+
+func lowerHeaders(r *http.Request) map[string]string {
+	out := make(map[string]string, len(r.Header))
+	for k, v := range r.Header {
+		if len(v) > 0 {
+			out[strings.ToLower(k)] = v[0]
+		}
+	}
+
+	return out
+}
+
 // parsePublishQoS extracts and validates the qos query parameter.
 func parsePublishQoS(qosStr string) (int32, error) {
 	if qosStr == "" {
@@ -168,6 +189,13 @@ func (h *Handler) handlePublish(c *echo.Context) error {
 
 	if err := validateTopic(topic); err != nil {
 		return h.handleError(c, err)
+	}
+
+	if name := customAuthorizerName(c.Request()); name != "" {
+		if err := h.Backend.AuthorizePublish(c.Request().Context(), name, lowerHeaders(c.Request()),
+			c.Request().URL.RawQuery, topic); err != nil {
+			return h.handleError(c, err)
+		}
 	}
 
 	qos, qosErr := parsePublishQoS(c.Request().URL.Query().Get("qos"))

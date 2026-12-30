@@ -432,6 +432,9 @@ func (h *Handler) dispatchCreateOps(c *echo.Context, route backupRoute, body []b
 	case opCreateLegalHold:
 
 		return true, h.handleCreateLegalHold(c, body)
+	case opCreateLocalBackupVault:
+
+		return true, h.handleCreateLocalBackupVault(c, route.resource, body)
 	case opCreateLogicallyAirGappedBackupVault:
 
 		return true, h.handleCreateLogicallyAirGappedBackupVault(c, route.resource, body)

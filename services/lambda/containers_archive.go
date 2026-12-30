@@ -84,6 +84,7 @@ func (b *InMemoryBackend) startArchiveContainer(
 
 	spec.Platform = platformForArchitectures(fn.Architectures)
 	spec.OCIRuntime = b.ociRuntime
+	b.noteMicroVM(ctx, fn)
 
 	b.applyArchiveDockerFlags(ctx, &spec)
 

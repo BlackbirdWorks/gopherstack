@@ -6,74 +6,98 @@ import (
 )
 
 const (
-	prefixVPC    = "vpc-"
-	prefixSubnet = "subnet-"
-	prefixSG     = "sg-"
-	prefixENI    = "eni-"
-	prefixEIP    = "eipalloc-"
-	prefixLT     = "lt-"
-	prefixRTB    = "rtb-"
-	prefixIGW    = "igw-"
-	prefixACL    = "acl-"
-	prefixNAT    = "nat-"
-	prefixEIGW   = "eigw-"
-	prefixVPCE   = "vpce-"
-	prefixVPCES  = "vpce-svc-"
-	prefixPCX    = "pcx-"
-	prefixTGW    = "tgw-"
-	prefixTGWAtt = "tgw-attach-"
-	prefixTGWRtb = "tgw-rtb-"
-	prefixTGWPtb = "tgw-ptb-"
-	prefixTGWMc  = "tgw-mcast-domain-"
-	prefixTGWMet = "tgw-metering-policy-"
-	prefixTGWAnn = "tgw-rtb-ann-"
-	prefixTGWCP  = "tgw-connect-peer-"
-	prefixCGW    = "cgw-"
-	prefixVGW    = "vgw-"
-	prefixVPN    = "vpn-"
-	prefixDHCP   = "dopt-"
-	prefixPL     = "pl-"
-	prefixFL     = "fl-"
-	prefixNIP    = "nip-"
-	prefixNIA    = "nia-"
-	prefixNIAS   = "nias-"
-	prefixNIASA  = "niasa-"
-	prefixCR     = "cr-"
-	prefixCRF    = "crf-"
-	prefixFleet  = "fleet-"
-	prefixSFR    = "sfr-"
-	prefixSIR    = "sir-"
-	prefixHost   = "h-"
-	prefixCAGW   = "cagw-"
-	prefixTMF    = "tmf-"
-	prefixTMFR   = "tmfr-"
-	prefixTMT    = "tmt-"
-	prefixTMS    = "tms-"
-	prefixCVPN   = "cvpn-endpoint-"
-	prefixIPAM   = "ipam-"
-	prefixIPAMP  = "ipam-pool-"
-	prefixIPAMS  = "ipam-scope-"
-	prefixIPAMRD = "ipam-res-disco-"
-	prefixIPAMPo = "ipam-policy-"
-	prefixIPAMRs = "ipam-prefix-list-resolver-"
-	prefixIPAMRT = "ipam-prefix-list-resolver-target-"
-	prefixIPAMVT = "ipam-ext-res-verification-token-"
-	prefixLGWRtb = "lgw-rtb-"
-	prefixLGWVif = "lgw-vif-"
-	prefixLGWVig = "lgw-vif-grp-"
-	prefixSecNet = "secnet-"
-	prefixSecSub = "secsubnet-"
-	prefixSecACL = "secnacl-"
-	prefixVAE    = "vae-"
-	prefixVAGR   = "vagr-"
-	prefixVAI    = "vai-"
-	prefixVATP   = "vatp-"
-	prefixRS     = "rs-"
-	prefixRSE    = "rse-"
-	prefixRSP    = "rsp-"
-	prefixIEW    = "iew-"
-	prefixEICE   = "eice-"
-	prefixVENG   = "veng-"
+	prefixVPC      = "vpc-"
+	prefixSubnet   = "subnet-"
+	prefixSG       = "sg-"
+	prefixENI      = "eni-"
+	prefixEIP      = "eipalloc-"
+	prefixLT       = "lt-"
+	prefixRTB      = "rtb-"
+	prefixIGW      = "igw-"
+	prefixACL      = "acl-"
+	prefixNAT      = "nat-"
+	prefixEIGW     = "eigw-"
+	prefixVPCE     = "vpce-"
+	prefixVPCES    = "vpce-svc-"
+	prefixPCX      = "pcx-"
+	prefixTGW      = "tgw-"
+	prefixTGWAtt   = "tgw-attach-"
+	prefixTGWRtb   = "tgw-rtb-"
+	prefixTGWPtb   = "tgw-ptb-"
+	prefixTGWMc    = "tgw-mcast-domain-"
+	prefixTGWMet   = "tgw-metering-policy-"
+	prefixTGWAnn   = "tgw-rtb-ann-"
+	prefixTGWCP    = "tgw-connect-peer-"
+	prefixCGW      = "cgw-"
+	prefixVGW      = "vgw-"
+	prefixVPN      = "vpn-"
+	prefixDHCP     = "dopt-"
+	prefixPL       = "pl-"
+	prefixFL       = "fl-"
+	prefixNIP      = "nip-"
+	prefixNIA      = "nia-"
+	prefixNIAS     = "nias-"
+	prefixNIASA    = "niasa-"
+	prefixCR       = "cr-"
+	prefixCRF      = "crf-"
+	prefixFleet    = "fleet-"
+	prefixSFR      = "sfr-"
+	prefixSIR      = "sir-"
+	prefixHost     = "h-"
+	prefixCAGW     = "cagw-"
+	prefixTMF      = "tmf-"
+	prefixTMFR     = "tmfr-"
+	prefixTMT      = "tmt-"
+	prefixTMS      = "tms-"
+	prefixCVPN     = "cvpn-endpoint-"
+	prefixIPAM     = "ipam-"
+	prefixIPAMP    = "ipam-pool-"
+	prefixIPAMS    = "ipam-scope-"
+	prefixIPAMRD   = "ipam-res-disco-"
+	prefixIPAMPo   = "ipam-policy-"
+	prefixIPAMRs   = "ipam-prefix-list-resolver-"
+	prefixIPAMRT   = "ipam-prefix-list-resolver-target-"
+	prefixIPAMVT   = "ipam-ext-res-verification-token-"
+	prefixLGWRtb   = "lgw-rtb-"
+	prefixLGWVif   = "lgw-vif-"
+	prefixLGWVig   = "lgw-vif-grp-"
+	prefixSecNet   = "secnet-"
+	prefixSecSub   = "secsubnet-"
+	prefixSecACL   = "secnacl-"
+	prefixVAE      = "vae-"
+	prefixVAGR     = "vagr-"
+	prefixVAI      = "vai-"
+	prefixVATP     = "vatp-"
+	prefixRS       = "rs-"
+	prefixRSE      = "rse-"
+	prefixRSP      = "rsp-"
+	prefixIEW      = "iew-"
+	prefixEICE     = "eice-"
+	prefixVENG     = "veng-"
+	prefixVPCEC    = "vpc-ec-"
+	prefixVPCBPA   = "vpcbpa-exclusion-"
+	prefixVPNC     = "vpnc-"
+	prefixAFI      = "afi-"
+	prefixAGFI     = "agfi-"
+	prefixCoipPool = "ipv4pool-coip-"
+	prefixV4Pool   = "ipv4pool-ec2-"
+	prefixImpInst  = "import-i-"
+	prefixImpVol   = "import-vol-"
+	prefixImpAMI   = "import-ami-"
+	prefixImpSnap  = "import-snap-"
+	prefixExpInst  = "export-i-"
+	prefixImgRpt   = "imgusgrpt-"
+	prefixReplVol  = "replacevol-"
+	prefixMacTask  = "macmodtask-"
+	prefixCMDE     = "cmde-"
+	prefixMetCat   = "metcat-"
+	prefixFCAP     = "fcap-"
+	prefixASC      = "asc-"
+	prefixRSL      = "rsl-"
+	prefixSCI      = "sci-"
+	prefixHR       = "hr-"
+	prefixCB       = "cb-"
+	prefixRI       = "r-"
 
 	keyNamePrefix = "keyname/"
 	ltNamePrefix  = "ltname/"
@@ -88,6 +112,30 @@ var scopedKinds = []struct {
 	prefix string
 	code   string
 }{
+	{prefixVPCEC, ErrVpcEncryptionControlNotFound.Error()},
+	{prefixVPCBPA, ErrVpcBlockPublicAccessExclusionNotFound.Error()},
+	{prefixVPNC, ErrVpnConcentratorNotFound.Error()},
+	{prefixAGFI, ErrFpgaImageNotFound.Error()},
+	{prefixAFI, ErrFpgaImageNotFound.Error()},
+	{prefixCoipPool, ErrCoipPoolNotFound.Error()},
+	{prefixV4Pool, ErrIpv4PoolNotFound.Error()},
+	{prefixImpInst, ErrConversionTaskNotFound.Error()},
+	{prefixImpVol, ErrConversionTaskNotFound.Error()},
+	{prefixImpAMI, ErrImportTaskNotFound.Error()},
+	{prefixImpSnap, ErrImportTaskNotFound.Error()},
+	{prefixExpInst, ErrExportTaskNotFound.Error()},
+	{prefixImgRpt, ErrUsageReportNotFound.Error()},
+	{prefixReplVol, ErrReplaceRootTaskNotFound.Error()},
+	{prefixMacTask, "InvalidMacModificationTaskId.NotFound"},
+	{prefixCMDE, ErrCapacityManagerDataExportNotFound.Error()},
+	{prefixMetCat, ErrMetricCategoryNotFound.Error()},
+	{prefixFCAP, ErrFcaPolicyNotFound.Error()},
+	{prefixASC, ErrApplicationStatusCheckNotFound.Error()},
+	{prefixRSL, ErrReservedInstancesListingNotFound.Error()},
+	{prefixSCI, ErrScheduledInstanceNotFound.Error()},
+	{prefixHR, ErrHostReservationNotFound.Error()},
+	{prefixCB, "InvalidCapacityBlockId.NotFound"},
+	{prefixRI, ErrReservedInstancesNotFound.Error()},
 	{prefixIPAMRT, "InvalidIpamPrefixListResolverTargetId.NotFound"},
 	{prefixIPAMRs, "InvalidIpamPrefixListResolverId.NotFound"},
 	{prefixIPAMVT, "InvalidIpamExternalResourceVerificationTokenId.NotFound"},
@@ -172,6 +220,31 @@ func scopedCodeFor(v string) (string, bool) {
 // scopedCreatesSpec lists, per creating action, the scoped ID prefixes (or key, launch-template and
 // placement-group name refs) the action mints for its caller.
 const scopedCreatesSpec = `AllocateAddress eipalloc-
+CopyFpgaImage afi- agfi-
+CreateApplicationStatusCheck asc-
+CreateCapacityManagerDataExport cmde-
+CreateCoipPool ipv4pool-coip-
+CreateDelegateMacVolumeOwnershipTask macmodtask-
+CreateFpgaImage afi- agfi-
+CreateImageUsageReport imgusgrpt-
+CreateInstanceExportTask export-i-
+CreateMacSystemIntegrityProtectionModificationTask macmodtask-
+CreateMetricCategory metcat-
+CreateNetworkingFlexCostAllocationPolicy fcap-
+CreatePublicIpv4Pool ipv4pool-ec2-
+CreateReplaceRootVolumeTask replacevol-
+CreateReservedInstancesListing rsl-
+CreateVpcBlockPublicAccessExclusion vpcbpa-exclusion-
+CreateVpcEncryptionControl vpc-ec-
+CreateVpnConcentrator vpnc-
+ImportImage import-ami-
+ImportInstance import-i-
+ImportSnapshot import-snap-
+ImportVolume import-vol-
+PurchaseCapacityBlock cr- cb-
+PurchaseHostReservation hr-
+PurchaseReservedInstancesOffering r-
+PurchaseScheduledInstances sci-
 AllocateHosts h-
 CreateCapacityReservation cr-
 CreateCapacityReservationBySplitting cr-
@@ -294,18 +367,10 @@ reasonChild CreateIpamRoutingPolicyRegistration AllocateIpamPoolCidr ProvisionIp
 reasonChild CreateCapacityReservationDateChangeQuote CreateCapacityReservationCancellationQuote
 reasonChild CreateInterruptibleCapacityReservationAllocation
 reasonChild RegisterTransitGatewayMulticastGroupMembers RegisterTransitGatewayMulticastGroupSources
-reasonTask CreateInstanceExportTask CreateMacSystemIntegrityProtectionModificationTask
-reasonTask CreateImageUsageReport CreateRestoreImageTask CreateStoreImageTask
-reasonTask CreateReplaceRootVolumeTask CreateDelegateMacVolumeOwnershipTask
-reasonTask CreateCapacityManagerDataExport CreateMetricCategory CreateApplicationStatusCheck
-reasonTask CreateNetworkingFlexCostAllocationPolicy CreateSpotDatafeedSubscription
-reasonTask RegisterInstanceEventNotificationAttributes ImportInstance ImportVolume ImportImage
-reasonTask ImportSnapshot
-reasonGap PurchaseReservedInstancesOffering PurchaseHostReservation PurchaseScheduledInstances
-reasonGap PurchaseCapacityBlock PurchaseCapacityBlockExtension CreateReservedInstancesListing
-reasonGap RunScheduledInstances CopyFpgaImage CreateFpgaImage CreateVpnConcentrator CreateCoipPool
-reasonGap CreateCoipCidr CreatePublicIpv4Pool ProvisionByoipCidr ProvisionIpamByoasn
-reasonGap ProvisionPublicIpv4PoolCidr CreateVpcBlockPublicAccessExclusion CreateVpcEncryptionControl`
+reasonChild CreateCoipCidr ProvisionPublicIpv4PoolCidr ProvisionIpamByoasn
+reasonChild PurchaseCapacityBlockExtension RunScheduledInstances
+reasonSharing CreateRestoreImageTask CreateStoreImageTask
+reasonTask CreateSpotDatafeedSubscription RegisterInstanceEventNotificationAttributes ProvisionByoipCidr`
 
 // unscopedCreates parses unscopedCreatesSpec once, mapping action to reason.
 //

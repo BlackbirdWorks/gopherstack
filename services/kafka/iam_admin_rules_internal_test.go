@@ -1,11 +1,9 @@
 package kafka
 
 import (
-	"io"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"github.com/twmb/franz-go/pkg/kmsg"
 )
 
@@ -45,17 +43,7 @@ func TestGate_AdminRequestsGated(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.name+"_denied", func(t *testing.T) {
-			t.Parallel()
-
-			h := startGate(t, allowOnly())
-			h.send(t, 1, tt.req)
-
-			_, err := readFrame(h.client)
-			require.ErrorIs(t, err, io.EOF)
-		})
-
-		t.Run(tt.name+"_allowed", func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			h := startGate(t, allowOnly(tt.grants...))

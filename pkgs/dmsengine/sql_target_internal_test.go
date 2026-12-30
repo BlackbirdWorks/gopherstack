@@ -65,6 +65,22 @@ func TestSQLTargetCreate(t *testing.T) {
 	}
 }
 
+func TestSQLTargetDeferredKey(t *testing.T) {
+	t.Parallel()
+
+	tab := TargetTable{
+		SourceFamily: FamilyPostgres, Schema: "s", Name: "t", PK: []string{"id"}, DeferKey: true,
+		Columns: []TargetColumn{{Name: "id", Native: "integer"}},
+	}
+	pg := &sqlTarget{fam: FamilyPostgres, src: FamilyPostgres}
+
+	assert.Equal(t, `CREATE TABLE IF NOT EXISTS "s"."t" ("id" integer NOT NULL)`, pg.createSQL(tab))
+	assert.Equal(t, `ALTER TABLE "s"."t" ADD PRIMARY KEY ("id")`, pg.addKeySQL(tab))
+
+	tab.KeyUnique, tab.KeyName = true, "uq"
+	assert.Equal(t, `ALTER TABLE "s"."t" ADD CONSTRAINT "uq" UNIQUE ("id")`, pg.addKeySQL(tab))
+}
+
 func TestSQLTargetWhere(t *testing.T) {
 	t.Parallel()
 

@@ -185,7 +185,7 @@ func (b *InMemoryBackend) DeleteCluster(identifier string) (*Cluster, error) {
 	now := b.now().UTC()
 	c.Status = statusDeleting
 	c.PendingUntil = now.Add(b.dwell(clusterDeletionDelay))
-	b.reapUnitLocked(identifier)
+	b.reapUnitLocked(identifier, false)
 	b.unlinkPeersLocked(c)
 
 	return c.clone(), nil

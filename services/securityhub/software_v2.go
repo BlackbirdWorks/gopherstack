@@ -96,11 +96,13 @@ func softwareRow(res, pkg map[string]any, account, region string) map[string]any
 	}
 }
 
-func filterSoftwareRows(rows []map[string]any, filters map[string]any) []map[string]any {
+func filterSoftwareRows(
+	rows []map[string]any, filters map[string]any, accounts map[string]struct{},
+) []map[string]any {
 	out := make([]map[string]any, 0, len(rows))
 
 	for _, row := range rows {
-		if matchesFiltersV2(resourceTarget(row), filters) {
+		if inScope(accounts, row) && matchesFiltersV2(resourceTarget(row), filters) {
 			out = append(out, row)
 		}
 	}
@@ -117,7 +119,7 @@ type SortCriterion struct {
 // GetSoftwareV2 aggregates the inventory by (name, version, type) and counts
 // the distinct resources carrying each package.
 func (b *InMemoryBackend) GetSoftwareV2(
-	filters map[string]any, sorts []SortCriterion, nextToken string, maxResults int,
+	filters map[string]any, accounts map[string]struct{}, sorts []SortCriterion, nextToken string, maxResults int,
 ) ([]map[string]any, string) {
 	b.mu.RLock("GetSoftwareV2")
 	defer b.mu.RUnlock()
@@ -129,7 +131,7 @@ func (b *InMemoryBackend) GetSoftwareV2(
 
 	groups := map[string]*agg{}
 
-	for _, row := range filterSoftwareRows(b.softwareRowsLocked(), filters) {
+	for _, row := range filterSoftwareRows(b.softwareRowsLocked(), filters, accounts) {
 		key := strings.Join([]string{
 			asFindingString(row[keyPackageName]), asFindingString(row[keyPackageVersion]),
 			asFindingString(row[keyPackageType]),
@@ -165,14 +167,15 @@ func (b *InMemoryBackend) GetSoftwareV2(
 
 // GetSoftwareResourcesV2 lists the resources that carry the named package.
 func (b *InMemoryBackend) GetSoftwareResourcesV2(
-	name, version, pkgType string, filters map[string]any, sorts []SortCriterion, nextToken string, maxResults int,
+	name, version, pkgType string, filters map[string]any, accounts map[string]struct{},
+	sorts []SortCriterion, nextToken string, maxResults int,
 ) ([]map[string]any, string) {
 	b.mu.RLock("GetSoftwareResourcesV2")
 	defer b.mu.RUnlock()
 
 	all := []map[string]any{}
 
-	for _, row := range filterSoftwareRows(b.softwareRowsLocked(), filters) {
+	for _, row := range filterSoftwareRows(b.softwareRowsLocked(), filters, accounts) {
 		if (name != "" && row[keyPackageName] != name) ||
 			(version != "" && row[keyPackageVersion] != version) ||
 			(pkgType != "" && row[keyPackageType] != pkgType) {
@@ -201,15 +204,22 @@ func (b *InMemoryBackend) GetSoftwareResourcesV2(
 // GetSoftwareStatisticsV2 counts inventory rows per value of each rule's field.
 func (b *InMemoryBackend) GetSoftwareStatisticsV2(
 	rules []GroupByRule,
+	accounts map[string]struct{},
 	sortOrder string,
 	maxResults int,
 ) []map[string]any {
 	b.mu.RLock("GetSoftwareStatisticsV2")
 	defer b.mu.RUnlock()
 
-	results := groupByResults(b.softwareRowsLocked(), rules, nil, sortOrder, func(item, filters map[string]any) bool {
-		return matchesFiltersV2(resourceTarget(item), filters)
-	})
+	results := groupByResults(
+		filterSoftwareRows(b.softwareRowsLocked(), nil, accounts),
+		rules,
+		nil,
+		sortOrder,
+		func(item, filters map[string]any) bool {
+			return matchesFiltersV2(resourceTarget(item), filters)
+		},
+	)
 
 	if maxResults > 0 {
 		for _, r := range results {

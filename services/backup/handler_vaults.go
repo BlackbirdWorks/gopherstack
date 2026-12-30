@@ -72,6 +72,7 @@ func (h *Handler) handleDescribeBackupVault(c *echo.Context, name string) error 
 	}
 	setOptionalStr(resp, "EncryptionKeyArn", v.EncryptionKeyArn)
 	setOptionalStr(resp, "CreatorRequestId", v.CreatorRequestID)
+	setOptionalStr(resp, "ApplianceArn", v.ApplianceArn)
 	// EncryptionKeyType has no dedicated backend field -- it is fully
 	// determined by whether an EncryptionKeyArn was supplied, matching AWS's
 	// two valid values (CUSTOMER_MANAGED_KMS_KEY / AWS_OWNED_KMS_KEY).
@@ -253,6 +254,38 @@ func (h *Handler) handleCreateLogicallyAirGappedBackupVault(
 		keyCreationDate:    epochSeconds(v.CreationTime),
 		keyVaultState:      statusCreating,
 		keyVaultType:       VaultTypeAirGapped,
+	})
+}
+
+type createLocalBackupVaultBody struct {
+	BackupVaultTags  map[string]string `json:"BackupVaultTags,omitempty"`
+	ApplianceArn     string            `json:"ApplianceArn"`
+	EncryptionKeyArn string            `json:"EncryptionKeyArn"`
+	CreatorRequestID string            `json:"CreatorRequestId,omitempty"`
+}
+
+func (h *Handler) handleCreateLocalBackupVault(c *echo.Context, name string, body []byte) error {
+	var in createLocalBackupVaultBody
+	if len(body) > 0 {
+		if err := json.Unmarshal(body, &in, jsonx.V1()); err != nil {
+			return c.JSON(
+				http.StatusBadRequest,
+				errResp("InvalidParameterValueException", "invalid request body"),
+			)
+		}
+	}
+
+	v, err := h.Backend.CreateLocalBackupVault(
+		c.Request().Context(), name, in.ApplianceArn, in.EncryptionKeyArn, in.CreatorRequestID, in.BackupVaultTags,
+	)
+	if err != nil {
+		return h.handleError(c, err)
+	}
+
+	return c.JSON(http.StatusOK, map[string]any{
+		keyBackupVaultArn:  v.BackupVaultArn,
+		keyBackupVaultName: v.BackupVaultName,
+		keyCreationDate:    epochSeconds(v.CreationTime),
 	})
 }
 

@@ -77,7 +77,7 @@ func (b *InMemoryBackend) relaunchForSecurityLocked(c *Cluster, op *ClusterOpera
 	c.ActiveOperationArn = op.ClusterOperationArn
 	c.readyAt, c.pendingState, c.pendingOpArn = time.Time{}, "", ""
 
-	b.launchBrokerLocked(c.ClusterArn, c.ClusterName, op.ClusterOperationArn)
+	b.launchBrokerLocked(c.ClusterArn, c.ClusterName, op.ClusterOperationArn, old)
 
 	return old
 }

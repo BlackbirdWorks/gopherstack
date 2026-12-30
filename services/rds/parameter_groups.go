@@ -17,6 +17,7 @@ func (b *InMemoryBackend) CreateDBParameterGroup(name, family, description strin
 		return nil, fmt.Errorf("%w: parameter group %s already exists", ErrParameterGroupAlreadyExists, name)
 	}
 	pg := &DBParameterGroup{
+		OwnerAccountID:         b.caller,
 		DBParameterGroupName:   name,
 		DBParameterGroupArn:    b.rdsARN("pg", name),
 		DBParameterGroupFamily: family,
@@ -43,37 +44,15 @@ func copyDBParameterGroup(pg *DBParameterGroup) DBParameterGroup {
 func (b *InMemoryBackend) DescribeDBParameterGroups(name string) ([]DBParameterGroup, error) {
 	b.mu.RLock("DescribeDBParameterGroups")
 	defer b.mu.RUnlock()
-	if name != "" {
-		pg, exists := b.parameterGroups.Get(normalizeID(name))
-		if !exists {
-			return nil, fmt.Errorf("%w: parameter group %s not found", ErrParameterGroupNotFound, name)
-		}
 
-		return []DBParameterGroup{copyDBParameterGroup(pg)}, nil
-	}
-	result := make([]DBParameterGroup, 0, b.parameterGroups.Len())
-	for _, pg := range b.parameterGroups.All() {
-		result = append(result, copyDBParameterGroup(pg))
-	}
-	slices.SortFunc(result, func(a, b DBParameterGroup) int {
-		if a.DBParameterGroupName < b.DBParameterGroupName {
-			return -1
-		}
-		if a.DBParameterGroupName > b.DBParameterGroupName {
-			return 1
-		}
-
-		return 0
-	})
-
-	return result, nil
+	return b.describeGroupsLocked(b.parameterGroups, b.parameterGroupLocked, name, "parameter group")
 }
 
 // DeleteDBParameterGroup removes the given parameter group.
 func (b *InMemoryBackend) DeleteDBParameterGroup(name string) error {
 	b.mu.Lock("DeleteDBParameterGroup")
 	defer b.mu.Unlock()
-	pg, exists := b.parameterGroups.Get(normalizeID(name))
+	pg, exists := b.parameterGroupLocked(normalizeID(name))
 	if !exists {
 		return fmt.Errorf("%w: parameter group %s not found", ErrParameterGroupNotFound, name)
 	}
@@ -89,7 +68,7 @@ func (b *InMemoryBackend) DeleteDBParameterGroup(name string) error {
 func (b *InMemoryBackend) ModifyDBParameterGroup(name string, params []DBParameter) (*DBParameterGroup, error) {
 	b.mu.Lock("ModifyDBParameterGroup")
 	defer b.mu.Unlock()
-	pg, exists := b.parameterGroups.Get(normalizeID(name))
+	pg, exists := b.parameterGroupLocked(normalizeID(name))
 	if !exists {
 		return nil, fmt.Errorf("%w: parameter group %s not found", ErrParameterGroupNotFound, name)
 	}
@@ -126,7 +105,7 @@ func (b *InMemoryBackend) ModifyDBParameterGroup(name string, params []DBParamet
 func (b *InMemoryBackend) DescribeDBParameters(groupName string) ([]DBParameter, error) {
 	b.mu.RLock("DescribeDBParameters")
 	defer b.mu.RUnlock()
-	pg, exists := b.parameterGroups.Get(normalizeID(groupName))
+	pg, exists := b.parameterGroupLocked(normalizeID(groupName))
 	if !exists {
 		return nil, fmt.Errorf("%w: parameter group %s not found", ErrParameterGroupNotFound, groupName)
 	}
@@ -156,7 +135,7 @@ func (b *InMemoryBackend) ResetDBParameterGroup(
 ) (*DBParameterGroup, error) {
 	b.mu.Lock("ResetDBParameterGroup")
 	defer b.mu.Unlock()
-	pg, exists := b.parameterGroups.Get(normalizeID(name))
+	pg, exists := b.parameterGroupLocked(normalizeID(name))
 	if !exists {
 		return nil, fmt.Errorf("%w: parameter group %s not found", ErrParameterGroupNotFound, name)
 	}
@@ -198,30 +177,8 @@ func (b *InMemoryBackend) CopyDBParameterGroup(
 	b.mu.Lock("CopyDBParameterGroup")
 	defer b.mu.Unlock()
 
-	src, exists := b.parameterGroups.Get(normalizeID(sourceGroupName))
-	if !exists {
-		return nil, fmt.Errorf(
-			"%w: parameter group %s not found",
-			ErrParameterGroupNotFound,
-			sourceGroupName,
-		)
-	}
-
-	if _, alreadyExists := b.parameterGroups.Get(normalizeID(targetGroupName)); alreadyExists {
-		return nil, fmt.Errorf(
-			"%w: parameter group %s already exists",
-			ErrParameterGroupAlreadyExists,
-			targetGroupName,
-		)
-	}
-
-	pg := copyParameterGroupTo(src, targetGroupName, targetDescription)
-	pg.DBParameterGroupArn = b.rdsARN("pg", targetGroupName)
-	b.parameterGroups.Put(pg)
-
-	cp := copyDBParameterGroup(pg)
-
-	return &cp, nil
+	return b.copyGroupLocked(b.parameterGroups, b.parameterGroupLocked, "pg", "parameter group",
+		sourceGroupName, targetGroupName, targetDescription)
 }
 
 // DescribeEngineDefaultParameters returns default parameters for an engine

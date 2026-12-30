@@ -5,11 +5,14 @@ import (
 	"io"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/twmb/franz-go/pkg/kmsg"
 )
+
+const gateRecvLimit = 3 * time.Second
 
 const gateClusterArn = "arn:aws:kafka:us-east-1:123456789012:cluster/demo/abcd-1"
 
@@ -53,6 +56,7 @@ func startGate(t *testing.T, authz iamAuthorizer) *gateHarness {
 
 func (h *gateHarness) send(t *testing.T, corr uint32, req kmsg.Request) {
 	t.Helper()
+	require.NoError(t, h.client.SetWriteDeadline(time.Now().Add(gateRecvLimit)))
 	require.NoError(t, writeRequest(h.client, corr, req))
 }
 
@@ -70,6 +74,8 @@ func (h *gateHarness) echoUpstream() {
 
 func (h *gateHarness) recv(t *testing.T) []byte {
 	t.Helper()
+
+	require.NoError(t, h.client.SetReadDeadline(time.Now().Add(gateRecvLimit)))
 
 	frame, err := readFrame(h.client)
 	require.NoError(t, err)
@@ -224,14 +230,11 @@ func TestGate_UnansweredDenialClosesConnection(t *testing.T) {
 
 	h := startGate(t, allowOnly())
 
-	alter := kmsg.NewPtrAlterConfigsRequest()
-	alter.SetVersion(1)
+	req := kmsg.NewPtrAddPartitionsToTxnRequest()
+	req.SetVersion(addPartitionsMaxNamedVersion + 1)
+	h.send(t, 1, req)
 
-	res := kmsg.NewAlterConfigsRequestResource()
-	res.ResourceType, res.ResourceName = kmsg.ConfigResourceTypeBroker, "1"
-	alter.Resources = append(alter.Resources, res)
-
-	h.send(t, 1, alter)
+	require.NoError(t, h.client.SetReadDeadline(time.Now().Add(gateRecvLimit)))
 
 	_, err := readFrame(h.client)
 	require.ErrorIs(t, err, io.EOF)

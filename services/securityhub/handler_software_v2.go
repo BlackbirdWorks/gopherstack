@@ -66,7 +66,12 @@ func (h *Handler) handleGetSoftwareV2(c *echo.Context, body map[string]any) erro
 		return pagingErrorResponse(c)
 	}
 
-	items, next := h.Backend.GetSoftwareV2(filters, sorts, nextToken, maxResults)
+	accounts, err := h.Backend.ResolveOrgScopes(orgScopesFromBody(body))
+	if err != nil {
+		return typedErrorResponse(c, http.StatusBadRequest, "ValidationException", err.Error())
+	}
+
+	items, next := h.Backend.GetSoftwareV2(filters, accounts, sorts, nextToken, maxResults)
 	resp := map[string]any{"Software": items}
 
 	if next != "" {
@@ -98,7 +103,13 @@ func (h *Handler) handleGetSoftwareResourcesV2(c *echo.Context, body map[string]
 		return pagingErrorResponse(c)
 	}
 
-	items, next := h.Backend.GetSoftwareResourcesV2(name, version, pkgType, filters, sorts, nextToken, maxResults)
+	accounts, err := h.Backend.ResolveOrgScopes(orgScopesFromBody(body))
+	if err != nil {
+		return typedErrorResponse(c, http.StatusBadRequest, "ValidationException", err.Error())
+	}
+
+	items, next := h.Backend.GetSoftwareResourcesV2(
+		name, version, pkgType, filters, accounts, sorts, nextToken, maxResults)
 	resp := map[string]any{"SoftwareResources": items}
 
 	if next != "" {
@@ -117,7 +128,12 @@ func (h *Handler) handleGetSoftwareStatisticsV2(c *echo.Context, body map[string
 	sortOrder, _ := body[keySortOrder].(string)
 	maxStat, _ := body["MaxStatisticResults"].(float64)
 
+	accounts, err := h.Backend.ResolveOrgScopes(orgScopesFromBody(body))
+	if err != nil {
+		return typedErrorResponse(c, http.StatusBadRequest, "ValidationException", err.Error())
+	}
+
 	return c.JSON(http.StatusOK, map[string]any{
-		keyGroupByResults: h.Backend.GetSoftwareStatisticsV2(rules, sortOrder, int(maxStat)),
+		keyGroupByResults: h.Backend.GetSoftwareStatisticsV2(rules, accounts, sortOrder, int(maxStat)),
 	})
 }

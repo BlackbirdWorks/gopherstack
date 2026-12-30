@@ -30,6 +30,12 @@ type resourceEngine interface {
 	restore(ctx context.Context, data jsontext.Value, metadata map[string]string) (string, error)
 }
 
+// restoreMetadataSource is implemented by engines that can report the restore metadata of a snapshot: the keys
+// restore consumes, filled with the captured resource's settings.
+type restoreMetadataSource interface {
+	restoreMetadata(data jsontext.Value) map[string]string
+}
+
 // DynamoDBBackend is the DynamoDB surface used to snapshot and restore tables.
 type DynamoDBBackend interface {
 	CreateTable(ctx context.Context, in *dynamodb.CreateTableInput) (*dynamodb.CreateTableOutput, error)
@@ -204,6 +210,15 @@ func (e *ddbEngine) restore(ctx context.Context, data jsontext.Value, md map[str
 	return aws.ToString(out.TableDescription.TableArn), nil
 }
 
+func (e *ddbEngine) restoreMetadata(data jsontext.Value) map[string]string {
+	var snap ddbSnapshot
+	if json.Unmarshal(data, &snap, jsonx.V1()) != nil {
+		return nil
+	}
+
+	return map[string]string{"targetTableName": snap.TableName}
+}
+
 type s3Engine struct{ store ObjectStore }
 
 type s3Snapshot struct {
@@ -299,6 +314,15 @@ func (e *s3Engine) restore(ctx context.Context, data jsontext.Value, md map[stri
 	return "arn:aws:s3:::" + target, nil
 }
 
+func (e *s3Engine) restoreMetadata(data jsontext.Value) map[string]string {
+	var snap s3Snapshot
+	if json.Unmarshal(data, &snap, jsonx.V1()) != nil {
+		return nil
+	}
+
+	return map[string]string{"DestinationBucketName": snap.Bucket}
+}
+
 type ebsEngine struct {
 	vols      VolumeService
 	region    string
@@ -332,4 +356,13 @@ func (e *ebsEngine) restore(_ context.Context, data jsontext.Value, md map[strin
 	}
 
 	return arn.Build("ec2", e.region, e.accountID, "volume/"+id), nil
+}
+
+func (e *ebsEngine) restoreMetadata(data jsontext.Value) map[string]string {
+	var info VolumeInfo
+	if json.Unmarshal(data, &info, jsonx.V1()) != nil {
+		return nil
+	}
+
+	return map[string]string{"availabilityZone": info.AZ, "volumeType": info.VolumeType}
 }

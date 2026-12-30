@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/dmsengine"
 	"github.com/blackbirdworks/gopherstack/services/dms"
 )
@@ -345,4 +346,35 @@ func TestServerlessSnapshotSettlesRunningReplications(t *testing.T) {
 	assert.Equal(t, "stopped", list[0].Status)
 	assert.NotEmpty(t, list[0].StopReason)
 	assert.Equal(t, "serverless", list[0].ReplicationConfigIdentifier)
+}
+
+type accountSecrets struct {
+	accounts chan string
+}
+
+func (a accountSecrets) SecretString(ctx context.Context, _, _ string) (string, error) {
+	a.accounts <- awsmeta.Get(ctx).Account
+
+	return `{"username":"u","password":"p","host":"h","port":"3306"}`, nil
+}
+
+func TestTaskSecretResolvesInTheTaskAccount(t *testing.T) {
+	t.Parallel()
+
+	e := newEngineEnv(t, "mysql", "full-load")
+	secrets := accountSecrets{accounts: make(chan string, 4)}
+	e.b.SetSecrets(secrets)
+
+	ep, err := e.b.CreateEndpoint(t.Context(), "secret-src", "source", "mysql", "", "", "", "", 0, nil,
+		secretEndpoint("db/creds", secretRole))
+	require.NoError(t, err)
+
+	task, err := e.b.CreateReplicationTask(t.Context(), "secret-task", ep.EndpointArn, e.tgt, e.ri, "full-load",
+		selectApp, "", nil, dms.ReplicationTaskCDCSettings{})
+	require.NoError(t, err)
+
+	_, err = e.b.StartReplicationTask(t.Context(), task.ReplicationTaskArn, dms.ReplicationTaskCDCSettings{})
+	require.NoError(t, err)
+
+	assert.Equal(t, "123456789012", <-secrets.accounts)
 }

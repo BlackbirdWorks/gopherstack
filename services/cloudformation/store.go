@@ -158,6 +158,7 @@ type StorageBackend interface {
 	) (page.Page[string], error)
 	DescribeTypeRegistration(registrationToken string) (status, typeArn, typeVersionArn string, err error)
 	DescribeType(typeName, arn, versionID string) (*TypeDetails, error)
+	DescribeTypeAs(caller, typeName, arn, versionID string) (*TypeDetails, error)
 	TestType(typeName, arn, versionID string) (string, error)
 	RegisterPublisher(connectionArn string) (string, error)
 	DescribePublisher(publisherID string) (string, error)
@@ -258,6 +259,7 @@ const (
 	statusCreateComplete           = "CREATE_COMPLETE"
 	statusReviewInProgress         = "REVIEW_IN_PROGRESS"
 	executionStatusAvailable       = "AVAILABLE"
+	executionStatusUnavailable     = "UNAVAILABLE"
 	statusCreateFailed             = "CREATE_FAILED"
 	statusUpdateInProgress         = "UPDATE_IN_PROGRESS"
 	statusUpdateComplete           = "UPDATE_COMPLETE"

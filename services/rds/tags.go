@@ -208,53 +208,54 @@ func (b *InMemoryBackend) resourceARNsPart2Locked() []string {
 		out = append(out, v.EventSubscriptionArn)
 	}
 
-	for _, v := range b.globalClusters.All() {
+	for _, v := range viewOf(b.caller, b.globalClusters).All() {
 		out = append(out, v.GlobalClusterArn)
 	}
 
-	for _, v := range b.dbSecurityGroups.All() {
+	for _, v := range viewOf(b.caller, b.dbSecurityGroups).All() {
 		out = append(out, v.DBSecurityGroupArn)
 	}
 
-	for _, v := range b.proxies.All() {
+	for _, v := range viewOf(b.caller, b.proxies).All() {
 		out = append(out, v.DBProxyARN)
 	}
 
-	for _, v := range b.proxyEndpoints.All() {
+	for _, v := range viewOf(b.caller, b.proxyEndpoints).All() {
 		out = append(out, v.DBProxyEndpointARN)
 	}
 
-	for _, v := range b.clusterEndpoints.All() {
+	for _, v := range viewOf(b.caller, b.clusterEndpoints).All() {
 		out = append(out, v.DBClusterEndpointArn)
 	}
 
-	for _, v := range b.integrations.All() {
+	for _, v := range viewOf(b.caller, b.integrations).All() {
 		out = append(out, v.IntegrationArn)
 	}
 
 	return append(out, b.groupResourceARNsLocked()...)
 }
 
+const groupARNsHint = 16
+
 func (b *InMemoryBackend) groupResourceARNsLocked() []string {
-	out := make([]string, 0,
-		len(b.clusterGroups.All())+len(b.clusterGroupSnapshots.All())+len(b.clusterGroupBackups.All())+
-			len(b.capacityReservations.All())+len(b.branches.All())+len(b.dataGroups.All()))
-	for _, v := range b.clusterGroups.All() {
+	out := make([]string, 0, groupARNsHint)
+
+	for _, v := range viewOf(b.caller, b.clusterGroups).All() {
 		out = append(out, v.Arn)
 	}
-	for _, v := range b.clusterGroupSnapshots.All() {
+	for _, v := range viewOf(b.caller, b.clusterGroupSnapshots).All() {
 		out = append(out, v.Arn)
 	}
-	for _, v := range b.clusterGroupBackups.All() {
+	for _, v := range viewOf(b.caller, b.clusterGroupBackups).All() {
 		out = append(out, v.Arn)
 	}
-	for _, v := range b.capacityReservations.All() {
+	for _, v := range viewOf(b.caller, b.capacityReservations).All() {
 		out = append(out, v.Arn)
 	}
-	for _, v := range b.branches.All() {
+	for _, v := range viewOf(b.caller, b.branches).All() {
 		out = append(out, v.Arn)
 	}
-	for _, v := range b.dataGroups.All() {
+	for _, v := range viewOf(b.caller, b.dataGroups).All() {
 		out = append(out, v.Arn)
 	}
 

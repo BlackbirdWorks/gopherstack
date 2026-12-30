@@ -8,14 +8,10 @@
 | Metric | Value |
 | --- | --- |
 | PARITY entries audited | 74 (74 ok) |
-| Known gaps | 1 |
+| Known gaps | none |
 | Structural gaps (can't be emulated) | 3 |
 | Deferred items | 0 |
 | Resource leaks | clean |
-
-### Known gaps
-
-- Google federation has no default attributes endpoint: a mapped Google People API attribute that is absent from the ID token is not populated. Describe shows the People API attributes_url with an empty personFields; the login path skips that request when personFields is empty and only an explicit attributes_url with fields is fetched.
 
 ### Structural gaps
 

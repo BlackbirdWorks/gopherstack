@@ -420,6 +420,13 @@ func (h *Handler) handleError(c *echo.Context, err error) error {
 			keyError:   "GatewayTimeoutException",
 			keyMessage: errMessage(err),
 		})
+	case errors.Is(err, ErrUnauthorized):
+		c.Response().Header().Set(amznErrorTypeHeader, "UnauthorizedException")
+
+		return c.JSON(http.StatusUnauthorized, map[string]string{
+			keyError:   "UnauthorizedException",
+			keyMessage: "Authorization failed",
+		})
 	case errors.Is(err, ErrValidation):
 		c.Response().Header().Set(amznErrorTypeHeader, "InvalidRequestException")
 

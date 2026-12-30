@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"net/netip"
 	"regexp"
 	"slices"
 	"sort"
@@ -26,6 +27,7 @@ type SecurityPrincipal struct {
 	Attributes   map[string]string
 	Name         string
 	BackendRoles []string
+	Hosts        []string
 	IAM          bool
 }
 
@@ -144,6 +146,28 @@ func substitutePrincipal(s string, p SecurityPrincipal) string {
 	return s
 }
 
+// hostsMatch reports whether any caller host matches a mapping's hosts: a glob, regex or CIDR range.
+func hostsMatch(patterns, hosts []string) bool {
+	for _, host := range hosts {
+		if matchesAny(patterns, host) {
+			return true
+		}
+
+		addr, err := netip.ParseAddr(host)
+		if err != nil {
+			continue
+		}
+
+		for _, pat := range patterns {
+			if pfx, perr := netip.ParsePrefix(pat); perr == nil && pfx.Contains(addr) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
 func mappingMatches(m *RoleMapping, p SecurityPrincipal) bool {
 	if matchesAny(m.Users, p.Name) {
 		return true
@@ -153,6 +177,10 @@ func mappingMatches(m *RoleMapping, p SecurityPrincipal) bool {
 		if matchesAny(m.BackendRoles, br) {
 			return true
 		}
+	}
+
+	if hostsMatch(m.Hosts, p.Hosts) {
+		return true
 	}
 
 	if len(m.AndBackendRoles) == 0 {

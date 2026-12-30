@@ -31,7 +31,7 @@ func signV4aManually(t *testing.T, signed []string, regionSet string) *http.Requ
 		r.Header.Set("X-Amz-Region-Set", regionSet)
 	}
 
-	canonical := buildCanonicalRequest(r, signed, hashHex([]byte("{}")))
+	canonical := buildCanonicalRequest(r, "lambda", signed, hashHex([]byte("{}")))
 	sts := strings.Join([]string{
 		SigV4aAlgorithm, date, "20260101/lambda/aws4_request", hashHex([]byte(canonical)),
 	}, "\n")

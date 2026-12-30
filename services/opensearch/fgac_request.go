@@ -73,9 +73,9 @@ func indexOpAction(method, op string) (string, string) {
 		default:
 			return actionIndexDoc, opKindOther
 		}
-	case "_create":
+	case indexOpCreate:
 		return actionIndexDoc, opKindOther
-	case "_update":
+	case indexOpUpdate:
 		return actionUpdateDoc, opKindOther
 	default:
 		return "indices:admin/" + strings.TrimPrefix(op, "_"), opKindOther
