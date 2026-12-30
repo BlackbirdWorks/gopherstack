@@ -338,12 +338,13 @@ function resetFilters() {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  padding: 0.42rem 0.85rem;
-  border-radius: 999px;
-  border: 1px solid var(--vp-c-border);
-  background: var(--vp-c-bg-soft);
+  padding: 0.4rem 0.78rem;
+  border-radius: var(--bbw-radius-sm, 4px);
+  border: 1px solid var(--bbw-border, var(--vp-c-border));
+  background: var(--bbw-bg-elevated, var(--vp-c-bg-soft));
   color: var(--vp-c-text-1);
-  font-size: 0.88rem;
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
   transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
@@ -393,12 +394,12 @@ function resetFilters() {
 
 .gs-input,
 .gs-select {
-  border: 1px solid var(--vp-c-border);
-  background: var(--vp-c-bg-soft);
+  border: 1px solid var(--bbw-border-strong, var(--vp-c-border));
+  background: var(--bbw-bg-elevated, var(--vp-c-bg-soft));
   color: var(--vp-c-text-1);
-  border-radius: 8px;
+  border-radius: var(--bbw-radius-sm, 4px);
   padding: 0.45rem 0.7rem;
-  font-size: 0.9rem;
+  font-size: 0.88rem;
 }
 
 .gs-checkbox {
@@ -412,9 +413,9 @@ function resetFilters() {
 
 .gs-reset {
   padding: 0.45rem 0.85rem;
-  border-radius: 8px;
-  border: 1px solid var(--vp-c-border);
-  background: var(--vp-c-bg-soft);
+  border-radius: var(--bbw-radius-sm, 4px);
+  border: 1px solid var(--bbw-border-strong, var(--vp-c-border));
+  background: var(--bbw-bg-elevated, var(--vp-c-bg-soft));
   font-size: 0.85rem;
   cursor: pointer;
 }
@@ -435,9 +436,9 @@ function resetFilters() {
   max-inline-size: 100%;
   max-block-size: min(680px, 75vh);
   container-type: inline-size;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 10px;
-  background: var(--vp-c-bg);
+  border: 1px solid var(--bbw-border-strong, var(--vp-c-divider));
+  border-radius: var(--bbw-radius-md, 6px);
+  background: var(--bbw-bg-elevated, var(--vp-c-bg));
 }
 
 .gs-table {
@@ -511,9 +512,10 @@ function resetFilters() {
 .gs-guide-pill {
   display: inline-block;
   margin-left: 0.45rem;
-  padding: 0.08rem 0.45rem;
-  border-radius: 999px;
-  font-size: 0.72rem;
+  padding: 0.08rem 0.42rem;
+  border-radius: var(--bbw-radius-xs, 3px);
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.68rem;
   font-weight: 600;
   background: var(--vp-c-brand-soft);
   color: var(--vp-c-brand-1);

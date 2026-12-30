@@ -84,29 +84,51 @@ const navItems: any[] = [
 
 const blackbirdLogoSvg =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">' +
-  '<defs>' +
-  '<linearGradient id="bb-nav-bg" x1="0" y1="0" x2="1" y2="1">' +
-  '<stop offset="0%" stop-color="#0f172a"/>' +
-  '<stop offset="100%" stop-color="#1e1b4b"/>' +
-  '</linearGradient>' +
-  '<linearGradient id="bb-nav-sr71" x1="0" y1="0" x2="0.4" y2="1">' +
-  '<stop offset="0%" stop-color="#f8fafc"/>' +
-  '<stop offset="55%" stop-color="#a5b4fc"/>' +
-  '<stop offset="100%" stop-color="#22d3ee"/>' +
-  '</linearGradient>' +
-  '</defs>' +
-  '<rect width="64" height="64" rx="14" fill="url(#bb-nav-bg)"/>' +
+  '<rect width="64" height="64" rx="14" fill="#141933"/>' +
   '<g transform="translate(16.4 4.7) scale(0.13)">' +
-  '<path fill="url(#bb-nav-sr71)" d="M 119 22 L 119 9 L 121 9 L 121 22 C 129 36 139 64 143.5 113 L 143.5 210 L 161 241 L 167 232 L 170.5 207 L 173 228 L 182 244 C 190 258 192.5 266 192.5 306 L 221 361 C 223 366 222 372 218 375 L 189 384 L 184 378 L 179 378 L 178 382 L 170 378 L 169 382 L 162 377 L 156 389 L 136 396 L 123.5 399 L 120 410 L 116.5 399 L 104 396 L 84 389 L 78 377 L 71 382 L 70 378 L 62 382 L 61 378 L 56 378 L 51 384 L 22 375 C 18 372 17 366 19 361 L 47.5 306 C 47.5 266 50 258 58 244 L 67 228 L 69.5 207 L 73 232 L 79 241 L 96.5 210 L 96.5 113 C 101 64 111 36 119 22 Z"/>' +
+  '<path fill="#a5b4fc" d="M 119 22 L 119 9 L 121 9 L 121 22 C 129 36 139 64 143.5 113 L 143.5 210 L 161 241 L 167 232 L 170.5 207 L 173 228 L 182 244 C 190 258 192.5 266 192.5 306 L 221 361 C 223 366 222 372 218 375 L 189 384 L 184 378 L 179 378 L 178 382 L 170 378 L 169 382 L 162 377 L 156 389 L 136 396 L 123.5 399 L 120 410 L 116.5 399 L 104 396 L 84 389 L 78 377 L 71 382 L 70 378 L 62 382 L 61 378 L 56 378 L 51 384 L 22 375 C 18 372 17 366 19 361 L 47.5 306 C 47.5 266 50 258 58 244 L 67 228 L 69.5 207 L 73 232 L 79 241 L 96.5 210 L 96.5 113 C 101 64 111 36 119 22 Z"/>' +
   '</g></svg>'
 
 export default withMermaid(
   defineConfig({
     title: 'Gopherstack',
     description: `${stats.totalServices} AWS, Azure, GCP and OCI services in one Go binary.`,
+    appearance: 'dark',
     base,
     cleanUrls: true,
     lastUpdated: true,
+    markdown: {
+      theme: 'github-dark',
+    },
+    mermaid: {
+      theme: 'base',
+      flowchart: {
+        htmlLabels: false,
+        nodeSpacing: 44,
+        rankSpacing: 48,
+        padding: 20,
+        useMaxWidth: false,
+      },
+      themeVariables: {
+        darkMode: true,
+        background: 'transparent',
+        fontFamily: '"IBM Plex Sans", system-ui, sans-serif',
+        fontSize: '14px',
+        primaryColor: '#141920',
+        primaryBorderColor: '#38bdf8',
+        primaryTextColor: '#edf1f5',
+        secondaryColor: '#0c2a3f',
+        secondaryBorderColor: '#0ea5e9',
+        secondaryTextColor: '#e0f2fe',
+        tertiaryColor: '#1f1606',
+        tertiaryBorderColor: '#f59e0b',
+        tertiaryTextColor: '#fef3c7',
+        lineColor: '#64748b',
+        clusterBkg: '#0b1016',
+        clusterBorder: '#334454',
+        titleColor: '#edf1f5',
+      },
+    },
     transformPageData(pageData) {
       const source = sourcePath(pageData.relativePath)
       pageData.frontmatter.editSource = source
@@ -117,6 +139,15 @@ export default withMermaid(
 
     head: [
       ['meta', { name: 'color-scheme', content: 'light dark' }],
+      ['link', { rel: 'preconnect', href: 'https://fonts.googleapis.com' }],
+      ['link', { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: '' }],
+      [
+        'link',
+        {
+          rel: 'stylesheet',
+          href: 'https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap',
+        },
+      ],
       ['link', { rel: 'icon', type: 'image/png', href: `${base}favicon.png` }],
       ['meta', { property: 'og:type', content: 'website' }],
       ['meta', { property: 'og:url', content: 'https://gopherstack.blackbirdworks.dev/' }],

@@ -1,5 +1,7 @@
 # Docker and Compose
 
+Run Gopherstack in a container with a single `docker run` command or manage it alongside your services in Docker Compose.
+
 ```bash
 docker run --rm -p 8000:8000 ghcr.io/blackbirdworks/gopherstack:latest
 curl http://localhost:8000/_gopherstack/health     # {"status":"ok",...}

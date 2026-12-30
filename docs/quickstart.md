@@ -1,5 +1,7 @@
 # Quickstart
 
+Gopherstack runs AWS, Azure, GCP, and OCI emulators in a single local process on port `8000`. Follow these steps to install, start, and send your first API calls.
+
 ## Install
 
 | Method | Command |
@@ -23,33 +25,25 @@ gopherstack health   # prints "ok" when the server is healthy
 
 ## Use the AWS CLI
 
-Set any credentials and a region, or the CLI will not sign requests:
+Set any credentials and a region (the CLI requires them to sign requests), and export `AWS_ENDPOINT_URL` (AWS CLI v2.13+) so every command targets Gopherstack:
 
 ```bash
 export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1
-```
+export AWS_ENDPOINT_URL=http://localhost:8000
 
-```bash
-aws --endpoint-url http://localhost:8000 s3 mb s3://my-bucket
-aws --endpoint-url http://localhost:8000 sqs create-queue --queue-name my-queue
-aws --endpoint-url http://localhost:8000 dynamodb create-table \
+aws s3 mb s3://my-bucket
+aws sqs create-queue --queue-name my-queue
+aws dynamodb create-table \
     --table-name Users \
     --attribute-definitions AttributeName=UserId,AttributeType=S \
     --key-schema AttributeName=UserId,KeyType=HASH \
     --billing-mode PAY_PER_REQUEST
-aws --endpoint-url http://localhost:8000 sts get-caller-identity
+aws sts get-caller-identity
 ```
 
 ### Skip `--endpoint-url`
 
-AWS CLI v2.13+ honours a global endpoint variable:
-
-```bash
-export AWS_ENDPOINT_URL=http://localhost:8000
-aws s3 ls
-```
-
-Or use the `awsgs` wrapper. It injects `--endpoint-url` unless you pass one.
+Prefer not to export `AWS_ENDPOINT_URL` globally? Use the `awsgs` wrapper, which injects `--endpoint-url` automatically unless you provide one:
 
 ```bash
 go install github.com/blackbirdworks/gopherstack/cmd/awsgs@latest
@@ -61,7 +55,7 @@ awsgs --awsgs-port 9000 s3 ls     # or AWSGS_PORT=9000 (GOPHERSTACK_PORT is the 
 
 ## Dashboard
 
-[http://localhost:8000/dashboard](http://localhost:8000/dashboard)
+Inspect resources, browse live requests, and manage chaos rules in the built-in web UI at [http://localhost:8000/dashboard](http://localhost:8000/dashboard).
 
 ## Configuration
 
@@ -147,7 +141,12 @@ It is intermittent. It shows up with large responses (about 1 MB or more) when t
 
 The cause is in the client, not the server. The `smithy-go` request-body wrapper returns `io.EOF` from `WriteTo` once it is closed. `net/http` then fails its request write and closes the connection while the response body is still being read. It only happens when the server answers before the client's write goroutine is scheduled, which a fast loopback server does under CPU load. The rarer `unexpected EOF reading trailer` on chunked responses comes from the same client-side close, landing just before the final chunk terminator. A plain `net/http` client with a `bytes.Reader` body is not affected.
 
-On smithy-go older than v1.31.2, fix it by buffering the request body into a `bytes.Reader`, which `net/http` writes in one piece:
+smithy-go v1.31.2 and newer fix this ([aws/smithy-go#728](https://github.com/aws/smithy-go/pull/728)). Upgrade with `go get github.com/aws/smithy-go@latest`.
+
+<details>
+<summary>Workaround for smithy-go older than v1.31.2</summary>
+
+Buffer the request body into a `bytes.Reader`, which `net/http` writes in one piece:
 
 ```go
 package main
@@ -186,9 +185,9 @@ func (b bufferedBody) RoundTrip(r *http.Request) (*http.Response, error) {
 //   dynamodb.Options{HTTPClient: &http.Client{Transport: bufferedBody{http.DefaultTransport}}}
 ```
 
-smithy-go v1.31.2 and newer fix this ([aws/smithy-go#728](https://github.com/aws/smithy-go/pull/728)). Upgrade with `go get github.com/aws/smithy-go@latest`. The workaround above is only needed on older versions.
+A weaker mitigation is a higher `RetryMaxAttempts`, though each retry can hit the same race.
 
-On older versions, a weaker mitigation is a higher `RetryMaxAttempts`. The SDK retries the failed call, but each retry can hit the same race.
+</details>
 
 ## Next
 
