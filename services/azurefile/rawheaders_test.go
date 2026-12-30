@@ -19,15 +19,11 @@ import (
 func listenerConn(t *testing.T) net.Conn {
 	t.Helper()
 
-	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-
-	port := l.Addr().(*net.TCPAddr).Port
-	require.NoError(t, l.Close())
-
 	h := azurefile.NewHandler(azurefile.NewInMemoryBackend())
-	h.Port = port
+	h.Port = 0
 	require.NoError(t, h.StartWorker(t.Context()))
+
+	port := h.Port
 	t.Cleanup(func() { h.Shutdown(t.Context()) })
 
 	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
