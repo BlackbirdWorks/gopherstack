@@ -16,6 +16,11 @@ on:
         required: false
         default: ''
         type: string
+      docs_only:
+        description: 'Only redeploy the docs site for release_tag (ad hoc; skips build and publish)'
+        required: false
+        default: false
+        type: boolean
   push:
     tags:
       - 'v*'
@@ -25,7 +30,7 @@ permissions: read-all
 jobs:
   create-tag:
     # Only run on manual workflow dispatch that is not re-releasing an existing tag
-    if: github.event_name == 'workflow_dispatch' && inputs.release_tag == ''
+    if: github.event_name == 'workflow_dispatch' && inputs.release_tag == '' && !inputs.docs_only
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -107,7 +112,7 @@ jobs:
       always() &&
       (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
       (needs.create-tag.result == 'success') ||
-      (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+      (github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && !inputs.docs_only)
     permissions:
       contents: write
       packages: write
@@ -353,7 +358,11 @@ jobs:
 
   docs-site:
     needs: [create-tag, publish]
-    if: always() && needs.publish.result == 'success'
+    # Normally after publish; docs_only redeploys an existing tag's docs on demand.
+    if: |
+      always() &&
+      (needs.publish.result == 'success' ||
+      (github.event_name == 'workflow_dispatch' && inputs.docs_only && inputs.release_tag != ''))
     runs-on: ubuntu-latest
     permissions:
       contents: read
