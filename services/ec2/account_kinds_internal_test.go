@@ -13,18 +13,19 @@ import (
 
 var creatingVerb = regexp.MustCompile(`^(Create|Allocate|Import|Run|Request|Copy|Register|Purchase|Provision)`)
 
-func TestCreatingActionsAreClassified(t *testing.T) {
-	t.Parallel()
-
-	h := NewHandler(NewInMemoryBackend("000000000000", "us-east-1"))
-	registered := make([]string, 0, len(h.ops))
+func registeredActions(h *Handler) []string {
+	out := make([]string, 0, len(h.ops))
 	for a := range h.ops {
-		registered = append(registered, a)
+		out = append(out, a)
 	}
 
+	return out
+}
+
+func classifyCreating(registered []string) ([]string, []string) {
 	scoped, unscoped := scopedCreates(), unscopedCreates()
 
-	var unclassified, both, stale []string
+	var unclassified, both []string
 
 	for _, a := range registered {
 		if !creatingVerb.MatchString(a) {
@@ -42,21 +43,41 @@ func TestCreatingActionsAreClassified(t *testing.T) {
 		}
 	}
 
-	for a := range scoped {
-		if !slices.Contains(registered, a) {
-			stale = append(stale, a)
+	return unclassified, both
+}
+
+func staleClassified(registered []string) []string {
+	var stale []string
+
+	for _, set := range []map[string][]string{scopedCreates(), unscopedAsKeys()} {
+		for a := range set {
+			if !slices.Contains(registered, a) {
+				stale = append(stale, a)
+			}
 		}
 	}
 
+	return stale
+}
+
+func unscopedAsKeys() map[string][]string {
+	out := map[string][]string{}
 	for a := range unscopedCreates() {
-		if !slices.Contains(registered, a) {
-			stale = append(stale, a)
-		}
+		out[a] = nil
 	}
+
+	return out
+}
+
+func TestCreatingActionsAreClassified(t *testing.T) {
+	t.Parallel()
+
+	registered := registeredActions(NewHandler(NewInMemoryBackend("000000000000", "us-east-1")))
+	unclassified, both := classifyCreating(registered)
 
 	assert.Empty(t, unclassified, "creating actions neither scoped nor listed as unscoped")
 	assert.Empty(t, both, "actions in both sets")
-	assert.Empty(t, stale, "classified actions that are not registered")
+	assert.Empty(t, staleClassified(registered), "classified actions that are not registered")
 }
 
 func TestUnscopedGapsAreOpenInParity(t *testing.T) {

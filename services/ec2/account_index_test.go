@@ -1,7 +1,9 @@
 package ec2_test
 
 import (
+	"context"
 	"errors"
+	"maps"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -14,12 +16,26 @@ import (
 	"github.com/blackbirdworks/gopherstack/services/ec2"
 )
 
-func TestResourceAccountScope(t *testing.T) {
-	t.Parallel()
+type scopeCase struct {
+	call func(c *ec2sdk.Client) error
+	list func(c *ec2sdk.Client) ([]string, error)
+	name string
+	code string
+	id   string
+}
 
-	h := ec2.NewHandler(ec2.NewInMemoryBackend("000000000000", "us-east-1"))
-	a := newAccountEC2Client(t, h, scopeAccountA)
-	b := newAccountEC2Client(t, h, scopeAccountB)
+func idsOf[T any](items []T, id func(T) *string) []string {
+	out := make([]string, 0, len(items))
+	for _, v := range items {
+		out = append(out, aws.ToString(id(v)))
+	}
+
+	return out
+}
+
+func seedNetworkResources(t *testing.T, a *ec2sdk.Client) map[string]string {
+	t.Helper()
+
 	ctx := t.Context()
 
 	vpc, err := a.CreateVpc(ctx, &ec2sdk.CreateVpcInput{CidrBlock: aws.String("10.9.0.0/16")})
@@ -38,10 +54,24 @@ func TestResourceAccountScope(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	rtb, err := a.CreateRouteTable(ctx, &ec2sdk.CreateRouteTableInput{VpcId: aws.String(vpcID)})
+	require.NoError(t, err)
+
+	return map[string]string{
+		"vpc": vpcID, "subnet": aws.ToString(subnet.Subnet.SubnetId), "sg": aws.ToString(sg.GroupId),
+		"rtb": aws.ToString(rtb.RouteTable.RouteTableId),
+	}
+}
+
+func seedOtherResources(t *testing.T, a *ec2sdk.Client, subnetID string) map[string]string {
+	t.Helper()
+
+	ctx := t.Context()
+
 	key, err := a.CreateKeyPair(ctx, &ec2sdk.CreateKeyPairInput{KeyName: aws.String("scope-key")})
 	require.NoError(t, err)
 
-	eni, err := a.CreateNetworkInterface(ctx, &ec2sdk.CreateNetworkInterfaceInput{SubnetId: subnet.Subnet.SubnetId})
+	eni, err := a.CreateNetworkInterface(ctx, &ec2sdk.CreateNetworkInterfaceInput{SubnetId: aws.String(subnetID)})
 	require.NoError(t, err)
 
 	eip, err := a.AllocateAddress(ctx, &ec2sdk.AllocateAddressInput{Domain: ec2types.DomainTypeVpc})
@@ -53,24 +83,16 @@ func TestResourceAccountScope(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	rtb, err := a.CreateRouteTable(ctx, &ec2sdk.CreateRouteTableInput{VpcId: aws.String(vpcID)})
-	require.NoError(t, err)
-
-	ids := map[string]string{
-		"vpc": vpcID, "subnet": aws.ToString(subnet.Subnet.SubnetId), "sg": aws.ToString(sg.GroupId),
+	return map[string]string{
 		"key": aws.ToString(key.KeyPairId), "eni": aws.ToString(eni.NetworkInterface.NetworkInterfaceId),
 		"eip": aws.ToString(eip.AllocationId), "lt": aws.ToString(lt.LaunchTemplate.LaunchTemplateId),
-		"rtb": aws.ToString(rtb.RouteTable.RouteTableId),
 	}
+}
 
-	tests := []struct {
-		call func(c *ec2sdk.Client) error
-		list func(c *ec2sdk.Client) ([]string, error)
-		name string
-		code string
-	}{
+func networkScopeCases(ctx context.Context, ids map[string]string) []scopeCase {
+	return []scopeCase{
 		{
-			name: "vpc", code: "InvalidVpcID.NotFound",
+			name: "vpc", code: "InvalidVpcID.NotFound", id: ids["vpc"],
 			call: func(c *ec2sdk.Client) error {
 				_, e := c.DeleteVpc(ctx, &ec2sdk.DeleteVpcInput{VpcId: aws.String(ids["vpc"])})
 
@@ -82,16 +104,11 @@ func TestResourceAccountScope(t *testing.T) {
 					return nil, e
 				}
 
-				var out []string
-				for _, v := range o.Vpcs {
-					out = append(out, aws.ToString(v.VpcId))
-				}
-
-				return out, nil
+				return idsOf(o.Vpcs, func(v ec2types.Vpc) *string { return v.VpcId }), nil
 			},
 		},
 		{
-			name: "subnet", code: "InvalidSubnetID.NotFound",
+			name: "subnet", code: "InvalidSubnetID.NotFound", id: ids["subnet"],
 			call: func(c *ec2sdk.Client) error {
 				_, e := c.DeleteSubnet(ctx, &ec2sdk.DeleteSubnetInput{SubnetId: aws.String(ids["subnet"])})
 
@@ -103,16 +120,11 @@ func TestResourceAccountScope(t *testing.T) {
 					return nil, e
 				}
 
-				var out []string
-				for _, v := range o.Subnets {
-					out = append(out, aws.ToString(v.SubnetId))
-				}
-
-				return out, nil
+				return idsOf(o.Subnets, func(v ec2types.Subnet) *string { return v.SubnetId }), nil
 			},
 		},
 		{
-			name: "security group", code: "InvalidGroup.NotFound",
+			name: "security group", code: "InvalidGroup.NotFound", id: ids["sg"],
 			call: func(c *ec2sdk.Client) error {
 				_, e := c.DeleteSecurityGroup(ctx, &ec2sdk.DeleteSecurityGroupInput{GroupId: aws.String(ids["sg"])})
 
@@ -124,16 +136,32 @@ func TestResourceAccountScope(t *testing.T) {
 					return nil, e
 				}
 
-				var out []string
-				for _, v := range o.SecurityGroups {
-					out = append(out, aws.ToString(v.GroupId))
-				}
-
-				return out, nil
+				return idsOf(o.SecurityGroups, func(v ec2types.SecurityGroup) *string { return v.GroupId }), nil
 			},
 		},
 		{
-			name: "key pair", code: "InvalidKeyPair.NotFound",
+			name: "route table", code: "InvalidRouteTableID.NotFound", id: ids["rtb"],
+			call: func(c *ec2sdk.Client) error {
+				_, e := c.DeleteRouteTable(ctx, &ec2sdk.DeleteRouteTableInput{RouteTableId: aws.String(ids["rtb"])})
+
+				return e
+			},
+			list: func(c *ec2sdk.Client) ([]string, error) {
+				o, e := c.DescribeRouteTables(ctx, &ec2sdk.DescribeRouteTablesInput{})
+				if e != nil {
+					return nil, e
+				}
+
+				return idsOf(o.RouteTables, func(v ec2types.RouteTable) *string { return v.RouteTableId }), nil
+			},
+		},
+	}
+}
+
+func otherScopeCases(ctx context.Context, ids map[string]string) []scopeCase {
+	return []scopeCase{
+		{
+			name: "key pair", code: "InvalidKeyPair.NotFound", id: ids["key"],
 			call: func(c *ec2sdk.Client) error {
 				_, e := c.DeleteKeyPair(ctx, &ec2sdk.DeleteKeyPairInput{KeyName: aws.String("scope-key")})
 
@@ -145,16 +173,11 @@ func TestResourceAccountScope(t *testing.T) {
 					return nil, e
 				}
 
-				var out []string
-				for _, v := range o.KeyPairs {
-					out = append(out, aws.ToString(v.KeyPairId))
-				}
-
-				return out, nil
+				return idsOf(o.KeyPairs, func(v ec2types.KeyPairInfo) *string { return v.KeyPairId }), nil
 			},
 		},
 		{
-			name: "network interface", code: "InvalidNetworkInterfaceID.NotFound",
+			name: "network interface", code: "InvalidNetworkInterfaceID.NotFound", id: ids["eni"],
 			call: func(c *ec2sdk.Client) error {
 				_, e := c.DeleteNetworkInterface(
 					ctx,
@@ -169,16 +192,13 @@ func TestResourceAccountScope(t *testing.T) {
 					return nil, e
 				}
 
-				var out []string
-				for _, v := range o.NetworkInterfaces {
-					out = append(out, aws.ToString(v.NetworkInterfaceId))
-				}
-
-				return out, nil
+				return idsOf(o.NetworkInterfaces, func(v ec2types.NetworkInterface) *string {
+					return v.NetworkInterfaceId
+				}), nil
 			},
 		},
 		{
-			name: "elastic ip", code: "InvalidAllocationID.NotFound",
+			name: "elastic ip", code: "InvalidAllocationID.NotFound", id: ids["eip"],
 			call: func(c *ec2sdk.Client) error {
 				_, e := c.ReleaseAddress(ctx, &ec2sdk.ReleaseAddressInput{AllocationId: aws.String(ids["eip"])})
 
@@ -190,16 +210,11 @@ func TestResourceAccountScope(t *testing.T) {
 					return nil, e
 				}
 
-				var out []string
-				for _, v := range o.Addresses {
-					out = append(out, aws.ToString(v.AllocationId))
-				}
-
-				return out, nil
+				return idsOf(o.Addresses, func(v ec2types.Address) *string { return v.AllocationId }), nil
 			},
 		},
 		{
-			name: "launch template", code: "InvalidLaunchTemplateId.NotFound",
+			name: "launch template", code: "InvalidLaunchTemplateId.NotFound", id: ids["lt"],
 			call: func(c *ec2sdk.Client) error {
 				_, e := c.DeleteLaunchTemplate(
 					ctx,
@@ -214,41 +229,26 @@ func TestResourceAccountScope(t *testing.T) {
 					return nil, e
 				}
 
-				var out []string
-				for _, v := range o.LaunchTemplates {
-					out = append(out, aws.ToString(v.LaunchTemplateId))
-				}
-
-				return out, nil
-			},
-		},
-		{
-			name: "route table", code: "InvalidRouteTableID.NotFound",
-			call: func(c *ec2sdk.Client) error {
-				_, e := c.DeleteRouteTable(ctx, &ec2sdk.DeleteRouteTableInput{RouteTableId: aws.String(ids["rtb"])})
-
-				return e
-			},
-			list: func(c *ec2sdk.Client) ([]string, error) {
-				o, e := c.DescribeRouteTables(ctx, &ec2sdk.DescribeRouteTablesInput{})
-				if e != nil {
-					return nil, e
-				}
-
-				var out []string
-				for _, v := range o.RouteTables {
-					out = append(out, aws.ToString(v.RouteTableId))
-				}
-
-				return out, nil
+				return idsOf(
+					o.LaunchTemplates,
+					func(v ec2types.LaunchTemplate) *string { return v.LaunchTemplateId },
+				), nil
 			},
 		},
 	}
+}
 
-	keys := map[string]string{
-		"vpc": "vpc", "subnet": "subnet", "security group": "sg", "key pair": "key", "network interface": "eni",
-		"elastic ip": "eip", "launch template": "lt", "route table": "rtb",
-	}
+func TestResourceAccountScope(t *testing.T) {
+	t.Parallel()
+
+	h := ec2.NewHandler(ec2.NewInMemoryBackend("000000000000", "us-east-1"))
+	a := newAccountEC2Client(t, h, scopeAccountA)
+	b := newAccountEC2Client(t, h, scopeAccountB)
+
+	ids := seedNetworkResources(t, a)
+	maps.Copy(ids, seedOtherResources(t, a, ids["subnet"]))
+
+	tests := append(networkScopeCases(t.Context(), ids), otherScopeCases(t.Context(), ids)...)
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -261,11 +261,11 @@ func TestResourceAccountScope(t *testing.T) {
 
 			otherList, listErr := tt.list(b)
 			require.NoError(t, listErr)
-			assert.NotContains(t, otherList, ids[keys[tt.name]])
+			assert.NotContains(t, otherList, tt.id)
 
 			ownList, ownErr := tt.list(a)
 			require.NoError(t, ownErr)
-			assert.Contains(t, ownList, ids[keys[tt.name]])
+			assert.Contains(t, ownList, tt.id)
 		})
 	}
 }
