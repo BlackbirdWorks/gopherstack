@@ -88,6 +88,14 @@ func extractStorageResourcePolicyProvider(svc service.Registerable) iambackend.R
 
 			return p
 		}
+	}
+
+	return nil
+}
+
+// extractSecureComputeResourcePolicyProvider adapts key, secret and function services.
+func extractSecureComputeResourcePolicyProvider(svc service.Registerable) iambackend.ResourcePolicyProvider {
+	switch h := svc.(type) {
 	case *kmsbackend.Handler:
 		if b, ok := h.Backend.(kmsPolicyBackend); ok {
 			return &kmsPolicyAdapter{backend: b}
@@ -140,6 +148,10 @@ func extractExtendedResourcePolicyProvider(svc service.Registerable) iambackend.
 // extractResourcePolicyProvider extracts a ResourcePolicyProvider adapter for a service if supported.
 func extractResourcePolicyProvider(svc service.Registerable) iambackend.ResourcePolicyProvider {
 	if p := extractStorageResourcePolicyProvider(svc); p != nil {
+		return p
+	}
+
+	if p := extractSecureComputeResourcePolicyProvider(svc); p != nil {
 		return p
 	}
 
