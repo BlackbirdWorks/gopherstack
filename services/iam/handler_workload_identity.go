@@ -151,6 +151,53 @@ func (h *Handler) iamWorkloadIdentityCallerActions() map[string]iamCallerActionF
 				emptyWIResult("CreateWorkloadIdentityProviderOutboundSigner"),
 			), nil
 		},
+		"UpdateWorkloadIdentityProviderOutboundSigner": func(
+			ctx context.Context, vals url.Values, reqID string,
+		) (any, error) {
+			k, err := parseSignerKey(vals)
+			if err != nil {
+				return nil, err
+			}
+
+			delay, err := parseSigningDelay(vals)
+			if err != nil {
+				return nil, err
+			}
+
+			if err = h.Backend.UpdateWorkloadIdentityProviderOutboundSigner(
+				ctx, vals.Get("WorkloadIdentityProviderArn"), k, delay,
+			); err != nil {
+				return nil, err
+			}
+
+			return newWIEnvelope(
+				"UpdateWorkloadIdentityProviderOutboundSigner",
+				reqID,
+				emptyWIResult("UpdateWorkloadIdentityProviderOutboundSigner"),
+			), nil
+		},
+		"DeleteWorkloadIdentityProviderOutboundSigner": func(
+			ctx context.Context, vals url.Values, reqID string,
+		) (any, error) {
+			k, err := parseSignerKey(vals)
+			if err != nil {
+				return nil, err
+			}
+
+			providerArn := vals.Get("WorkloadIdentityProviderArn")
+			if err = h.Backend.DeleteWorkloadIdentityProviderOutboundSigner(ctx, providerArn, k); err != nil {
+				return nil, err
+			}
+
+			return newWIEnvelope("DeleteWorkloadIdentityProviderOutboundSigner", reqID, &wiDeleteSignerResult{
+				XMLName: wiName("DeleteWorkloadIdentityProviderOutboundSigner", "Result"),
+				OutboundSigner: wiSignerUnionXML{
+					X509: &wiPrivateCAXML{AccountID: k.AccountID, CertificateAuthorityID: k.CertificateAuthorityID},
+				},
+				Status:      wiStatusSucceeded,
+				ProviderArn: providerArn,
+			}), nil
+		},
 	}
 }
 
@@ -234,49 +281,6 @@ func (h *Handler) wiProviderActions() map[string]iamActionFn {
 
 func (h *Handler) wiSignerActions() map[string]iamActionFn {
 	return map[string]iamActionFn{
-		"UpdateWorkloadIdentityProviderOutboundSigner": func(vals url.Values, reqID string) (any, error) {
-			k, err := parseSignerKey(vals)
-			if err != nil {
-				return nil, err
-			}
-
-			delay, err := parseSigningDelay(vals)
-			if err != nil {
-				return nil, err
-			}
-
-			if err = h.Backend.UpdateWorkloadIdentityProviderOutboundSigner(
-				vals.Get("WorkloadIdentityProviderArn"), k, delay,
-			); err != nil {
-				return nil, err
-			}
-
-			return newWIEnvelope(
-				"UpdateWorkloadIdentityProviderOutboundSigner",
-				reqID,
-				emptyWIResult("UpdateWorkloadIdentityProviderOutboundSigner"),
-			), nil
-		},
-		"DeleteWorkloadIdentityProviderOutboundSigner": func(vals url.Values, reqID string) (any, error) {
-			k, err := parseSignerKey(vals)
-			if err != nil {
-				return nil, err
-			}
-
-			providerArn := vals.Get("WorkloadIdentityProviderArn")
-			if err = h.Backend.DeleteWorkloadIdentityProviderOutboundSigner(providerArn, k); err != nil {
-				return nil, err
-			}
-
-			return newWIEnvelope("DeleteWorkloadIdentityProviderOutboundSigner", reqID, &wiDeleteSignerResult{
-				XMLName: wiName("DeleteWorkloadIdentityProviderOutboundSigner", "Result"),
-				OutboundSigner: wiSignerUnionXML{
-					X509: &wiPrivateCAXML{AccountID: k.AccountID, CertificateAuthorityID: k.CertificateAuthorityID},
-				},
-				Status:      wiStatusSucceeded,
-				ProviderArn: providerArn,
-			}), nil
-		},
 		"DisableWorkloadIdentityProviderOutboundSigner": func(vals url.Values, reqID string) (any, error) {
 			if err := h.Backend.DisableWorkloadIdentityProviderOutboundSigner(
 				vals.Get("WorkloadIdentityProviderArn"), vals.Get("SignerType"),

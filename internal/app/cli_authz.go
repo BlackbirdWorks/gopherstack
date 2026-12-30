@@ -80,7 +80,12 @@ func extractStorageResourcePolicyProvider(svc service.Registerable) iambackend.R
 		}
 	case *iambackend.Handler:
 		if b, ok := h.Backend.(iambackend.RoleGetter); ok {
-			return iambackend.RoleTrustPolicyProvider{Roles: b}
+			p := iambackend.RoleTrustPolicyProvider{Roles: b}
+			if w, wok := h.Backend.(iambackend.WorkloadPolicyGetter); wok {
+				p.Workloads = w
+			}
+
+			return p
 		}
 	case *kmsbackend.Handler:
 		if b, ok := h.Backend.(kmsPolicyBackend); ok {

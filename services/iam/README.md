@@ -9,20 +9,10 @@
 | --- | --- |
 | PARITY entries audited | 42 (42 ok) |
 | Feature families | 7 (7 ok) |
-| Known gaps | 7 |
+| Known gaps | none |
 | Structural gaps (can't be emulated) | 3 |
 | Deferred items | 0 |
 | Resource leaks | clean |
-
-### Known gaps
-
-- Workload identity outbound signers: Create/UpdateWorkloadIdentityProviderOutboundSigner do not contact the Private CA (only the CertificateAuthorityId/AccountId format is validated and the log says "would verify"); STS GetCertificate and GetTrustBundles resolve the CA when they run. The signer slot holds up to five entries rather than a single signer, and the key algorithm is not derived from the CA.
-- Workload identity provider resource policies are stored and returned but not enforced: nothing evaluates them (their consumers, Associate/DisassociateWorkloadIdentityTemplate, are not in the pinned SDK). Template attestation policies are enforced by STS IssueWorkloadIdentityContext.
-- Organization-level resources live in the creating account's shard; cross-account visibility covers provider lookup by ARN and organization-scope listing, not full per-member-account replication. The directory is wired from Organizations (trusted access iam.amazonaws.com, delegated admin).
-- OIDC provider IdentityCenterInstanceArn is validated for shape only: sso-admin is not consulted to resolve the instance.
-- SDK-silent assumptions in the workload identity surface: provider/template ARN formats, issuer and bundle URL formats, the two JWT signer algorithms, tag-key case-conflict rule, ListWorkloadIdentityTemplates Filter matching by quoted service principal, HTTP statuses of the new error codes, and rejection of an empty UpdateOpenIDConnectProvider request.
-- RCP owner for single-account backends: KMS and Secrets Manager hold one account's resources (backend accountID), so a key or secret named by ID/name belongs to the default (management) account and RCPs do not apply to it; RCPs apply when the request names a member-account ARN. SQS (per-account queue scopes), S3 (bucket creator) and STS (role ARN account) resolve real owners. SimulateCustomPolicy does not report OrganizationsDecisionDetail: it takes no principal, so there is no account whose SCPs apply (docs only describe SCP evaluation for principal simulations; unverified for CallerArn).
-- Member-account root: SCP/RCP restriction is proven at the middleware level; the emulator's STS GetSessionToken mints root sessions only for the default (management) account, so an SDK-driven member-root session cannot be created.
 
 ### Structural gaps
 

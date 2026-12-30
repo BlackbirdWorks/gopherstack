@@ -5917,6 +5917,7 @@ IAM.Backend.parent	ptr	nil *iam.InMemoryBackend
 IAM.Backend.passwordPolicy	ptr	nil *iam.PasswordPolicy
 IAM.Backend.comprehensive	ptr	set *iam.comprehensiveBackend
 IAM.Backend.orgDirectory.v	unsafe	set
+IAM.Backend.caResolver.v	unsafe	set
 IAM.Backend.clock	func	nil
 IAM.actions	map	nonempty
 IAM.callerActions	map	nonempty
@@ -10938,6 +10939,9 @@ Scheduler.cancel	func	nil
 SecretsManager	root	*secretsmanager.Handler
 SecretsManager.Backend	iface	set *secretsmanager.InMemoryBackend
 SecretsManager.Backend.lambdaInvoker	iface	set *lambda.InMemoryBackend
+SecretsManager.Backend.orgMembership	iface	set stsWorkloadLookup
+SecretsManager.Backend.orgMembership.iam	ptr	nil *iam.InMemoryBackend
+SecretsManager.Backend.orgMembership.org	ptr	set *organizations.InMemoryBackend
 SecretsManager.Backend.kms	iface	set *secretsManagerKMSAdapter
 SecretsManager.Backend.kms.backend	ptr	set *kms.InMemoryBackend
 SecretsManager.Backend.now	func	set

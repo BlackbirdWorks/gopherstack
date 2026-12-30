@@ -119,12 +119,14 @@ func (h *Handler) Name() string {
 // GetSupportedOperations returns the list of supported Secrets Manager operations.
 func (h *Handler) GetSupportedOperations() []string {
 	return []string{
+		"AssociateCrossAccountReplica",
 		"BatchGetSecretValue",
 		"CancelRotateSecret",
 		"CreateSecret",
 		"DeleteResourcePolicy",
 		"DeleteSecret",
 		opDescribeSecret,
+		"DisassociateCrossAccountReplica",
 		"GetRandomPassword",
 		opGetResourcePolicy,
 		"GetSecretValue",
@@ -278,7 +280,8 @@ func (h *Handler) handleError(ctx context.Context, c *echo.Context, action strin
 	case errors.Is(reqErr, ErrKMSDecryptionFailed), errors.Is(reqErr, ErrKMSNotConfigured):
 		errorType = errCodeDecryptionFailure
 	case errors.Is(reqErr, ErrSecretDeleted), errors.Is(reqErr, ErrRotationStrategyRequired),
-		errors.Is(reqErr, ErrReplicaAlreadyExists), errors.Is(reqErr, ErrReplicaNotWritable):
+		errors.Is(reqErr, ErrReplicaAlreadyExists), errors.Is(reqErr, ErrReplicaNotWritable),
+		errors.Is(reqErr, ErrCrossAccountReplica):
 		errorType = "InvalidRequestException"
 	case errors.Is(reqErr, ErrSecretValueTooLarge),
 		errors.Is(reqErr, ErrInvalidPasswordParameters),

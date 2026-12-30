@@ -119,7 +119,7 @@ func (b *InMemoryBackend) RotateSecret(
 	ctx context.Context,
 	input *RotateSecretInput,
 ) (*RotateSecretOutput, error) {
-	region := getRegion(ctx, b.region)
+	region := b.scopeForID(ctx, input.SecretID)
 
 	b.mu.Lock("RotateSecret")
 	defer b.mu.Unlock()
@@ -297,7 +297,7 @@ func (b *InMemoryBackend) BeginRotationTestProbe(
 	ctx context.Context,
 	secretID string,
 ) (string, error) {
-	region := getRegion(ctx, b.region)
+	region := b.scopeFor(ctx)
 
 	b.mu.Lock("BeginRotationTestProbe")
 	defer b.mu.Unlock()
@@ -319,7 +319,7 @@ func (b *InMemoryBackend) BeginRotationTestProbe(
 // FinishRotation promotes the AWSPENDING version to AWSCURRENT. Called by the
 // handler after all Lambda rotation steps succeed.
 func (b *InMemoryBackend) FinishRotation(ctx context.Context, secretID, versionID string) error {
-	region := getRegion(ctx, b.region)
+	region := b.scopeFor(ctx)
 
 	b.mu.Lock("FinishRotation")
 	defer b.mu.Unlock()
@@ -339,7 +339,7 @@ func (b *InMemoryBackend) FinishRotation(ctx context.Context, secretID, versionI
 // AbortRotation removes the AWSPENDING version, aborting an in-progress rotation.
 // Called by the handler when a Lambda rotation step fails.
 func (b *InMemoryBackend) AbortRotation(ctx context.Context, secretID, versionID string) error {
-	region := getRegion(ctx, b.region)
+	region := b.scopeFor(ctx)
 
 	b.mu.Lock("AbortRotation")
 	defer b.mu.Unlock()
@@ -548,7 +548,7 @@ func cronHourlyWindowLimit(hours []int) int {
 func (b *InMemoryBackend) CancelRotateSecret(
 	ctx context.Context, input *CancelRotateSecretInput,
 ) (*CancelRotateSecretOutput, error) {
-	region := getRegion(ctx, b.region)
+	region := b.scopeForID(ctx, input.SecretID)
 
 	b.mu.Lock("CancelRotateSecret")
 	defer b.mu.Unlock()

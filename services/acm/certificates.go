@@ -33,30 +33,24 @@ func (b *InMemoryBackend) RequestCertificate(
 	}
 
 	keyAlgorithm = cmp.Or(keyAlgorithm, keyAlgorithmRSA2048)
+	region := getRegion(ctx, b.region)
 
-	certBody, privateKey, certMeta, notBefore, notAfter, err := generateSelfSignedCert(domainName, sans, keyAlgorithm)
-	if err != nil {
-		if errors.Is(err, errWeakKey) {
-			return nil, fmt.Errorf("%w: %w", ErrRequestCertInvalidParameter, err)
-		}
-
-		return nil, fmt.Errorf("failed to generate certificate: %w", err)
+	existing, release, err := b.reserveRequestToken(
+		ctx, region, idempotencyToken, domainName, validationMethod, keyAlgorithm, sans)
+	if err != nil || existing != nil {
+		return existing, err
 	}
 
-	region := getRegion(ctx, b.region)
+	defer release()
+
+	certBody, privateKey, certMeta, notBefore, notAfter, pca, err := b.materializeCertificate(
+		ctx, domainName, sans, keyAlgorithm, caArn)
+	if err != nil {
+		return nil, err
+	}
 
 	b.mu.Lock("RequestCertificate")
 	defer b.mu.Unlock()
-
-	// Idempotency: return existing cert if same token was already used.
-	existing, found, checkErr := b.checkIdempotency(
-		region, idempotencyToken, domainName, validationMethod, keyAlgorithm, sans,
-	)
-	if checkErr != nil {
-		return nil, checkErr
-	} else if found {
-		return existing, nil
-	}
 
 	id := uuid.NewString()
 	certARN := arn.Build("acm", region, b.callerAccount(ctx), "certificate/"+id)
@@ -123,8 +117,9 @@ func (b *InMemoryBackend) RequestCertificate(
 		CertificateAuthorityArn:            caArn,
 	}
 	cert.region = region
+	applyPrivateCAIssuance(cert, pca)
 	b.certs.Put(cert)
-	b.recordNewCert(region, certARN, idempotencyToken, status, now)
+	b.recordNewCert(region, certARN, idempotencyToken, cert.Status, now)
 
 	cp := copyCert(cert)
 
@@ -1034,4 +1029,54 @@ func (b *InMemoryBackend) DeleteCertificate(ctx context.Context, certARN string)
 	}
 
 	return nil
+}
+
+// reserveRequestToken returns the certificate an earlier request with the same token created. For a new token it
+// reserves the token so concurrent identical requests wait instead of issuing a second certificate; release frees it.
+func (b *InMemoryBackend) reserveRequestToken(
+	ctx context.Context, region, token, domainName, validationMethod, keyAlgorithm string, sans []string,
+) (*Certificate, func(), error) {
+	noop := func() {}
+	if token == "" {
+		return nil, noop, nil
+	}
+
+	key := region + "/" + token
+
+	for {
+		b.mu.Lock("RequestCertificate")
+
+		existing, found, err := b.checkIdempotency(region, token, domainName, validationMethod, keyAlgorithm, sans)
+		if err != nil || found {
+			b.mu.Unlock()
+
+			return existing, noop, err
+		}
+
+		wait, busy := b.pendingTokens[key]
+		if !busy {
+			if b.pendingTokens == nil {
+				b.pendingTokens = make(map[string]chan struct{})
+			}
+
+			done := make(chan struct{})
+			b.pendingTokens[key] = done
+			b.mu.Unlock()
+
+			return nil, func() {
+				b.mu.Lock("RequestCertificate")
+				delete(b.pendingTokens, key)
+				b.mu.Unlock()
+				close(done)
+			}, nil
+		}
+
+		b.mu.Unlock()
+
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return nil, noop, ctx.Err()
+		}
+	}
 }

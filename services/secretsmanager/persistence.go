@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"fmt"
+	"slices"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 	"github.com/blackbirdworks/gopherstack/pkgs/persistence"
@@ -46,6 +47,8 @@ type secretSnapshot struct {
 	Type                           string                               `json:"type,omitempty"`
 	ExternalSecretRotationRoleArn  string                               `json:"externalSecretRotationRoleArn,omitempty"`
 	ExternalSecretRotationMetadata []ExternalSecretRotationMetadataItem `json:"externalSecretRotationMetadata,omitempty"`
+	CrossAccountPrimary            *CrossAccountPrimaryType             `json:"crossAccountPrimary,omitempty"`
+	CrossAccountReplicas           []CrossAccountReplicaEntry           `json:"crossAccountReplicas,omitempty"`
 	RotationEnabled                bool                                 `json:"rotationEnabled,omitempty"`
 }
 
@@ -112,6 +115,8 @@ func (b *InMemoryBackend) Snapshot(ctx context.Context) []byte {
 			Type:                           s.Type,
 			ExternalSecretRotationRoleArn:  s.ExternalSecretRotationRoleArn,
 			ExternalSecretRotationMetadata: cloneExternalSecretRotationMetadata(s.ExternalSecretRotationMetadata),
+			CrossAccountPrimary:            cloneCrossAccountPrimary(s.CrossAccountPrimary),
+			CrossAccountReplicas:           slices.Clone(s.CrossAccountReplicas),
 		})
 	}
 
@@ -248,6 +253,8 @@ func secretFromSnapshot(ss *secretSnapshot) *Secret {
 		Type:                           ss.Type,
 		ExternalSecretRotationRoleArn:  ss.ExternalSecretRotationRoleArn,
 		ExternalSecretRotationMetadata: cloneExternalSecretRotationMetadata(ss.ExternalSecretRotationMetadata),
+		CrossAccountPrimary:            cloneCrossAccountPrimary(ss.CrossAccountPrimary),
+		CrossAccountReplicas:           slices.Clone(ss.CrossAccountReplicas),
 	}
 }
 

@@ -63,6 +63,15 @@ type PrivateCAAdmin interface {
 	UpdateCertificateAuthority(ctx context.Context, caARN, status string, revocation *CARevocation) error
 	RevokeIssuedCertificate(ctx context.Context, caARN, serial, reason string) error
 	DescribeCertificateAuthority(ctx context.Context, caARN string) (CAInfo, error)
+	// IssueCertificate signs csrPEM with the CA for validityDays.
+	IssueCertificate(ctx context.Context, caARN, csrPEM string, validityDays int) (PrivateCertificate, error)
+	// CertificateAuthorityPEM returns the CA's own certificate.
+	CertificateAuthorityPEM(ctx context.Context, caARN string) (string, error)
+}
+
+// PrivateCertificate is a certificate AWS Private CA issued for ACM.
+type PrivateCertificate struct {
+	ARN, Body, Chain string
 }
 
 // SetOrgReader wires the Organizations reader used by the organization operations.

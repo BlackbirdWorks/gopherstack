@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/arn"
+	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/awstime"
 	"github.com/blackbirdworks/gopherstack/pkgs/container"
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
@@ -706,3 +707,17 @@ func (b *InMemoryBackend) reconcileBatchOf(id string) {
 		b.reconcileBatch(batch, def, float64(time.Now().Unix()))
 	}
 }
+
+// accountCtx scopes a lookup to the build's own account.
+func (r *buildRunner) accountCtx(ctx context.Context) context.Context {
+	parts := strings.Split(r.build.Arn, ":")
+	if len(parts) <= buildARNAccountIndex || parts[buildARNAccountIndex] == "" {
+		return ctx
+	}
+
+	return awsmeta.Set(ctx, &awsmeta.Metadata{
+		Account: parts[buildARNAccountIndex], Region: r.region, Partition: awsmeta.DefaultPartition,
+	})
+}
+
+const buildARNAccountIndex = 4

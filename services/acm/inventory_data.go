@@ -38,6 +38,7 @@ const (
 	healthNotApplicable      = "NOT_APPLICABLE"
 	relatedACMCertificate    = "ACM_CERTIFICATE"
 	relatedPCAAuthority      = "PCA_CERTIFICATE_AUTHORITY"
+	relatedPCACertificate    = "PCA_CERTIFICATE"
 	issuanceAmazon           = "AMAZON_ISSUED"
 	issuancePrivateCA        = "PRIVATE_CA_ISSUED"
 	issuanceImported         = "IMPORTED"
@@ -459,6 +460,8 @@ type InvPredicate struct {
 	Kind   string
 	Value  string
 	Match  string
+	// caPEM is the named CA's own certificate, resolved before matching a CA_CERTIFICATE relationship.
+	caPEM string
 }
 
 const (
@@ -501,7 +504,7 @@ func predicateEnum(kind string) []string {
 	case "MaterialType":
 		return []string{materialX509}
 	case "RelatedResourceType":
-		return []string{relatedACMCertificate, "PCA_CERTIFICATE", relatedPCAAuthority}
+		return []string{relatedACMCertificate, relatedPCACertificate, relatedPCAAuthority}
 	case "UsageStatus":
 		return []string{usageInUse, "NOT_IN_USE"}
 	default:
@@ -525,7 +528,7 @@ func validateInvPredicate(p *InvPredicate) error {
 		if n := len(issuerWords(p.Value)); n == 0 || n > maxIssuerWords {
 			return validationErr("IssuerWords must hold between 1 and %d words", maxIssuerWords)
 		}
-	case "AccountId", "Identifier", "Issuer", "PcaCertificateArn", "Region", "SignatureAlgorithm":
+	case "AccountId", "Identifier", "Issuer", predPcaCertificateArn, "Region", "SignatureAlgorithm":
 		if strings.TrimSpace(p.Value) == "" {
 			return validationErr("%s must not be empty", p.Kind)
 		}
@@ -693,10 +696,8 @@ func (p *InvPredicate) matchCert(c *Certificate) bool {
 		return InventoryKeyAlgorithm(c.KeyAlgorithm) == p.Value
 	case "MaterialType":
 		return p.Value == materialX509
-	case predPcaAuthorityArn:
-		return p.Match == "ISSUED_BY" && c.CertificateAuthorityArn == p.Value
-	case "RelatedResourceType":
-		return p.Value == relatedACMCertificate || (p.Value == relatedPCAAuthority && c.CertificateAuthorityArn != "")
+	case predPcaAuthorityArn, predPcaCertificateArn, "RelatedResourceType":
+		return p.matchPrivateCA(c)
 	case "SignatureAlgorithm":
 		return c.SignatureAlgorithm != "" && strings.EqualFold(strings.TrimSpace(p.Value), c.SignatureAlgorithm)
 	case "UsageStatus":
@@ -815,6 +816,8 @@ func (b *InMemoryBackend) SearchInventory(
 		}
 	}
 
+	b.resolveCACertificatePredicates(ctx, p.Filter)
+
 	b.mu.Lock("SearchInventory")
 	defer b.mu.Unlock()
 
@@ -921,6 +924,10 @@ func (b *InMemoryBackend) ListInventoryRelatedResources(
 		Cert: &cp, UpdatedAt: now,
 	}}
 
+	if cp.PcaCertificateArn != "" {
+		items = append(items, InvRelated{ARN: cp.PcaCertificateArn, Type: relatedPCACertificate, UpdatedAt: now})
+	}
+
 	if cp.CertificateAuthorityArn != "" {
 		rel := InvRelated{ARN: cp.CertificateAuthorityArn, Type: relatedPCAAuthority}
 
@@ -987,4 +994,21 @@ func (b *InMemoryBackend) ListInventoryUsages(
 	sort.Slice(items, func(i, j int) bool { return items[i].TargetARN < items[j].TargetARN })
 
 	return page.NewHMAC(items, token, binding, maxResults, inventoryDefaultPageSize), len(items), nil
+}
+
+func (p *InvPredicate) matchPrivateCA(c *Certificate) bool {
+	switch p.Kind {
+	case predPcaAuthorityArn:
+		if p.Match == caCertificateRelationship {
+			return p.caPEM != "" && samePEMCertificate(c.CertificateBody, p.caPEM)
+		}
+
+		return p.Match == "ISSUED_BY" && c.CertificateAuthorityArn == p.Value
+	case predPcaCertificateArn:
+		return c.PcaCertificateArn != "" && c.PcaCertificateArn == p.Value
+	default:
+		return p.Value == relatedACMCertificate ||
+			(p.Value == relatedPCAAuthority && c.CertificateAuthorityArn != "") ||
+			(p.Value == relatedPCACertificate && c.PcaCertificateArn != "")
+	}
 }

@@ -2,6 +2,7 @@ package acm_test
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -18,8 +19,11 @@ import (
 const lbARN = "arn:aws:elasticloadbalancing:us-east-1:" + acctMgmt + ":loadbalancer/app/web/1"
 
 type fakeCA struct {
-	err   error
-	calls []string
+	err    error
+	signer *fakeSigner
+	gate   chan struct{}
+	calls  []string
+	issued atomic.Int32
 }
 
 func (f *fakeCA) record(op string) error {
@@ -545,15 +549,17 @@ func TestInventory_FindingsUsagesRelated(t *testing.T) {
 			&acmsdk.ListInventoryRelatedResourcesInput{CertificateIdentifier: aws.String(priv.ARN)},
 		)
 		require.NoError(t, err)
-		require.Len(t, out.RelatedResources, 2)
-		assert.EqualValues(t, 2, aws.ToInt64(out.TotalCount))
+		require.Len(t, out.RelatedResources, 3)
+		assert.EqualValues(t, 3, aws.ToInt64(out.TotalCount))
 		assert.Equal(t, types.RelatedResourceTypePcaCertificateAuthority, out.RelatedResources[0].ResourceType)
 		ca := out.RelatedResources[0].Metadata.(*types.InventoryRelatedResourceMetadataMemberPcaCertificateAuthority).Value
 		assert.Equal(t, types.PrivateCaMetadataCertificateAuthorityStatusActive, ca.Status)
-		assert.Equal(t, types.RelatedResourceTypeAcmCertificate, out.RelatedResources[1].ResourceType)
-		assert.Equal(t, types.InventoryAssociationStatusCurrent, out.RelatedResources[1].AssociationStatus)
-		assert.Equal(t, types.IssuanceTypePrivateCaIssued, out.RelatedResources[1].IssuanceType)
-		acmMeta := out.RelatedResources[1].Metadata.(*types.InventoryRelatedResourceMetadataMemberAcmCertificate).Value
+		assert.Equal(t, types.RelatedResourceTypePcaCertificate, out.RelatedResources[1].ResourceType)
+		assert.Equal(t, priv.PcaCertificateArn, aws.ToString(out.RelatedResources[1].ResourceArn))
+		assert.Equal(t, types.RelatedResourceTypeAcmCertificate, out.RelatedResources[2].ResourceType)
+		assert.Equal(t, types.InventoryAssociationStatusCurrent, out.RelatedResources[2].AssociationStatus)
+		assert.Equal(t, types.IssuanceTypePrivateCaIssued, out.RelatedResources[2].IssuanceType)
+		acmMeta := out.RelatedResources[2].Metadata.(*types.InventoryRelatedResourceMetadataMemberAcmCertificate).Value
 		assert.Equal(t, "p.example.com", aws.ToString(acmMeta.DomainName))
 
 		_, err = client.ListInventoryRelatedResources(t.Context(), &acmsdk.ListInventoryRelatedResourcesInput{

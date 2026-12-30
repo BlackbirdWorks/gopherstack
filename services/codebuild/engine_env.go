@@ -56,7 +56,13 @@ func (r *buildRunner) resolveSecret(ctx context.Context, ref string) (string, er
 		return ""
 	}
 
-	val, err := r.svc.Values.SecretValue(ctx, r.region, id, field(secretFieldStage), field(secretFieldVersion))
+	val, err := r.svc.Values.SecretValue(
+		r.accountCtx(ctx),
+		r.region,
+		id,
+		field(secretFieldStage),
+		field(secretFieldVersion),
+	)
 	if err != nil {
 		return "", fmt.Errorf("%w: secret %s: %w", errEnvResolve, id, err)
 	}

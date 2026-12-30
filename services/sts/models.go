@@ -211,8 +211,13 @@ type ErrorDetail struct {
 
 // GetSessionTokenInput holds the parameters for a GetSessionToken call.
 type GetSessionTokenInput struct {
-	SerialNumber    string
-	TokenCode       string
+	SerialNumber string
+	TokenCode    string
+	// CallerAccountID, CallerArn and CallerUserID are the caller's identity, which the session keeps;
+	// empty means the default account root.
+	CallerAccountID string
+	CallerArn       string
+	CallerUserID    string
 	DurationSeconds int32
 }
 
