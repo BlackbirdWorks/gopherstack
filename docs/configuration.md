@@ -5,6 +5,22 @@ Every `gopherstack serve` flag has an environment variable; a flag wins over its
 > [!NOTE]
 > `gopherstack --help` and `gopherstack serve --help` are authoritative. This page is checked against them.
 
+## Most common flags
+
+Start here before scanning the full reference below.
+
+| Flag | Env var | Default | When you change it |
+|---|---|---|---|
+| `--port` | `PORT` | `8000` | Change the main HTTP listener port |
+| `--region` | `REGION` | `us-east-1` | Match your app's default AWS region |
+| `--services` | `GOPHERSTACK_SERVICES` | all | Enable only the services your tests need |
+| `--persist` | `PERSIST` | `false` | Save and restore state across restarts |
+| `--localstack-compat` | `GOPHERSTACK_LOCALSTACK_COMPAT` | `false` | Keep port `4566` and `/_localstack/*` endpoints |
+| `--enforce-iam` | `GOPHERSTACK_ENFORCE_IAM` | `false` | Evaluate IAM policies on incoming requests |
+| `--engines` | `GOPHERSTACK_ENGINES` | `stub` | Switch data-plane engines (`stub`, `auto`, `docker`) |
+| `--demo` | `DEMO` | `false` | Seed demo resources on startup |
+| `--log-level` | `LOG_LEVEL` | `info` | Raise verbosity to `debug` while troubleshooting |
+
 ## Server
 
 Listener, identity, startup and housekeeping.
