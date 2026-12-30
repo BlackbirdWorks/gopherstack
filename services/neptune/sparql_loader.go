@@ -484,6 +484,10 @@ func (rs *rdfService) runLoad(ctx context.Context, job *loadJob) {
 	}
 
 	job.status, job.finished, job.endTime = status, true, time.Now()
+
+	if rs.loader.running == job.id {
+		rs.loader.running = ""
+	}
 }
 
 type feedResult struct {

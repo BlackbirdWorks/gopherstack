@@ -358,3 +358,46 @@ func TestSparqlLoadFromS3(t *testing.T) {
 		url.Values{"update": {"LOAD SILENT <s3://lake/missing.ttl>"}}.Encode())
 	assert.Equal(t, http.StatusOK, silent.status)
 }
+
+func TestLoaderFinishedLoadFreesSlot(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		loads int
+	}{
+		{name: "back to back", loads: 400},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := newLoaderCluster(t, map[string]string{"n/a.csv": "name:ID(person),:LABEL\nx,person\n"})
+
+			for range tt.loads {
+				code, env, raw := loaderStart(t, c, `{"source":"s3://lake/n/","format":"opencypher"}`)
+				require.Equal(t, http.StatusOK, code, raw)
+
+				id, _ := env.Payload["loadId"].(string)
+				deadline := time.Now().Add(10 * time.Second)
+
+				for {
+					res := sparqlDo(t, c, http.MethodGet, "/loader/"+id, "", "", "")
+					require.Equal(t, http.StatusOK, res.status, res.body)
+
+					if !loaderPending(res.body) {
+						break
+					}
+
+					require.True(t, time.Now().Before(deadline), "load %s never finished", id)
+				}
+			}
+		})
+	}
+}
+
+func loaderPending(body string) bool {
+	return strings.Contains(body, "LOAD_IN_PROGRESS") || strings.Contains(body, "LOAD_NOT_STARTED") ||
+		strings.Contains(body, "LOAD_IN_QUEUE")
+}

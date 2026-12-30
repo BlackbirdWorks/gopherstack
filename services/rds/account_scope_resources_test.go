@@ -2,6 +2,7 @@ package rds_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -20,12 +21,21 @@ type scopedResource struct {
 	wantCode string
 }
 
-func scopedResourceCases() []scopedResource {
-	const (
-		roleARN   = "arn:aws:iam::000000000000:role/scope-role"
-		sourceARN = "arn:aws:rds:us-east-1:000000000000:cluster:scope-src"
-	)
+const (
+	scopeRoleARN   = "arn:aws:iam::000000000000:role/scope-role"
+	scopeSourceARN = "arn:aws:rds:us-east-1:000000000000:cluster:scope-src"
+)
 
+func scopedResourceCases() []scopedResource {
+	return slices.Concat(
+		scopedGlobalResourceCases(),
+		scopedProxyResourceCases(),
+		scopedGroupResourceCases(),
+		scopedEngineResourceCases(),
+	)
+}
+
+func scopedGlobalResourceCases() []scopedResource {
 	return []scopedResource{
 		{
 			name: "global cluster", wantCode: "GlobalClusterNotFoundFault",
@@ -93,7 +103,7 @@ func scopedResourceCases() []scopedResource {
 				ctx := t.Context()
 
 				_, err := c.CreateIntegration(ctx, &rdssdk.CreateIntegrationInput{
-					IntegrationName: aws.String("scope-etl"), SourceArn: aws.String(sourceARN),
+					IntegrationName: aws.String("scope-etl"), SourceArn: aws.String(scopeSourceARN),
 					TargetArn: aws.String("arn:aws:redshift-serverless:us-east-1:000000000000:namespace/ns"),
 				})
 
@@ -123,8 +133,8 @@ func scopedResourceCases() []scopedResource {
 				ctx := t.Context()
 
 				_, err := c.StartExportTask(ctx, &rdssdk.StartExportTaskInput{
-					ExportTaskIdentifier: aws.String("scope-export"), SourceArn: aws.String(sourceARN),
-					S3BucketName: aws.String("scope-bucket"), IamRoleArn: aws.String(roleARN),
+					ExportTaskIdentifier: aws.String("scope-export"), SourceArn: aws.String(scopeSourceARN),
+					S3BucketName: aws.String("scope-bucket"), IamRoleArn: aws.String(scopeRoleARN),
 					KmsKeyId: aws.String("scope-key"),
 				})
 
@@ -146,6 +156,11 @@ func scopedResourceCases() []scopedResource {
 				return err
 			},
 		},
+	}
+}
+
+func scopedProxyResourceCases() []scopedResource {
+	return []scopedResource{
 		{
 			name: "db proxy", wantCode: "DBProxyNotFoundFault",
 			create: func(t *testing.T, _ *shareStack, c *rdssdk.Client) error {
@@ -153,7 +168,7 @@ func scopedResourceCases() []scopedResource {
 
 				ctx := t.Context()
 
-				return createScopeProxy(ctx, c, roleARN)
+				return createScopeProxy(ctx, c, scopeRoleARN)
 			},
 			count: func(ctx context.Context, c *rdssdk.Client) (int, error) {
 				out, err := c.DescribeDBProxies(ctx, &rdssdk.DescribeDBProxiesInput{})
@@ -176,7 +191,7 @@ func scopedResourceCases() []scopedResource {
 
 				ctx := t.Context()
 
-				if err := createScopeProxy(ctx, c, roleARN); err != nil {
+				if err := createScopeProxy(ctx, c, scopeRoleARN); err != nil {
 					return err
 				}
 
@@ -269,6 +284,11 @@ func scopedResourceCases() []scopedResource {
 				return err
 			},
 		},
+	}
+}
+
+func scopedGroupResourceCases() []scopedResource {
+	return []scopedResource{
 		{
 			name: "db capacity reservation", wantCode: "DBCapacityReservationNotFound",
 			create: func(t *testing.T, _ *shareStack, c *rdssdk.Client) error {
@@ -397,6 +417,11 @@ func scopedResourceCases() []scopedResource {
 				return err
 			},
 		},
+	}
+}
+
+func scopedEngineResourceCases() []scopedResource {
+	return []scopedResource{
 		{
 			name: "branch", wantCode: "DBClusterNotFoundFault",
 			create: func(t *testing.T, s *shareStack, c *rdssdk.Client) error {
