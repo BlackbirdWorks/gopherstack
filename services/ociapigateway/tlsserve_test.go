@@ -11,8 +11,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/blackbirdworks/gopherstack/pkgs/portalloc"
 )
 
 type tlsReply struct {
@@ -50,16 +48,6 @@ func tlsGet(t *testing.T, port int, serverName, path string) tlsReply {
 	}
 }
 
-func freePort(t *testing.T) int {
-	t.Helper()
-
-	port, err := portalloc.AcquireEphemeral()
-	require.NoError(t, err)
-	t.Cleanup(func() { portalloc.ReleaseEphemeral(port) })
-
-	return port
-}
-
 func TestGatewayWithoutCertificateServesTLSOverHTTP2(t *testing.T) {
 	t.Parallel()
 
@@ -77,8 +65,9 @@ func TestGatewayWithoutCertificateServesTLSOverHTTP2(t *testing.T) {
 func TestTLSPortServesGateways(t *testing.T) {
 	t.Parallel()
 
-	port := freePort(t)
-	e := newEnv(t, envOpts{tlsPort: port})
+	e := newEnv(t, envOpts{tlsPort: -1})
+	port := e.handler.TLSPort
+	require.Positive(t, port)
 	gw := e.mkGateway(t, "tls-port")
 	e.mkDeployment(t, *gw.Id, "/p", `{"routes":[`+stock("/hi", `"GET"`, "on-tls-port")+`]}`)
 
