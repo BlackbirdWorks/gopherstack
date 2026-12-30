@@ -53,9 +53,17 @@ func enableDockerEngine(ctx *service.AppContext, backend *InMemoryBackend, st Se
 		caDir = cc.GetDSQLCADir()
 	}
 
-	err = backend.EnableDockerEngine(DockerConfig{
-		Runtime: er, Ports: ctx.PortAlloc, Logger: ctx.Logger, Image: st.EngineImage, CADir: caDir,
-	})
+	cfg := DockerConfig{Runtime: er, Ports: ctx.PortAlloc, Logger: ctx.Logger, Image: st.EngineImage, CADir: caDir}
+
+	if vr, isVol := rt.(container.VolumeRuntime); isVol && caDir != "" {
+		if key, kerr := loadEngineKey(caDir); kerr == nil {
+			cfg.Volumes, cfg.SecretKey = vr, key
+		} else {
+			ctx.Logger.Warn("DSQL: engine key unavailable; cluster data stays ephemeral", "error", kerr)
+		}
+	}
+
+	err = backend.EnableDockerEngine(cfg)
 	if err != nil {
 		ctx.Logger.Warn("DSQL: docker engine unavailable; clusters stay control-plane only", "error", err)
 	}

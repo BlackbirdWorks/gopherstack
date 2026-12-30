@@ -43,6 +43,45 @@ func (a *RoleAuthorizer) AuthorizeRole(servicePrincipal, roleArn, action, resour
 		}
 	}
 
+	return a.authorizeIdentity(roleArn, action, resource)
+}
+
+var _ roleauth.ChainAuthorizer = (*RoleAuthorizer)(nil)
+
+// AuthorizeRoleChain implements roleauth.ChainAuthorizer: each hop needs sts:AssumeRole on the next role from
+// the previous role's policies and a trust policy on the next role that names the previous role.
+func (a *RoleAuthorizer) AuthorizeRoleChain(servicePrincipal string, roleArns []string, action, resource string) error {
+	if len(roleArns) == 0 {
+		return nil
+	}
+
+	if a.trust != nil {
+		if err := a.trust.CheckServiceRoleTrust(servicePrincipal, roleArns[0]); err != nil {
+			return fmt.Errorf("%w: %w", roleauth.ErrNotAssumable, err)
+		}
+	}
+
+	for i := 1; i < len(roleArns); i++ {
+		next, err := a.backend.GetRoleByArn(roleArns[i])
+		if err != nil {
+			return fmt.Errorf("%w: %w", roleauth.ErrNotAssumable, err)
+		}
+
+		cc := ConditionContext{PrincipalARN: roleArns[i-1], PrincipalAccount: arnAccount(roleArns[i-1])}
+		if !EvaluateAssumeRoleTrustPolicy(next.AssumeRolePolicyDocument, roleArns[i-1], "", false, cc) {
+			return fmt.Errorf("%w: %s is not trusted by the trust policy of %s",
+				roleauth.ErrNotAssumable, roleArns[i-1], roleArns[i])
+		}
+
+		if err = a.authorizeIdentity(roleArns[i-1], "sts:AssumeRole", roleArns[i]); err != nil {
+			return err
+		}
+	}
+
+	return a.authorizeIdentity(roleArns[len(roleArns)-1], action, resource)
+}
+
+func (a *RoleAuthorizer) authorizeIdentity(roleArn, action, resource string) error {
 	role, err := a.backend.GetRoleByArn(roleArn)
 	if err != nil {
 		return fmt.Errorf("%w: %w", roleauth.ErrNotAssumable, err)

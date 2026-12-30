@@ -3,7 +3,6 @@ package dsql
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -17,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgproto3"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
+	"github.com/blackbirdworks/gopherstack/pkgs/pgfront"
 )
 
 const (
@@ -38,21 +38,9 @@ const (
 )
 
 var (
-	errUnsupportedStartup = errors.New("unsupported startup message")
-	errInvalidFrame       = errors.New("invalid frame length")
-	errFrameTooLarge      = errors.New("frame too large")
+	errInvalidFrame  = errors.New("invalid frame length")
+	errFrameTooLarge = errors.New("frame too large")
 )
-
-type clientConn struct {
-	net.Conn
-	backend *pgproto3.Backend
-	tls     bool
-}
-
-func (c *clientConn) fatal(code, msg string) {
-	c.backend.Send(&pgproto3.ErrorResponse{Severity: pgFatal, SeverityUnlocalized: pgFatal, Code: code, Message: msg})
-	_ = c.backend.Flush()
-}
 
 func (i *dockerInstance) acceptLoop() {
 	for {
@@ -79,7 +67,7 @@ func (i *dockerInstance) serve(raw net.Conn) {
 
 	_ = raw.SetDeadline(time.Now().Add(proxyHandshakeTimeout))
 
-	c, start, err := i.startup(raw)
+	c, start, err := pgfront.Accept(raw, i.tlsCfg, i.forwardCancel)
 	if err != nil {
 		return
 	}
@@ -98,63 +86,9 @@ func (i *dockerInstance) serve(raw net.Conn) {
 	pump(c.Conn, up, connLifetime{max: connMaxDuration, now: i.l.cfg.Now})
 }
 
-func (i *dockerInstance) startup(conn net.Conn) (*clientConn, *pgproto3.StartupMessage, error) {
-	c := &clientConn{Conn: conn, backend: pgproto3.NewBackend(conn, conn)}
-
-	for {
-		msg, err := c.backend.ReceiveStartupMessage()
-		if err != nil {
-			return nil, nil, fmt.Errorf("startup: %w", err)
-		}
-
-		switch m := msg.(type) {
-		case *pgproto3.SSLRequest:
-			if c, err = i.negotiateSSL(c); err != nil {
-				return nil, nil, err
-			}
-		case *pgproto3.GSSEncRequest:
-			if _, err = conn.Write([]byte{'N'}); err != nil {
-				return nil, nil, fmt.Errorf("gss refuse: %w", err)
-			}
-		case *pgproto3.StartupMessage:
-			return c, m, nil
-		case *pgproto3.CancelRequest:
-			i.forwardCancel(m)
-
-			return nil, nil, io.EOF
-		default:
-			return nil, nil, errUnsupportedStartup
-		}
-	}
-}
-
-func (i *dockerInstance) negotiateSSL(c *clientConn) (*clientConn, error) {
-	if _, err := c.Conn.Write([]byte{'S'}); err != nil {
-		return nil, fmt.Errorf("ssl accept: %w", err)
-	}
-
-	tc := tls.Server(c.Conn, i.tlsCfg)
-	if err := tc.HandshakeContext(context.Background()); err != nil {
-		return nil, fmt.Errorf("tls handshake: %w", err)
-	}
-
-	return &clientConn{Conn: tc, backend: pgproto3.NewBackend(tc, tc), tls: true}, nil
-}
-
 func (i *dockerInstance) forwardCancel(m *pgproto3.CancelRequest) {
 	h, p := i.srv.Endpoint()
-
-	conn, err := (&net.Dialer{Timeout: proxyUpstreamTimeout}).DialContext(context.Background(), "tcp",
-		net.JoinHostPort(h, strconv.Itoa(p)))
-	if err != nil {
-		return
-	}
-
-	defer func() { _ = conn.Close() }()
-
-	if buf, eerr := m.Encode(nil); eerr == nil {
-		_, _ = conn.Write(buf)
-	}
+	pgfront.ForwardCancel(net.JoinHostPort(h, strconv.Itoa(p)), m)
 }
 
 type upstreamLogin struct {
@@ -163,11 +97,11 @@ type upstreamLogin struct {
 }
 
 // authenticate completes the client handshake and returns the authenticated upstream connection.
-func (i *dockerInstance) authenticate(c *clientConn, start *pgproto3.StartupMessage) (net.Conn, bool) {
+func (i *dockerInstance) authenticate(c *pgfront.Conn, start *pgproto3.StartupMessage) (net.Conn, bool) {
 	user := start.Parameters["user"]
 
-	if !c.tls {
-		c.fatal(pgAuthFailedCode, "SSL/TLS connection is required")
+	if !c.TLS {
+		c.Fatal(pgAuthFailedCode, "SSL/TLS connection is required")
 
 		return nil, false
 	}
@@ -178,12 +112,12 @@ func (i *dockerInstance) authenticate(c *clientConn, start *pgproto3.StartupMess
 	}
 
 	if db != dataPlaneDB {
-		c.fatal(pgNoDatabaseCode, fmt.Sprintf("database %q does not exist", db))
+		c.Fatal(pgNoDatabaseCode, fmt.Sprintf("database %q does not exist", db))
 
 		return nil, false
 	}
 
-	pw, ok := i.requestPassword(c)
+	pw, ok := c.RequestPassword()
 	if !ok {
 		return nil, false
 	}
@@ -198,39 +132,13 @@ func (i *dockerInstance) authenticate(c *clientConn, start *pgproto3.StartupMess
 		return nil, false
 	}
 
-	if !completeStartup(c, hj) {
+	if !c.CompleteStartup(hj) {
 		_ = up.Close()
 
 		return nil, false
 	}
 
 	return up, true
-}
-
-func (i *dockerInstance) requestPassword(c *clientConn) (string, bool) {
-	c.backend.Send(&pgproto3.AuthenticationCleartextPassword{})
-
-	if err := c.backend.Flush(); err != nil {
-		return "", false
-	}
-
-	if err := c.backend.SetAuthType(pgproto3.AuthTypeCleartextPassword); err != nil {
-		return "", false
-	}
-
-	msg, err := c.backend.Receive()
-	if err != nil {
-		return "", false
-	}
-
-	pw, ok := msg.(*pgproto3.PasswordMessage)
-	if !ok {
-		c.fatal(pgAuthFailedCode, "expected password response")
-
-		return "", false
-	}
-
-	return pw.Password, true
 }
 
 // loginFailureMessage uses the texts of the Aurora DSQL troubleshooting page (authentication errors).
@@ -247,11 +155,11 @@ func loginFailureMessage(err error, user string) string {
 	return fmt.Sprintf("IAM authentication failed for user %q", user)
 }
 
-func (i *dockerInstance) verify(c *clientConn, user, password string) (upstreamLogin, bool) {
+func (i *dockerInstance) verify(c *pgfront.Conn, user, password string) (upstreamLogin, bool) {
 	deny := func(err error) (upstreamLogin, bool) {
 		logger.Load(context.Background()).Info("dsql: IAM authentication refused", "cluster", i.ref.ID,
 			"user", user, "error", err)
-		c.fatal(pgPasswordFailedCode, loginFailureMessage(err, user))
+		c.Fatal(pgPasswordFailedCode, loginFailureMessage(err, user))
 
 		return upstreamLogin{}, false
 	}
@@ -274,7 +182,9 @@ func (i *dockerInstance) verify(c *clientConn, user, password string) (upstreamL
 	}
 
 	ip, _, _ := net.SplitHostPort(c.RemoteAddr().String())
-	target := authTarget{endpoint: i.ref.Endpoint, region: i.ref.Region, arn: i.ref.ARN, port: i.port}
+	target := authTarget{
+		endpoint: i.ref.Endpoint, region: i.ref.Region, arn: i.ref.ARN, port: i.port, policy: i.l.cfg.Policy(i.ref.ID),
+	}
 
 	sess, err := authenticateToken(*cfg, target, user, password, ip, i.l.cfg.Now(), granted)
 	if err != nil {
@@ -289,7 +199,7 @@ func (i *dockerInstance) verify(c *clientConn, user, password string) (upstreamL
 }
 
 func (i *dockerInstance) dialUpstream(
-	c *clientConn, login upstreamLogin, start *pgproto3.StartupMessage,
+	c *pgfront.Conn, login upstreamLogin, start *pgproto3.StartupMessage,
 ) (net.Conn, *pgconn.HijackedConn, bool) {
 	h, p := i.srv.Endpoint()
 	u := url.URL{
@@ -299,7 +209,7 @@ func (i *dockerInstance) dialUpstream(
 
 	cfg, err := pgconn.ParseConfig(u.String())
 	if err != nil {
-		c.fatal(pgConnFailureCode, "invalid connection parameters")
+		c.Fatal(pgConnFailureCode, "invalid connection parameters")
 
 		return nil, nil, false
 	}
@@ -317,7 +227,7 @@ func (i *dockerInstance) dialUpstream(
 
 	pc, err := pgconn.ConnectConfig(ctx, cfg)
 	if err != nil {
-		c.fatal(pgConnFailureCode, "could not connect to the database")
+		c.Fatal(pgConnFailureCode, "could not connect to the database")
 
 		return nil, nil, false
 	}
@@ -331,25 +241,12 @@ func (i *dockerInstance) dialUpstream(
 	if err != nil {
 		_ = pc.Close(ctx)
 
-		c.fatal(pgConnFailureCode, "upstream connection unavailable")
+		c.Fatal(pgConnFailureCode, "upstream connection unavailable")
 
 		return nil, nil, false
 	}
 
 	return hj.Conn, hj, true
-}
-
-func completeStartup(c *clientConn, hj *pgconn.HijackedConn) bool {
-	c.backend.Send(&pgproto3.AuthenticationOk{})
-
-	for k, v := range hj.ParameterStatuses {
-		c.backend.Send(&pgproto3.ParameterStatus{Name: k, Value: v})
-	}
-
-	c.backend.Send(&pgproto3.BackendKeyData{ProcessID: hj.PID, SecretKey: hj.SecretKey})
-	c.backend.Send(&pgproto3.ReadyForQuery{TxStatus: hj.TxStatus})
-
-	return c.backend.Flush() == nil
 }
 
 // connLifetime caps a client connection's age on an injectable clock.

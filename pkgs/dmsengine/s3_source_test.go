@@ -1,6 +1,7 @@
 package dmsengine_test
 
 import (
+	"bytes"
 	"context"
 	"testing"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/dmsengine"
+	"github.com/blackbirdworks/gopherstack/pkgs/parquetio"
 )
 
 const employeeDefinition = `{
@@ -217,11 +219,6 @@ func TestS3SourceOpenErrors(t *testing.T) {
 			ep:    dmsengine.EndpointConfig{Engine: "s3", S3Settings: `{"BucketName":"b"}`},
 			store: &memObjects{},
 		},
-		{name: "parquet", ep: dmsengine.EndpointConfig{
-			Engine:                  "s3",
-			S3Settings:              `{"BucketName":"b","DataFormat":"parquet"}`,
-			ExternalTableDefinition: employeeDefinition,
-		}, store: &memObjects{}},
 		{name: "bad type", ep: dmsengine.EndpointConfig{
 			Engine:     "s3",
 			S3Settings: `{"BucketName":"b"}`,
@@ -304,4 +301,63 @@ func TestApplySecret(t *testing.T) {
 			assert.Equal(t, tt.want, ep)
 		})
 	}
+}
+
+func parquetObject(t *testing.T, cols []parquetio.Column, rows [][]any) string {
+	t.Helper()
+
+	var buf bytes.Buffer
+	require.NoError(t, parquetio.Write(&buf, cols, rows, ""))
+
+	return buf.String()
+}
+
+func TestS3SourceParquetFiles(t *testing.T) {
+	t.Parallel()
+
+	cols := []parquetio.Column{
+		{Name: "Id", Type: "bigint"}, {Name: "LastName", Type: "string"},
+		{Name: "HireDate", Type: "string"}, {Name: "Rate", Type: "string"},
+	}
+
+	objs := &memObjects{objs: map[string]string{
+		"b/hr/employee/LOAD001.parquet": parquetObject(t, cols, [][]any{
+			{int64(101), "Smith", "2014-06-04 10:00:00", "12.50"}, {int64(102), nil, "2015-10-08 00:00:00", "7"},
+		}),
+		"b/hr/employee/LOAD002.csv": "999,ignored,2014-06-04 10:00:00,1\n",
+	}}
+	src := openS3Source(t, objs, `{"BucketName":"b","DataFormat":"parquet","CdcPath":"chg"}`)
+
+	err := src.Stream(t.Context(), dmsengine.StreamStart{}, nil, func(dmsengine.Change) error { return nil })
+	require.ErrorIs(t, err, dmsengine.ErrS3Source)
+
+	tables, err := src.Tables(t.Context())
+	require.NoError(t, err)
+
+	var got []dmsengine.Row
+
+	require.NoError(t, src.Scan(t.Context(), tables[0], func(r dmsengine.Row) error {
+		got = append(got, r)
+
+		return nil
+	}))
+	assert.Equal(t, []dmsengine.Row{
+		{"101", "Smith", "2014-06-04 10:00:00", "12.50"},
+		{"102", nil, "2015-10-08 00:00:00", "7"},
+	}, got)
+}
+
+func TestS3SourceParquetCorruptFile(t *testing.T) {
+	t.Parallel()
+
+	src := openS3Source(t, &memObjects{objs: map[string]string{"b/hr/employee/LOAD001.parquet": "not parquet"}},
+		`{"BucketName":"b","DataFormat":"parquet"}`)
+
+	tables, err := src.Tables(t.Context())
+	require.NoError(t, err)
+	require.ErrorIs(
+		t,
+		src.Scan(t.Context(), tables[0], func(dmsengine.Row) error { return nil }),
+		dmsengine.ErrS3Source,
+	)
 }

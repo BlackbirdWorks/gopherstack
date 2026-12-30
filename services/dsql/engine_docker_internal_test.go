@@ -300,6 +300,12 @@ func TestDockerDataPlane(t *testing.T) {
 				Scan(&status, &details))
 			assert.Equal(t, "failed", status)
 			assert.Equal(t, uniqueFailure, details)
+
+			var valid bool
+
+			require.NoError(t, conn.QueryRow(ctx,
+				"SELECT indisvalid FROM pg_index WHERE indexrelid = 'dup_items_v'::regclass").Scan(&valid))
+			assert.False(t, valid)
 		})
 
 		t.Run("unsupported statements", func(t *testing.T) {
@@ -590,4 +596,75 @@ func TestDockerDataPlane(t *testing.T) {
 		_, _, ok := dp.b.ConnectAddr(dp.c.Identifier)
 		assert.False(t, ok)
 	})
+}
+
+func TestDockerDataSurvivesRestart(t *testing.T) {
+	t.Parallel()
+
+	rt := dockerRuntime(t)
+
+	vr, ok := rt.(container.VolumeRuntime)
+	if !ok {
+		t.Skip("container runtime has no named volumes")
+	}
+
+	cfg := DockerConfig{Runtime: rt, Volumes: vr, SecretKey: []byte("0123456789abcdef0123456789abcdef")}
+	start := func() *InMemoryBackend {
+		b := NewInMemoryBackend()
+		require.NoError(t, b.EnableDockerEngine(cfg))
+
+		return b
+	}
+
+	b1 := start()
+	c, err := b1.CreateCluster(testAccount, testRegion, CreateClusterInput{})
+	require.NoError(t, err)
+
+	active := func(b *InMemoryBackend) bool {
+		got, gerr := b.GetCluster(c.Identifier)
+
+		return gerr == nil && got.Status == statusActive
+	}
+
+	require.Eventually(t, func() bool { return active(b1) }, dockerEngineWait, 500*time.Millisecond)
+
+	adminExec := func(b *InMemoryBackend, sql string) error {
+		b.mu.RLock("test")
+		inst, isDocker := b.engine.units[c.Identifier].inst.(*dockerInstance)
+		b.mu.RUnlock()
+		require.True(t, isDocker)
+
+		conn, cerr := inst.connect(t.Context(), adminRole, inst.adminPW)
+		require.NoError(t, cerr)
+
+		defer conn.Close(context.WithoutCancel(t.Context()))
+
+		_, cerr = conn.Exec(t.Context(), sql)
+
+		return cerr
+	}
+
+	require.NoError(t, adminExec(b1, "CREATE TABLE keep_me (id int PRIMARY KEY)"))
+	require.NoError(t, adminExec(b1, "INSERT INTO keep_me VALUES (7)"))
+
+	snap := b1.Snapshot(t.Context())
+	b1.Close()
+
+	b2 := start()
+	t.Cleanup(b2.Close)
+	require.NoError(t, b2.Restore(t.Context(), snap))
+	require.Eventually(t, func() bool { return active(b2) }, dockerEngineWait, 500*time.Millisecond)
+
+	require.ErrorContains(t, adminExec(b2, "INSERT INTO keep_me VALUES (7)"), "duplicate key")
+
+	_, err = b2.DeleteCluster(c.Identifier)
+	require.NoError(t, err)
+
+	volume := "dsql-data-" + c.Identifier
+	require.Eventually(t, func() bool {
+		out, verr := exec.CommandContext(
+			t.Context(), "docker", "volume", "ls", "-q", "--filter", "name="+volume).Output()
+
+		return verr == nil && strings.TrimSpace(string(out)) == ""
+	}, dockerEngineWait, 500*time.Millisecond)
 }

@@ -157,6 +157,8 @@ type TargetTable struct {
 	SourceFamily   Family
 	KeyUnique      bool
 	HasBeforeImage bool
+	// DeferKey asks a SQL target to leave the key off CREATE TABLE and add it in EndLoad.
+	DeferKey bool
 }
 
 // Key is "schema.table" on the target.

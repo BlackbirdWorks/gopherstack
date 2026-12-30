@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
+	"github.com/blackbirdworks/gopherstack/pkgs/parquetio"
 )
 
 // Errors reported by the S3 source.
@@ -22,7 +23,7 @@ var (
 	errS3SourceBucket  = fmt.Errorf("%w: S3Settings.BucketName is required", ErrS3Source)
 	errS3SourceDef     = fmt.Errorf("%w: an ExternalTableDefinition is required", ErrS3Source)
 	errS3SourceCDCPath = fmt.Errorf("%w: S3Settings.CdcPath is required to capture changes", ErrS3Source)
-	errS3SourceParquet = fmt.Errorf("%w: Parquet source files are not supported", ErrS3Source)
+	errS3SourceCDCFmt  = fmt.Errorf("%w: change files must be CSV; Parquet is read for full load only", ErrS3Source)
 	errS3SourceDelim   = fmt.Errorf("%w: CsvDelimiter must be a single character", ErrS3Source)
 	errS3SourceNoStore = fmt.Errorf("%w: %w: S3", ErrS3Source, ErrNotConfigured)
 )
@@ -30,6 +31,7 @@ var (
 const (
 	s3SourceLoadPrefix  = "load"
 	s3SourceCSVSuffix   = ".csv"
+	s3SourceParquetExt  = ".parquet"
 	s3SourceMinCDCCells = 3
 )
 
@@ -95,13 +97,14 @@ type s3SourceOptions struct {
 }
 
 type s3Source struct {
-	store  ObjectStore
-	paths  map[string]string
-	dates  map[string][]string
-	opts   s3SourceOptions
-	tables []Table
-	poll   time.Duration
-	delim  rune
+	store   ObjectStore
+	paths   map[string]string
+	dates   map[string][]string
+	opts    s3SourceOptions
+	tables  []Table
+	poll    time.Duration
+	delim   rune
+	parquet bool
 }
 
 func newS3Source(ep EndpointConfig, store ObjectStore) (Source, error) {
@@ -120,12 +123,15 @@ func newS3Source(ep EndpointConfig, store ObjectStore) (Source, error) {
 		return nil, errS3SourceBucket
 	}
 
-	if strings.EqualFold(o.DataFormat, "parquet") {
-		return nil, errS3SourceParquet
+	s := &s3Source{
+		store:   store,
+		opts:    o,
+		parquet: strings.EqualFold(o.DataFormat, "parquet"),
+		poll:    ep.PollInterval,
+		delim:   ',',
+		paths:   map[string]string{},
+		dates:   map[string][]string{},
 	}
-
-	s := &s3Source{store: store, opts: o, poll: ep.PollInterval, delim: ',', paths: map[string]string{},
-		dates: map[string][]string{}}
 
 	if o.CsvDelimiter != "" {
 		rs := []rune(o.CsvDelimiter)
@@ -267,7 +273,7 @@ func (s *s3Source) Scan(ctx context.Context, t Table, fn func(Row) error) error 
 	for _, k := range keys {
 		base := strings.ToLower(strings.TrimPrefix(k, dir))
 		if strings.Contains(base, "/") || !strings.HasPrefix(base, s3SourceLoadPrefix) ||
-			!strings.HasSuffix(base, s3SourceCSVSuffix) {
+			!strings.HasSuffix(base, s.fileSuffix()) {
 			continue
 		}
 
@@ -297,6 +303,10 @@ func (s *s3Source) records(ctx context.Context, key string) ([][]string, error) 
 		return nil, err
 	}
 
+	if s.parquet {
+		return s.parquetRecords(key, body)
+	}
+
 	if rd := s.opts.CsvRowDelimiter; rd != "" && rd != "\n" && rd != "\r\n" {
 		body = bytes.ReplaceAll(body, []byte(rd), []byte("\n"))
 	}
@@ -320,6 +330,67 @@ func (s *s3Source) records(ctx context.Context, key string) ([][]string, error) 
 	}
 
 	return out[min(s.opts.IgnoreHeaderRows, len(out)):], nil
+}
+
+const parquetNull = "\x00"
+
+func (s *s3Source) nullMarker() string {
+	if s.parquet {
+		return parquetNull
+	}
+
+	return s.opts.CsvNullValue
+}
+
+func (s *s3Source) fileSuffix() string {
+	if s.parquet {
+		return s3SourceParquetExt
+	}
+
+	return s3SourceCSVSuffix
+}
+
+// parquetRecords reads every column of a Parquet file as text, nulls as the CSV null marker.
+func (s *s3Source) parquetRecords(key string, body []byte) ([][]string, error) {
+	f, err := parquetio.Open(body)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %w", ErrS3Source, key, err)
+	}
+
+	var out [][]string
+
+	err = f.ForEach(f.Columns(), func(vals []any) error {
+		rec := make([]string, len(vals))
+
+		for i, v := range vals {
+			rec[i] = parquetNull
+			if v != nil {
+				rec[i] = parquetText(v)
+			}
+		}
+
+		out = append(out, rec)
+
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %w", ErrS3Source, key, err)
+	}
+
+	return out, nil
+}
+
+func parquetText(v any) string {
+	switch x := v.(type) {
+	case string:
+		return x
+	case float64:
+		return strconv.FormatFloat(x, 'g', -1, 64)
+	case bool:
+		return strconv.FormatBool(x)
+	default:
+		return fmt.Sprint(v)
+	}
 }
 
 func isInsertOp(s string) bool {
@@ -350,7 +421,7 @@ func (s *s3Source) row(t Table, rec []string) (Row, error) {
 
 	for i, f := range rec {
 		switch {
-		case f == s.opts.CsvNullValue:
+		case f == s.nullMarker():
 			row[i] = nil
 		case t.Columns[i].Kind == KindBytes:
 			row[i] = []byte(f)
@@ -407,6 +478,10 @@ func (s *s3Source) Stream(
 ) error {
 	if s.opts.CdcPath == "" {
 		return errS3SourceCDCPath
+	}
+
+	if s.parquet {
+		return errS3SourceCDCFmt
 	}
 
 	last := start.Position

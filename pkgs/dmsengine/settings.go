@@ -17,6 +17,8 @@ type TaskSettings struct {
 	PrepMode     PrepMode
 	TargetSchema string
 	CommitRate   int
+	// CreatePkAfterFullLoad adds the primary key or unique index once a table's full load completes.
+	CreatePkAfterFullLoad bool
 }
 
 // ParseTaskSettings reads ReplicationTaskSettings JSON; empty input yields the defaults.
@@ -33,6 +35,7 @@ func ParseTaskSettings(doc string) (TaskSettings, error) {
 		FullLoadSettings struct {
 			TargetTablePrepMode string `json:"TargetTablePrepMode"`
 			CommitRate          int    `json:"CommitRate"`
+			CreatePkAfterLoad   bool   `json:"CreatePkAfterFullLoad"`
 		} `json:"FullLoadSettings"`
 	}
 
@@ -41,6 +44,7 @@ func ParseTaskSettings(doc string) (TaskSettings, error) {
 	}
 
 	ts.TargetSchema = raw.TargetMetadata.TargetSchema
+	ts.CreatePkAfterFullLoad = raw.FullLoadSettings.CreatePkAfterLoad
 
 	if raw.FullLoadSettings.CommitRate > 0 {
 		ts.CommitRate = raw.FullLoadSettings.CommitRate

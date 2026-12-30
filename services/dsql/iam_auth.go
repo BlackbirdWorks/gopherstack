@@ -310,21 +310,32 @@ func (p *authPrincipal) grantARN() string {
 	return "arn:" + parts[1] + ":iam::" + parts[4] + ":role/" + role
 }
 
-func (p *authPrincipal) allows(action, resourceARN, region, sourceIP string) bool {
+func (p *authPrincipal) allows(action, resourceARN, region, sourceIP, resourcePolicy string) bool {
 	cc := iam.ConditionContext{
 		PrincipalARN: p.arn, PrincipalAccount: p.account, RequestedRegion: region,
 		SourceIP: sourceIP, SecureTransport: "true",
 	}
 
-	if iam.EvaluatePolicies(p.policies, action, resourceARN, cc) != iam.EvalAllow {
+	identity := iam.EvaluatePolicies(p.policies, action, resourceARN, cc)
+	if identity == iam.EvalAllow && p.boundary != "" &&
+		iam.EvaluatePolicies([]string{p.boundary}, action, resourceARN, cc) != iam.EvalAllow {
+		identity = iam.EvalImplicitDeny
+	}
+
+	resource := iam.EvalImplicitDeny
+	if resourcePolicy != "" {
+		resource = iam.EvaluateResourcePolicy(resourcePolicy, action, resourceARN, cc)
+	}
+
+	if identity == iam.EvalExplicitDeny || resource == iam.EvalExplicitDeny {
 		return false
 	}
 
-	if p.boundary == "" {
-		return true
+	if acct, err := awsarn.Parse(resourceARN); err == nil && p.account != "" && acct.AccountID != p.account {
+		return identity == iam.EvalAllow && resource == iam.EvalAllow
 	}
 
-	return iam.EvaluatePolicies([]string{p.boundary}, action, resourceARN, cc) == iam.EvalAllow
+	return identity == iam.EvalAllow || resource == iam.EvalAllow
 }
 
 // authTarget is the cluster a token is presented to.
@@ -332,6 +343,7 @@ type authTarget struct {
 	endpoint string
 	region   string
 	arn      string
+	policy   string
 	port     int
 }
 
@@ -392,7 +404,7 @@ func authenticateToken(
 		return nil, err
 	}
 
-	if cfg.Enforce && !p.allows("dsql:"+t.action, target.arn, target.region, sourceIP) {
+	if cfg.Enforce && !p.allows("dsql:"+t.action, target.arn, target.region, sourceIP, target.policy) {
 		return nil, errTokenDenied
 	}
 

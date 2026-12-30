@@ -1,8 +1,10 @@
 package redisengine
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"strings"
@@ -14,6 +16,9 @@ import (
 // UserAccess is one ACL user: the AUTH password and the Redis ACL rule string (for example
 // "on ~app:* &* +@read") enforced on that user's connections.
 type UserAccess struct {
+	// VerifyToken, when set, authenticates the user by calling it with the AUTH password instead of comparing
+	// Password; the engine swaps in a private secret so the server's own AUTH accepts the login.
+	VerifyToken  func(token string) bool
 	Name         string
 	Password     string
 	AccessString string
@@ -35,6 +40,7 @@ type keyPattern struct {
 }
 
 type userRules struct {
+	verify   func(token string) bool
 	password string
 	rules    []aclRule
 	keys     []keyPattern
@@ -65,8 +71,8 @@ func (e *Engine) SetUserAccess(users []UserAccess) error {
 	}
 
 	if len(users) == 0 {
-		e.Mini.Server().SetPreHook(nil)
 		e.guard = nil
+		e.installHook()
 
 		return nil
 	}
@@ -80,12 +86,24 @@ func (e *Engine) SetUserAccess(users []UserAccess) error {
 		}
 
 		r.password = u.Password
+
+		if u.VerifyToken != nil {
+			secret, serr := randomSecret()
+			if serr != nil {
+				return fmt.Errorf("user %q: %w", u.Name, serr)
+			}
+
+			r.password = secret
+			r.verify = u.VerifyToken
+			e.Mini.RequireUserAuth(u.Name, secret)
+		}
+
 		parsed[u.Name] = r
 	}
 
 	if e.guard == nil {
 		e.guard = &aclGuard{peers: map[*server.Peer]string{}}
-		e.Mini.Server().SetPreHook(e.guard.hook)
+		e.installHook()
 	}
 
 	e.guard.mu.Lock()
@@ -93,6 +111,15 @@ func (e *Engine) SetUserAccess(users []UserAccess) error {
 	e.guard.mu.Unlock()
 
 	return nil
+}
+
+func randomSecret() (string, error) {
+	b := make([]byte, secretBytes)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("generate engine secret: %w", err)
+	}
+
+	return hex.EncodeToString(b), nil
 }
 
 func parseAccessString(s string) (*userRules, error) {
@@ -305,32 +332,34 @@ func (g *aclGuard) login(p *server.Peer, user string) {
 }
 
 const (
-	noAuth        = "NOAUTH Authentication required."
-	wrongPass     = "WRONGPASS invalid username-password pair or user is disabled."
-	authWithUser  = 2
-	escapeLen     = 2
-	sortLimitArgs = 2
+	noAuth          = "NOAUTH Authentication required."
+	wrongPass       = "WRONGPASS invalid username-password pair or user is disabled."
+	authWithUser    = 2
+	secretBytes     = 16
+	helloAuthOffset = 2
+	escapeLen       = 2
+	sortLimitArgs   = 2
 )
 
-// credentials extracts the AUTH/HELLO credentials of a command.
-func credentials(cmd string, args []string) (string, string, bool) {
+// credentials extracts the AUTH/HELLO credentials of a command and the index of the password in args.
+func credentials(cmd string, args []string) (string, string, int, bool) {
 	if cmd == "AUTH" {
 		switch len(args) {
 		case 1:
-			return defaultUser, args[0], true
+			return defaultUser, args[0], 0, true
 		case authWithUser:
-			return args[0], args[1], true
+			return args[0], args[1], 1, true
 		}
 
-		return "", "", false
+		return "", "", 0, false
 	}
 
 	i := slices.IndexFunc(args, func(a string) bool { return strings.EqualFold(a, "AUTH") })
 	if cmd != "HELLO" || i < 0 || len(args) < i+3 {
-		return "", "", false
+		return "", "", 0, false
 	}
 
-	return args[i+1], args[i+2], true
+	return args[i+1], args[i+2], i + helloAuthOffset, true
 }
 
 func (g *aclGuard) hook(p *server.Peer, cmd string, args ...string) bool {
@@ -338,8 +367,8 @@ func (g *aclGuard) hook(p *server.Peer, cmd string, args ...string) bool {
 		return false
 	}
 
-	if user, pass, ok := credentials(cmd, args); ok {
-		return g.authenticate(p, user, pass)
+	if user, pass, idx, ok := credentials(cmd, args); ok {
+		return g.authenticate(p, user, pass, args, idx)
 	}
 
 	if cmd == "QUIT" {
@@ -373,9 +402,22 @@ func (g *aclGuard) hook(p *server.Peer, cmd string, args ...string) bool {
 }
 
 // authenticate records the login when the credentials match; otherwise the server's own AUTH answers.
-func (g *aclGuard) authenticate(p *server.Peer, user, pass string) bool {
+func (g *aclGuard) authenticate(p *server.Peer, user, pass string, args []string, idx int) bool {
 	r := g.rulesFor(user)
 	if r == nil {
+		return false
+	}
+
+	if r.verify != nil {
+		if !r.on || !r.verify(pass) {
+			p.WriteError(wrongPass)
+
+			return true
+		}
+
+		args[idx] = r.password
+		g.login(p, user)
+
 		return false
 	}
 

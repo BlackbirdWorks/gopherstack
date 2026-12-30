@@ -94,7 +94,7 @@ func (t *sqlTarget) createSQL(tt TargetTable) string {
 		defs = append(defs, def)
 	}
 
-	if len(tt.PK) > 0 {
+	if len(tt.PK) > 0 && !tt.DeferKey {
 		defs = append(defs, t.keyDef(tt))
 	}
 
@@ -153,7 +153,19 @@ func (t *sqlTarget) Prepare(ctx context.Context, tt TargetTable, mode PrepMode) 
 	return nil
 }
 
-func (t *sqlTarget) EndLoad(context.Context, TargetTable) error { return nil }
+func (t *sqlTarget) EndLoad(ctx context.Context, tt TargetTable) error {
+	if !tt.DeferKey || len(tt.PK) == 0 {
+		return nil
+	}
+
+	_, err := t.db.ExecContext(ctx, t.addKeySQL(tt))
+
+	return err
+}
+
+func (t *sqlTarget) addKeySQL(tt TargetTable) string {
+	return stmt("ALTER TABLE ", t.qualified(tt), " ADD ", t.keyDef(tt))
+}
 
 func (t *sqlTarget) Load(ctx context.Context, tt TargetTable, rows []Row) error {
 	if len(rows) == 0 || len(tt.Columns) == 0 {

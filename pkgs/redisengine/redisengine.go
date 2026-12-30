@@ -27,6 +27,7 @@ type Engine struct {
 	auth          string
 	tuner         *tuner
 	guard         *aclGuard
+	topology      *topology
 	Host          string
 	Port          int
 	AllocatedPort int

@@ -156,8 +156,8 @@ Each service links to a page with its audited operations and known gaps, generat
 | [DynamoDB](services/dynamodb/README.md) | A | — | 15 families; 3 structural gaps; 2 deferred |
 | [DynamoDB Streams](services/dynamodbstreams/README.md) | A | 4 | clean |
 | [ElastiCache](services/elasticache/README.md) | A | 77 | 4 structural gaps; 1 deferred |
-| [MemoryDB](services/memorydb/README.md) | A | 45 | 3 gaps; 2 structural gaps; 3 deferred |
-| [Neptune](services/neptune/README.md) | A | — | 13 families; 6 gaps; 2 structural gaps; 2 deferred |
+| [MemoryDB](services/memorydb/README.md) | A | 45 | 2 gaps; 2 structural gaps; 3 deferred |
+| [Neptune](services/neptune/README.md) | A | — | 13 families; 5 gaps; 2 structural gaps; 2 deferred |
 | [QLDB](services/qldb/README.md) | Removed | — | removed service |
 | [QLDB Session](services/qldbsession/README.md) | Removed | — | removed service |
 | [RDS](services/rds/README.md) | A | 52 | 3 gaps; 7 structural gaps |
@@ -492,7 +492,7 @@ Each service links to a page with its audited operations and known gaps, generat
 | [Connect](services/connect/README.md) | B | 397 | 9 gaps; 2 structural gaps |
 | [Cur](services/cur/README.md) | A | 7 | clean |
 | [Directconnect](services/directconnect/README.md) | A | 73 | 8 structural gaps; 1 deferred |
-| [Dsql](services/dsql/README.md) | A | 16 | 7 gaps; 2 structural gaps |
+| [Dsql](services/dsql/README.md) | A | 16 | 5 gaps; 2 structural gaps |
 | [Ecrpublic](services/ecrpublic/README.md) | A | 42 | 4 structural gaps |
 | [Globalaccelerator](services/globalaccelerator/README.md) | A | 56 | 2 structural gaps |
 | [Grafana](services/grafana/README.md) | A | 25 | 1 structural gap |

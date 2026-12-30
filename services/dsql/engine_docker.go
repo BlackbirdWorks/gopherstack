@@ -2,7 +2,9 @@ package dsql
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
 	"errors"
@@ -35,15 +37,21 @@ var errDataPlane = errors.New("dsql: data plane setup failed")
 // DockerConfig configures the docker data plane: one PostgreSQL container and one TLS proxy per cluster.
 type DockerConfig struct {
 	Runtime pgengine.Runtime
+	// Volumes and SecretKey together keep cluster data across restarts: each cluster gets a named volume and
+	// engine passwords derived from SecretKey. Nil Volumes or an empty key keeps data ephemeral.
+	Volumes container.VolumeRuntime
 	Ports   *portalloc.Allocator
 	Logger  *slog.Logger
 	// Auth returns the IAM wiring; nil refuses every connection.
 	Auth func() *IAMAuthConfig
+	// Policy returns the cluster resource policy document (empty when none); nil reads the backend's.
+	Policy func(clusterID string) string
 	// Now is the clock token expiry is checked against; nil means time.Now.
 	Now          func() time.Time
 	Image        string
 	Host         string
 	CADir        string
+	SecretKey    []byte
 	StartTimeout time.Duration
 }
 
@@ -67,12 +75,17 @@ func (b *InMemoryBackend) EnableDockerEngine(cfg DockerConfig) error {
 		cfg.Auth = b.iamAuthConfig
 	}
 
+	if cfg.Policy == nil {
+		cfg.Policy = b.clusterPolicyDocument
+	}
+
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
 
 	eng, err := pgengine.New(pgengine.Config{
 		Runtime:      cfg.Runtime,
+		Volumes:      cfg.Volumes,
 		Ports:        cfg.Ports,
 		Logger:       cfg.Logger,
 		Prefix:       enginePrefix,
@@ -133,9 +146,14 @@ func randomSecret() string {
 // Launch implements Launcher.
 func (l *dockerLauncher) Launch(ctx context.Context, ref ClusterRef) (Instance, error) {
 	rootPW, adminPW := randomSecret(), randomSecret()
+	persist := l.cfg.Volumes != nil && len(l.cfg.SecretKey) > 0
+
+	if persist {
+		rootPW, adminPW = l.derive("root", ref.ID), l.derive("admin", ref.ID)
+	}
 
 	srv, err := l.eng.Launch(ctx, pgengine.Spec{
-		ID: ref.ID, Image: l.cfg.Image, Password: rootPW, InitdbArgs: dsqlInitdbArgs,
+		ID: ref.ID, Image: l.cfg.Image, Password: rootPW, InitdbArgs: dsqlInitdbArgs, Persist: persist,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("dsql engine: %w", err)
@@ -149,6 +167,13 @@ func (l *dockerLauncher) Launch(ctx context.Context, ref ClusterRef) (Instance, 
 	}
 
 	return inst, nil
+}
+
+func (l *dockerLauncher) derive(purpose, id string) string {
+	m := hmac.New(sha256.New, l.cfg.SecretKey)
+	_, _ = m.Write([]byte(purpose + "|" + id))
+
+	return hex.EncodeToString(m.Sum(nil))
 }
 
 func (l *dockerLauncher) assemble(
@@ -203,14 +228,19 @@ type dockerInstance struct {
 func (i *dockerInstance) Addr() (string, int) { return i.l.cfg.Host, i.port }
 
 // Close implements Instance.
-func (i *dockerInstance) Close(ctx context.Context) {
+func (i *dockerInstance) Close(ctx context.Context) { i.shutdown(ctx, true) }
+
+// Retain stops the data plane but keeps the cluster's data volume.
+func (i *dockerInstance) Retain(ctx context.Context) { i.shutdown(ctx, false) }
+
+func (i *dockerInstance) shutdown(ctx context.Context, purge bool) {
 	i.once.Do(func() {
 		_ = i.ln.Close()
 
 		i.conns.closeAll()
 		i.cancel()
 		i.wg.Wait()
-		i.srv.Close(ctx, true)
+		i.srv.Close(ctx, purge)
 		portalloc.ReleaseTo(i.l.cfg.Ports, i.port)
 	})
 }

@@ -20,8 +20,9 @@ const (
 )
 
 var (
-	indexDDLRE   = regexp.MustCompile(`(?is)^\s*create\s+(unique\s+)?index\s`)
-	quotedPartRE = regexp.MustCompile(`'[^']*'|"[^"]*"`)
+	indexDDLRE      = regexp.MustCompile(`(?is)^\s*create\s+(unique\s+)?index\s`)
+	uniqueKeywordRE = regexp.MustCompile(`(?is)^\s*create\s+unique\s+index\s+`)
+	quotedPartRE    = regexp.MustCompile(`'[^']*'|"[^"]*"`)
 )
 
 // validIndexDDL admits exactly one CREATE [UNIQUE] INDEX statement. Backslash, dollar quoting and comments are
@@ -100,6 +101,10 @@ func (i *dockerInstance) buildIndex(ctx context.Context, status *pgx.Conn, j ind
 		state = "failed"
 	}
 
+	if details == uniqueFailure {
+		i.leaveInvalidIndex(ctx, status, j)
+	}
+
 	rctx := context.WithoutCancel(ctx)
 
 	if state == "completed" {
@@ -113,6 +118,25 @@ func (i *dockerInstance) buildIndex(ctx context.Context, status *pgx.Conn, j ind
 	const q = "UPDATE sys.gs_jobs SET status = $2, details = NULLIF($3, ''), update_time = now() WHERE job_id = $1"
 	if _, err := status.Exec(rctx, q, j.id, state, details); err != nil {
 		i.logWarn(ctx, "dsql: job result not recorded", "cluster", i.ref.ID, "job", j.id)
+	}
+}
+
+// leaveInvalidIndex mirrors a failed unique build: the index stays behind marked invalid, as DSQL leaves it.
+func (i *dockerInstance) leaveInvalidIndex(ctx context.Context, status *pgx.Conn, j indexJob) {
+	conn, err := i.roleConn(ctx, j.owner)
+	if err != nil {
+		return
+	}
+	defer conn.Close(context.WithoutCancel(ctx))
+
+	if _, err = conn.Exec(ctx, uniqueKeywordRE.ReplaceAllString(j.ddl, "CREATE INDEX ")); err != nil {
+		return
+	}
+
+	const q = `UPDATE pg_index SET indisvalid = false, indisunique = true
+		WHERE indexrelid = to_regclass((SELECT object_name FROM sys.gs_jobs WHERE job_id = $1))`
+	if _, err = status.Exec(context.WithoutCancel(ctx), q, j.id); err != nil {
+		i.logWarn(ctx, "dsql: invalid index not recorded", "cluster", i.ref.ID, "job", j.id)
 	}
 }
 

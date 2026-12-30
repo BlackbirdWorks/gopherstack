@@ -71,3 +71,16 @@ func (b *InMemoryBackend) DeleteClusterPolicy(identifier, expectedVersion string
 
 	return &p, nil
 }
+
+// clusterPolicyDocument returns the cluster's resource policy text, or "" when it has none.
+func (b *InMemoryBackend) clusterPolicyDocument(clusterID string) string {
+	b.mu.RLock("clusterPolicyDocument")
+	defer b.mu.RUnlock()
+
+	c, ok := b.clusters.Get(clusterID)
+	if !ok || c.Policy == nil {
+		return ""
+	}
+
+	return c.Policy.Policy
+}

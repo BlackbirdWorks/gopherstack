@@ -7327,6 +7327,7 @@ MemoryDB.Backend.arnToResource	map	nonempty
 MemoryDB.Backend.parameterGroups	map	nonempty
 MemoryDB.Backend.sgEnforcer.v	unsafe	nil
 MemoryDB.Backend.clock	func	nil
+MemoryDB.Backend.iamAuth	func	set
 Neptune	root	*neptune.Handler
 Neptune.Backend	iface	set *neptune.InMemoryBackend
 Neptune.Backend.subnets	iface	set ec2SubnetAdapter

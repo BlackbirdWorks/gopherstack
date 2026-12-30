@@ -105,8 +105,8 @@ func (f *feedFailure) result(uri string) feedResult {
 	return feedResult{status: f.status, errs: []loadError{{Code: errCodeS3Denied, Message: f.msg, File: uri}}}
 }
 
-// authorizeRole checks that Neptune (rds.amazonaws.com) can assume the first role and that the role at the end of
-// the chain may perform action on resource.
+// authorizeRole checks that Neptune (rds.amazonaws.com) can assume the first role, that each role may assume the
+// next, and that the role at the end of the chain may perform action on resource.
 func (rs *rdfService) authorizeRole(job *loadJob, action, resource string) *feedFailure {
 	var auth roleauth.Authorizer
 	if rs.roleAuth != nil {
@@ -117,13 +117,7 @@ func (rs *rdfService) authorizeRole(job *loadJob, action, resource string) *feed
 		return nil
 	}
 
-	var err error
-
-	if len(job.roles) == 1 {
-		err = auth.AuthorizeRole(roleauth.PrincipalRDS, job.roles[0], action, resource)
-	} else {
-		err = auth.AuthorizeRole(roleauth.PrincipalRDS, job.roles[0], "sts:AssumeRole", job.roles[1])
-	}
+	err := roleauth.AuthorizeChain(auth, roleauth.PrincipalRDS, job.roles, action, resource)
 
 	switch {
 	case err == nil:
@@ -157,7 +151,7 @@ func (rs *rdfService) fetchFeed(
 		}
 	}
 
-	if obj.kmsKey != "" && len(job.roles) == 1 {
+	if obj.kmsKey != "" {
 		if fail := rs.authorizeRole(job, "kms:Decrypt", obj.kmsKey); fail != nil {
 			return objectData{}, &feedFailure{status: loadFailed, msg: fail.msg}
 		}

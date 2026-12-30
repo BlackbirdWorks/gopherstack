@@ -9,16 +9,15 @@
 | --- | --- |
 | PARITY entries audited | 45 (43 ok, 2 partial) |
 | Feature families | 9 (9 ok) |
-| Known gaps | 3 |
+| Known gaps | 2 |
 | Structural gaps (can't be emulated) | 2 |
 | Deferred items | 3 |
 | Resource leaks | clean |
 
 ### Known gaps
 
-- Data plane (--memorydb-engine=embedded, default): one in-process miniredis per cluster; every shard and node endpoint reports that single host:port, plaintext only (TLSEnabled is reported but not terminated), and data is not slot-sharded, replicated or persisted (Restore restarts empty servers on new ports). CreateSnapshot, CopySnapshot and the final snapshot on DeleteCluster capture the keyspace (strings, hashes, lists, sets, sorted sets, streams, TTLs) in a private gzip/gob blob stored on the snapshot, and CreateCluster SnapshotName restores it; the blob is persisted with the snapshot, so large datasets grow the persisted state. A sharded embedded model needs one server per shard, slot-aware routing with MOVED replies and CLUSTER SLOTS/SHARDS answers, and a replication link for replicas; miniredis has no cluster mode and pkgs/redisengine provides none of these. The docker engine runs real Redis; see the docker entries below.
+- Data plane (--memorydb-engine=embedded, default): one in-process miniredis per cluster; every shard and node endpoint reports that single host:port, plaintext only (TLSEnabled is reported but not terminated), and data is not slot-sharded, replicated or persisted (Restore restarts empty servers on new ports). CreateSnapshot, CopySnapshot and the final snapshot on DeleteCluster capture the keyspace (strings, hashes, lists, sets, sorted sets, streams, TTLs) in a private gzip/gob blob stored on the snapshot, and CreateCluster SnapshotName restores it; the blob is persisted with the snapshot, so large datasets grow the persisted state. CLUSTER SLOTS, SHARDS, NODES and KEYSLOT answer for the configured shards and replicas (pkgs/redisengine/cluster.go, even 16384-slot split, every node reporting the one embedded host:port); a truly sharded model still needs one server per shard, slot-aware routing with MOVED replies and a replication link for replicas, which miniredis does not provide. The docker engine runs real Redis; see the docker entries below.
 - Docker engine (--memorydb-engine=docker): UpdateCluster ReplicaConfiguration adds and removes replica containers and FailoverShard promotes a replica (pkgs/redisdocker resize.go), but UpdateCluster ShardConfiguration does not migrate slots between containers (Group has no slot-migration step; the shard count changes only the reported topology) and node-type changes have no container resource to resize; IAM-auth users cannot log in (Redis cannot validate IAM tokens); restored (persisted) clusters relaunch empty containers; a snapshot taken in embedded mode restores only into a one-shard cluster; node endpoints report the advertised host (MEMORYDB_HOST, default 127.0.0.1) with distinct ports, and node TLS certificates cover that host, localhost and the cluster endpoint name.
-- Embedded-engine IAM-auth users cannot log in: the embedded server has no SigV4 token validator (IAM evaluation is out of scope); ACL/user changes re-sync running clusters only on UpdateACL, UpdateUser and UpdateCluster.
 
 ### Structural gaps
 

@@ -77,16 +77,16 @@ type TaskConfig struct {
 	Target        Target
 	Now           func() time.Time
 	OnProgress    func(Progress)
-	MigrationType string
-	CDCStart      string
 	CDCStop       string
+	CDCStart      string
+	MigrationType string
 	Resume        string
-	Settings      TaskSettings
 	Mappings      Mappings
-	PingBackoff   time.Duration
+	Settings      TaskSettings
 	SourceFamily  Family
 	// TargetFamily gates target-specific rules such as add-before-image-columns; FamilyOther skips the check.
 	TargetFamily Family
+	PingBackoff  time.Duration
 }
 
 type planned struct {
@@ -293,7 +293,10 @@ func (t *Task) copyTable(ctx context.Context, pl *planned, mode PrepMode, reload
 	})
 	t.notify()
 
-	if err := t.cfg.Target.Prepare(ctx, pl.target, mode); err != nil {
+	tt := pl.target
+	tt.DeferKey = t.cfg.Settings.CreatePkAfterFullLoad && mode == PrepDropAndCreate
+
+	if err := t.cfg.Target.Prepare(ctx, tt, mode); err != nil {
 		return fmt.Errorf("prepare target table %s: %w", pl.target.Key(), err)
 	}
 
@@ -303,7 +306,7 @@ func (t *Task) copyTable(ctx context.Context, pl *planned, mode PrepMode, reload
 			return nil
 		}
 
-		if err := t.cfg.Target.Load(ctx, pl.target, batch); err != nil {
+		if err := t.cfg.Target.Load(ctx, tt, batch); err != nil {
 			return err
 		}
 
@@ -330,7 +333,7 @@ func (t *Task) copyTable(ctx context.Context, pl *planned, mode PrepMode, reload
 	}
 
 	if err == nil {
-		err = t.cfg.Target.EndLoad(ctx, pl.target)
+		err = t.cfg.Target.EndLoad(ctx, tt)
 	}
 
 	if err != nil {

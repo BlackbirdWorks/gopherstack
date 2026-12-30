@@ -66,7 +66,7 @@ func (b *InMemoryBackend) Reset() {
 	b.mu.Lock("Reset")
 	defer b.mu.Unlock()
 
-	b.reapAllUnitsLocked()
+	b.reapAllUnitsLocked(nil)
 
 	b.registry.ResetAll()
 }
@@ -219,7 +219,7 @@ func (b *InMemoryBackend) resolveStreamLocked(clusterIdentifier, streamIdentifie
 
 // removeClusterLocked deletes a cluster and every stream it owns.
 func (b *InMemoryBackend) removeClusterLocked(identifier string) {
-	b.reapUnitLocked(identifier)
+	b.reapUnitLocked(identifier, false)
 	b.clusters.Delete(identifier)
 
 	for _, s := range b.streams.All() {

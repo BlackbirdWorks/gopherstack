@@ -88,7 +88,7 @@ func TestDockerDatabaseLimits(t *testing.T) {
 		},
 		{
 			name: "drop guard trigger", setup: []string{"CREATE TABLE lim_trg (id int PRIMARY KEY)"},
-			stmt: "DO $$ BEGIN DROP TRIGGER gs_dml_ins ON lim_trg; END $$",
+			stmt: "DO $$ BEGIN EXECUTE format('DROP TRIGGER %s ON lim_trg', 'gs_dml_ins'); END $$",
 			code: "0A000", msg: "DROP TRIGGER is not supported in Aurora DSQL",
 		},
 	}

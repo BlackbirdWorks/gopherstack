@@ -96,6 +96,8 @@ func (b *InMemoryBackend) syncAuthLocked(c *Cluster) {
 		return
 	}
 
+	defer c.engine.SetClusterTopology(c.Name, shardNodeCounts(c))
+
 	for _, name := range c.authUsers {
 		c.engine.Mini.RequireUserAuth(name, "")
 	}
@@ -117,6 +119,16 @@ func (b *InMemoryBackend) syncAuthLocked(c *Cluster) {
 
 	for _, userName := range acl.UserNames {
 		u, found := b.usersStore(region).Get(userName)
+		if found && u.AuthType == authTypeIAM {
+			iam := redisengine.UserAccess{
+				Name: u.Name, AccessString: enforceableAccess(c, u), VerifyToken: b.iamVerifier(c, u, region),
+			}
+			c.authUsers = append(c.authUsers, u.Name)
+			access = append(access, iam)
+
+			continue
+		}
+
 		if !found || len(u.Passwords) == 0 {
 			continue
 		}
@@ -131,6 +143,25 @@ func (b *InMemoryBackend) syncAuthLocked(c *Cluster) {
 
 	if err := c.engine.SetUserAccess(access); err != nil {
 		logger.Load(context.Background()).Warn("memorydb: access string not enforced", "cluster", c.Name, "error", err)
+	}
+}
+
+func shardNodeCounts(c *Cluster) []int {
+	counts := make([]int, max(int(c.NumShards), 1))
+	for i := range counts {
+		counts[i] = 1 + int(c.NumReplicasPerShard)
+	}
+
+	return counts
+}
+
+func (b *InMemoryBackend) iamVerifier(c *Cluster, u *User, region string) func(string) bool {
+	now := b.now
+	t := iamTarget{clusterARN: c.ARN, userARN: u.ARN, cluster: c.Name, user: u.Name, region: region}
+
+	return func(token string) bool {
+		return iamTokenValid(token, t.cluster, t.user, region, now()) &&
+			iamPrincipalAllowed(b.iamAuthConfig(), token, t)
 	}
 }
 
