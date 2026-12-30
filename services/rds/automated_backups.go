@@ -148,6 +148,7 @@ func matchesAllDBInstanceAutomatedBackupFilters(ab DBInstanceAutomatedBackup, fi
 // cluster. Callers must already hold b.mu for writing.
 func (b *InMemoryBackend) registerClusterAutomatedBackupLocked(cluster *DBCluster) *DBClusterAutomatedBackup {
 	backup := &DBClusterAutomatedBackup{
+		OwnerAccountID:        b.caller,
 		DBClusterIdentifier:   cluster.DBClusterIdentifier,
 		DBClusterResourceID:   fmt.Sprintf("cluster-%s", cluster.DBClusterIdentifier),
 		Engine:                cluster.Engine,
@@ -186,7 +187,7 @@ func (b *InMemoryBackend) DeleteDBClusterAutomatedBackup(
 	b.mu.Lock("DeleteDBClusterAutomatedBackup")
 	defer b.mu.Unlock()
 
-	for _, backup := range b.clusterAutomatedBackups.All() {
+	for _, backup := range viewOf(b.caller, b.clusterAutomatedBackups).All() {
 		if backup.DBClusterResourceID == resourceID || idEqual(backup.DBClusterIdentifier, resourceID) {
 			cp := *backup
 			cp.Status = clusterBackupStatusDeleted
@@ -207,7 +208,7 @@ func (b *InMemoryBackend) DescribeDBClusterAutomatedBackups(
 	defer b.mu.RUnlock()
 
 	result := make([]DBClusterAutomatedBackup, 0, b.clusterAutomatedBackups.Len())
-	for _, backup := range b.clusterAutomatedBackups.All() {
+	for _, backup := range viewOf(b.caller, b.clusterAutomatedBackups).All() {
 		if clusterID != "" && !idEqual(backup.DBClusterIdentifier, clusterID) {
 			continue
 		}

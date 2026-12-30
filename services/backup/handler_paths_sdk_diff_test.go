@@ -32,6 +32,7 @@ func sdkRouteCases() []struct{ op, method, path string } {
 		{"CreateBackupVault", "PUT", "/backup-vaults/PLACEHOLDER"},
 		{"CreateFramework", "POST", "/audit/frameworks"},
 		{"CreateLegalHold", "POST", "/legal-holds"},
+		{"CreateLocalBackupVault", "PUT", "/local-backup-vaults/PLACEHOLDER"},
 		{"CreateLogicallyAirGappedBackupVault", "PUT", "/logically-air-gapped-backup-vaults/PLACEHOLDER"},
 		{"CreateReportPlan", "POST", "/audit/report-plans"},
 		{"CreateRestoreAccessBackupVault", "PUT", "/restore-access-backup-vaults"},

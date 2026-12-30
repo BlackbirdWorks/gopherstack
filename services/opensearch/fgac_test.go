@@ -6,6 +6,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -1057,4 +1058,124 @@ func TestFGAC_PasswordNeverInResponses(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, string(raw), fgacMasterPass)
 	assert.NotContains(t, string(raw), "$2a$")
+}
+
+const updateRefusedReason = "Update is not supported when FLS or DLS or Field Masking is activated"
+
+func TestFGAC_UpdateRefusedUnderDocumentOrFieldRestrictions(t *testing.T) {
+	t.Parallel()
+
+	env := newFGACEnv(t, nil)
+	admin := seedFGACDomain(t, env)
+
+	for user, grant := range map[string]map[string]any{
+		"dlsuser":  {"dls": `{"term":{"owner":"alice"}}`},
+		"flsuser":  {"fls": []string{"~ssn"}},
+		"maskuser": {"masked_fields": []string{"ssn"}},
+		"openuser": {},
+	} {
+		perm := map[string]any{"index_patterns": []string{"logs-*"}, "allowed_actions": []string{"crud"}}
+		maps.Copy(perm, grant)
+
+		secStatus(t, admin, http.MethodPut, "/_plugins/_security/api/roles/r_"+user, map[string]any{
+			"cluster_permissions": []string{"indices:data/write/bulk"},
+			"index_permissions":   []map[string]any{perm},
+		}, http.StatusCreated)
+		secStatus(t, admin, http.MethodPut, "/_plugins/_security/api/internalusers/"+user, map[string]any{
+			"password": "Passw0rd-" + user + "!",
+		}, http.StatusCreated)
+		secStatus(t, admin, http.MethodPut, "/_plugins/_security/api/rolesmapping/r_"+user, map[string]any{
+			"users": []string{user},
+		}, http.StatusCreated)
+	}
+
+	tests := []struct {
+		name     string
+		user     string
+		wantDeny bool
+	}{
+		{"document level security", "dlsuser", true},
+		{"field level security", "flsuser", true},
+		{"field masking", "maskuser", true},
+		{"unrestricted grant", "openuser", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := env.client(t, fgacDomain, tt.user, "Passw0rd-"+tt.user+"!", "")
+
+			bulk, err := c.Bulk(t.Context(), opensearchapi.BulkReq{
+				Body: strings.NewReader(
+					`{"update":{"_index":"logs-1","_id":"1"}}` + "\n" + `{"doc":{"level":"y"}}` + "\n"),
+			})
+			require.NoError(t, err)
+			require.Len(t, bulk.Items, 1)
+
+			if !tt.wantDeny {
+				assert.False(t, bulk.Errors)
+
+				upd, uerr := c.Update(t.Context(), opensearchapi.UpdateReq{
+					Index: "logs-1", DocumentID: "2",
+					Body: jsonBody(t, map[string]any{"doc": map[string]any{"level": "debug"}}),
+				})
+				require.NoError(t, uerr)
+				assert.Equal(t, "updated", upd.Result)
+
+				return
+			}
+
+			require.True(t, bulk.Errors)
+			assert.Equal(t, http.StatusForbidden, bulk.Items[0]["update"].Status)
+			assert.Contains(t, bulk.Items[0]["update"].Error.Reason, updateRefusedReason)
+
+			_, err = c.Update(t.Context(), opensearchapi.UpdateReq{
+				Index: "logs-1", DocumentID: "1",
+				Body: jsonBody(t, map[string]any{"doc": map[string]any{"level": "x"}}),
+			})
+			se := structErr(t, err)
+			assert.Equal(t, http.StatusForbidden, se.Status)
+			assert.Contains(t, se.Err.Reason, updateRefusedReason)
+		})
+	}
+}
+
+func TestFGAC_CreateAndUpdateDocumentRoutes(t *testing.T) {
+	t.Parallel()
+
+	env := newFGACEnv(t, nil)
+	admin := seedFGACDomain(t, env)
+
+	created, err := admin.Document.Create(t.Context(), opensearchapi.DocumentCreateReq{
+		Index: "logs-1", DocumentID: "9", Body: jsonBody(t, map[string]any{"level": "info"}),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "created", created.Result)
+
+	_, err = admin.Document.Create(t.Context(), opensearchapi.DocumentCreateReq{
+		Index: "logs-1", DocumentID: "9", Body: jsonBody(t, map[string]any{"level": "info"}),
+	})
+	require.ErrorContains(t, err, "status: 409")
+
+	_, err = admin.Update(t.Context(), opensearchapi.UpdateReq{
+		Index: "logs-1", DocumentID: "9", Body: jsonBody(t, map[string]any{"doc": map[string]any{"extra": "yes"}}),
+	})
+	require.NoError(t, err)
+
+	got, err := admin.Document.Get(t.Context(), opensearchapi.DocumentGetReq{Index: "logs-1", DocumentID: "9"})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"level": "info", "extra": "yes"}, hitSource(t, got.Source))
+
+	_, err = admin.Update(t.Context(), opensearchapi.UpdateReq{
+		Index: "logs-1", DocumentID: "missing", Body: jsonBody(t, map[string]any{"doc": map[string]any{"a": 1}}),
+	})
+	require.ErrorContains(t, err, "status: 404")
+
+	upserted, err := admin.Update(t.Context(), opensearchapi.UpdateReq{
+		Index: "logs-1", DocumentID: "fresh",
+		Body: jsonBody(t, map[string]any{"doc": map[string]any{"a": 1}, "doc_as_upsert": true}),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "created", upserted.Result)
 }

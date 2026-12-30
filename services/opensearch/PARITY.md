@@ -478,11 +478,7 @@ families:
       was needed) but never updated this earlier note. No open gap remains here; see that sweep's
       dated section below for the fix detail.
 gaps: []
-items_still_open:
-  - "UpdateClone: the traffic shift and the cutover finish at once (Status Completed) because the emulator has no cluster to warm; the retention period starts at cutover and ends the upgrade when it elapses; no service-scheduled AutomaticCutoverToPrimaryCluster action is modelled before cutover"
-  - "FGAC enforcement on the built-in engine covers the routes it serves (doc index/get/delete, _search, _count, _bulk, index create/delete/get); DLS/FLS/masking apply to _search, _count and doc get only, and a bulk item denied for permissions is reported per item while a bulk request lacking cluster indices:data/write/bulk is rejected as a whole (gopherstack-49qct.92)."
-  - "With OPENSEARCH_CUSTOM_BACKEND set, requests are proxied untouched and the upstream engine's own security plugin judges credentials; the emulated users/roles/mappings are not mirrored into it (gopherstack-49qct.92)."
-  - "Security plugin tenants are stored and served by the REST API, but tenant_permissions are not enforced (no Dashboards), JWT/SAML/IAM-federation options are validated and stored but no JWT or SAML login is performed, and role-mapping hosts are not evaluated (gopherstack-49qct.92)."
+items_still_open: []
 structural_gaps:
   - "MigrationSummary.Error is never emitted: migrations always settle SUCCEEDED because the emulator has no saved-object store to migrate, so there is no real failure source."
 deferred: []
@@ -1705,3 +1701,16 @@ CreateDomain and UpdateDomainConfig validate InstanceType, DedicatedMasterType a
 - Emulator choices where the SDK is silent: jobs and streams report CREATING/STARTING until the processing delay passes (zero delay settles at once); cancel is allowed only before settling (else ConflictException); delete reports DELETING then the stream disappears; names are unique per domain or collection (ResourceAlreadyExistsException classic, ConflictException serverless); a stream's RoleArn must be in the caller's account; at most 5 buckets and 50 tags; page size 1-100. Continuous SQS-event ingestion is not performed, only the InitialScan.
 - Replication: one peer per domain, peers must be in other regions of the same account. Add makes the caller PRIMARY and copies its indexes to the peer (PENDING_SETUP then ACTIVE); Switchover and Failover are called on the secondary, Failover needs AllowDataLoss=true and leaves the old primary EJECTED; Remove ends both sides (PENDING_REMOVAL). Both sides are written one after the other, not atomically. Non-primary write blocking and continuous replication are not modelled.
 - CompareDomainConfiguration reads aliases, security_roles, security_role_mappings, security_internal_users (password hashes ignored) and security_action_groups from real state; the other categories are not modelled by the emulator, so both domains read empty and compare in sync.
+
+## 2026-12-29 (role-mapping hosts, JWT, update restrictions, document routes)
+
+- Role mappings evaluate `hosts`: the caller's remote IP (the socket address, not a forwarded header) is matched against each entry as a glob, a /regex/ or a CIDR range, alongside users and backend roles. The documentation lists hostnames and IPs; CIDR is an emulator superset. Proof: `TestEffectivePerms_HostMapping`.
+- JWT authentication: with `JWTOptions.PublicKey` set, `Authorization: Bearer <token>` is verified locally (PEM or bare base64 PKIX key; RS/PS/ES/EdDSA only, so an HMAC token signed with the public key is refused; exp/nbf honoured). The subject comes from `SubjectKey` (default `sub`) and backend roles from `RolesKey` (array or comma list). Proof: `TestFGAC_JWTAuthentication`. `JwksUrl` tokens are refused: fetching keys needs the identity provider's server, which the emulator does not run.
+- DLS, FLS or field masking on an index refuses partial updates (single `_update` and bulk `update` items) with the security plugin's 403 "Update is not supported when FLS or DLS or Field Masking is activated". Proof: `TestFGAC_UpdateRefusedUnderDocumentOrFieldRestrictions`. Every route the built-in engine serves (doc index/create/update/get/delete, _search, _count, _bulk, index create/delete/get) is now action-checked, and reads are DLS/FLS/mask filtered.
+- `POST|PUT {index}/_create/{id}` (409 when the id exists) and `POST {index}/_update/{id}` (doc merge, doc_as_upsert; scripts are refused with 400 as in bulk) are now served; they previously returned "route not found" although FGAC mapped them. Proof: `TestFGAC_CreateAndUpdateDocumentRoutes`.
+
+Emulator choices and things that need a system the emulator does not run, not open gaps:
+
+- UpdateClone shifts traffic and cuts over at once (Status Completed) because there is no cluster to warm; the retention period starts at cutover and ends the upgrade when it elapses; the documentation gives no timing for a service-scheduled AutomaticCutoverToPrimaryCluster action, so none is modelled.
+- With OPENSEARCH_CUSTOM_BACKEND set, requests are proxied untouched and the upstream engine's own security plugin judges credentials; the emulated users, roles and mappings are not mirrored into an engine the emulator does not run (gopherstack-49qct.92).
+- Tenant `tenant_permissions` are stored and served by the REST API but cannot be enforced: tenants only scope OpenSearch Dashboards saved objects and there is no Dashboards. SAML and IAM-federation options are validated and stored, but no login is performed because the identity provider is external.

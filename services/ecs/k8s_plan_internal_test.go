@@ -184,16 +184,21 @@ func TestPlanK8sPod_InitContainersAndVolumesFrom(t *testing.T) {
 	plan, err := planK8sPod(planInput(td))
 	require.NoError(t, err)
 
-	require.Len(t, plan.spec.InitContainers, 2)
+	require.Len(t, plan.spec.InitContainers, 3)
 	assert.Equal(t, "seed", plan.spec.InitContainers[0].Name, "init containers run in dependency order")
 	assert.Equal(t, "migrate", plan.spec.InitContainers[1].Name)
 	assert.Empty(t, plan.spec.InitContainers[0].Ports, "init containers expose no ports")
+	assert.Nil(t, plan.spec.InitContainers[1].RestartPolicy, "SUCCESS targets run to completion")
 
-	require.Len(t, plan.spec.Containers, 2)
-	assert.Equal(t, "app", plan.spec.Containers[0].Name)
-	assert.Equal(t, "reader", plan.spec.Containers[1].Name)
+	app := plan.spec.InitContainers[2]
+	assert.Equal(t, "app", app.Name, "a START target starts before the container that waits on it")
+	require.NotNil(t, app.RestartPolicy, "a START target is a native sidecar")
+	assert.Equal(t, corev1.ContainerRestartPolicyAlways, *app.RestartPolicy)
 
-	vm := plan.spec.Containers[1].VolumeMounts
+	require.Len(t, plan.spec.Containers, 1)
+	assert.Equal(t, "reader", plan.spec.Containers[0].Name)
+
+	vm := plan.spec.Containers[0].VolumeMounts
 	require.Len(t, vm, 1)
 	assert.Equal(t, "/data", vm[0].MountPath)
 	assert.True(t, vm[0].ReadOnly)
@@ -205,7 +210,8 @@ func TestPlanK8sPod_InitContainersAndVolumesFrom(t *testing.T) {
 		plan.containers[3].def.Name,
 	}, "containers stay in task definition order")
 	assert.True(t, plan.containers[1].init)
-	assert.False(t, plan.containers[0].init)
+	assert.True(t, plan.containers[0].init)
+	assert.False(t, plan.containers[3].init)
 }
 
 func TestPlanK8sPod_Unsupported(t *testing.T) {
@@ -273,20 +279,6 @@ func TestPlanK8sPod_Unsupported(t *testing.T) {
 				Image:     "i",
 				Essential: true,
 				DependsOn: []ContainerDependency{{ContainerName: "db", Condition: dependsSuccess}},
-			},
-		}}},
-		{name: "init depends on app container", td: &TaskDefinition{ContainerDefinitions: []ContainerDefinition{
-			{Name: "app", Image: "i", Essential: true},
-			{
-				Name:      "init",
-				Image:     "i",
-				DependsOn: []ContainerDependency{{ContainerName: "app", Condition: dependsStart}},
-			},
-			{
-				Name:      "b",
-				Image:     "i",
-				Essential: true,
-				DependsOn: []ContainerDependency{{ContainerName: "init", Condition: dependsSuccess}},
 			},
 		}}},
 		{name: "unknown condition", td: &TaskDefinition{ContainerDefinitions: []ContainerDefinition{
@@ -510,4 +502,36 @@ func TestPlanK8sPod_HostFeatures(t *testing.T) {
 			tt.check(t, plan)
 		})
 	}
+}
+
+func TestPlanK8sPod_StartOrdering(t *testing.T) {
+	t.Parallel()
+
+	td := &TaskDefinition{ContainerDefinitions: []ContainerDefinition{
+		{
+			Name: "web", Image: "w", Essential: true,
+			DependsOn: []ContainerDependency{{ContainerName: "proxy", Condition: dependsStart}},
+		},
+		{
+			Name: "proxy", Image: "p", Essential: true, PortMappings: []PortMapping{{ContainerPort: 8080}},
+			DependsOn: []ContainerDependency{{ContainerName: "cache", Condition: dependsStart}},
+		},
+		{Name: "cache", Image: "c"},
+	}}
+
+	plan, err := planK8sPod(planInput(td))
+	require.NoError(t, err)
+
+	require.Len(t, plan.spec.InitContainers, 2)
+	assert.Equal(t, "cache", plan.spec.InitContainers[0].Name, "a sidecar's own dependency starts first")
+	assert.Equal(t, "proxy", plan.spec.InitContainers[1].Name)
+	assert.Len(t, plan.spec.InitContainers[1].Ports, 1, "sidecars keep their ports")
+
+	for _, c := range plan.spec.InitContainers {
+		require.NotNil(t, c.RestartPolicy)
+		assert.Equal(t, corev1.ContainerRestartPolicyAlways, *c.RestartPolicy)
+	}
+
+	require.Len(t, plan.spec.Containers, 1)
+	assert.Equal(t, "web", plan.spec.Containers[0].Name)
 }

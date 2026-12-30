@@ -50,6 +50,7 @@ func (b *InMemoryBackend) CreateCustomDBEngineVersion(
 	}
 
 	cev := &CustomDBEngineVersion{
+		OwnerAccountID:     b.caller,
 		Engine:             engine,
 		EngineVersion:      engineVersion,
 		DBEngineVersionArn: b.rdsARN("cev", engine+"/"+engineVersion),
@@ -69,7 +70,7 @@ func (b *InMemoryBackend) DeleteCustomDBEngineVersion(engine, engineVersion stri
 	b.mu.Lock("DeleteCustomDBEngineVersion")
 	defer b.mu.Unlock()
 
-	cev, exists := b.customEngineVersions.Get(key)
+	cev, exists := viewOf(b.caller, b.customEngineVersions).Get(key)
 	if !exists {
 		return nil, fmt.Errorf(
 			"%w: custom engine version %s/%s not found",
@@ -94,7 +95,7 @@ func (b *InMemoryBackend) ModifyCustomDBEngineVersion(
 	b.mu.Lock("ModifyCustomDBEngineVersion")
 	defer b.mu.Unlock()
 
-	cev, exists := b.customEngineVersions.Get(key)
+	cev, exists := viewOf(b.caller, b.customEngineVersions).Get(key)
 	if !exists {
 		return nil, fmt.Errorf(
 			"%w: custom engine version %s/%s not found",
@@ -130,7 +131,7 @@ func (b *InMemoryBackend) DescribeDBEngineVersions(engine, engineVersion string)
 	builtin := builtinDBEngineVersions()
 
 	b.mu.RLock("DescribeDBEngineVersions")
-	custom := b.customEngineVersions.All()
+	custom := viewOf(b.caller, b.customEngineVersions).All()
 	all := make([]DBEngineVersion, 0, len(builtin)+len(custom))
 	all = append(all, builtin...)
 
@@ -335,7 +336,7 @@ func (b *InMemoryBackend) DescribeCustomDBEngineVersions(engine, engineVersion s
 
 	result := make([]CustomDBEngineVersion, 0, b.customEngineVersions.Len())
 
-	for _, cev := range b.customEngineVersions.All() {
+	for _, cev := range viewOf(b.caller, b.customEngineVersions).All() {
 		if engine != "" && cev.Engine != engine {
 			continue
 		}

@@ -24,6 +24,7 @@ func (b *InMemoryBackend) CreateIntegration(
 	}
 
 	intg := &Integration{
+		OwnerAccountID:         b.caller,
 		IntegrationArn:         arn.Build("rds", b.region, b.accountID, fmt.Sprintf("integration:%s", name)),
 		IntegrationName:        name,
 		SourceArn:              sourceARN,
@@ -45,7 +46,7 @@ func (b *InMemoryBackend) DeleteIntegration(identifier string) (*Integration, er
 	b.mu.Lock("DeleteIntegration")
 	defer b.mu.Unlock()
 
-	for _, intg := range b.integrations.All() {
+	for _, intg := range viewOf(b.caller, b.integrations).All() {
 		if intg.IntegrationName == identifier || intg.IntegrationArn == identifier {
 			cp := *intg
 			cp.Status = integrationStatusDeleting
@@ -71,7 +72,7 @@ func (b *InMemoryBackend) DescribeIntegrations(identifier string) ([]Integration
 	defer b.mu.RUnlock()
 
 	result := make([]Integration, 0, b.integrations.Len())
-	for _, intg := range b.integrations.All() {
+	for _, intg := range viewOf(b.caller, b.integrations).All() {
 		if identifier != "" && intg.IntegrationName != identifier &&
 			intg.IntegrationArn != identifier {
 			continue
@@ -108,7 +109,7 @@ func (b *InMemoryBackend) ModifyIntegration(
 	b.mu.Lock("ModifyIntegration")
 	defer b.mu.Unlock()
 
-	for _, intg := range b.integrations.All() {
+	for _, intg := range viewOf(b.caller, b.integrations).All() {
 		if intg.IntegrationName != identifier && intg.IntegrationArn != identifier {
 			continue
 		}
@@ -170,7 +171,7 @@ func (b *InMemoryBackend) ResyncIntegration(identifier string, full bool, tables
 	b.mu.Lock("ResyncIntegration")
 	defer b.mu.Unlock()
 
-	for _, intg := range b.integrations.All() {
+	for _, intg := range viewOf(b.caller, b.integrations).All() {
 		if intg.IntegrationName != identifier && intg.IntegrationArn != identifier {
 			continue
 		}

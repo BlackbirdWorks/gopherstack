@@ -107,7 +107,13 @@ func momentAggregate(name string, result func(*centralMoments) driver.Value) *ag
 
 			return nil
 		},
-		final: func() driver.Value { return result(&m) },
+		final: func() driver.Value {
+			if f, ok := result(&m).(float64); ok && math.IsNaN(f) {
+				return nanText
+			}
+
+			return result(&m)
+		},
 	}
 }
 

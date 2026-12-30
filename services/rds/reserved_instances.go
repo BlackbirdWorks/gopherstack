@@ -48,6 +48,7 @@ func (b *InMemoryBackend) PurchaseReservedDBInstancesOffering(
 		return nil, fmt.Errorf("%w: reserved instance %s already exists", ErrInvalidParameter, reservedDBInstanceID)
 	}
 	ri := &ReservedDBInstance{
+		OwnerAccountID:                b.caller,
 		ReservedDBInstanceID:          reservedDBInstanceID,
 		ReservedDBInstancesOfferingID: offeringID,
 		DBInstanceClass:               offering.DBInstanceClass,
@@ -75,7 +76,7 @@ func (b *InMemoryBackend) DescribeReservedDBInstances(
 	b.mu.RLock("DescribeReservedDBInstances")
 	defer b.mu.RUnlock()
 	result := make([]ReservedDBInstance, 0, b.reservedInstances.Len())
-	for _, ri := range b.reservedInstances.All() {
+	for _, ri := range viewOf(b.caller, b.reservedInstances).All() {
 		if reservedDBInstanceID != "" && ri.ReservedDBInstanceID != reservedDBInstanceID {
 			continue
 		}

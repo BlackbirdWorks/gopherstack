@@ -3,8 +3,11 @@ package glue
 import (
 	"fmt"
 	"sort"
+	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/blackbirdworks/gopherstack/pkgs/awstime"
 )
 
 // Glossary represents a Glue Data Catalog business glossary. Field-diffed
@@ -13,31 +16,53 @@ import (
 // three fields, so this one struct doubles as the wire shape for every
 // glossary read/write response (see handler_glossaries.go).
 type Glossary struct {
-	ClientToken string `json:"-"`
-	ID          string `json:"Id"`
-	Name        string `json:"Name"`
-	Description string `json:"Description,omitempty"`
+	CreatedAt   *awstime.EpochTime `json:"CreatedAt,omitempty"`
+	UpdatedAt   *awstime.EpochTime `json:"UpdatedAt,omitempty"`
+	ClientToken string             `json:"-"`
+	ID          string             `json:"Id"`
+	Name        string             `json:"Name"`
+	Description string             `json:"Description,omitempty"`
+}
+
+// withoutTimes drops the timestamps the Create and Update output shapes do not carry.
+func (g *Glossary) withoutTimes() *Glossary {
+	cp := *g
+	cp.CreatedAt, cp.UpdatedAt = nil, nil
+
+	return &cp
 }
 
 // GlossaryTerm represents a term within a business glossary. Field-diffed
 // against CreateGlossaryTermOutput/GetGlossaryTermOutput/
 // UpdateGlossaryTermOutput, which share exactly these five fields.
 type GlossaryTerm struct {
-	ClientToken      string `json:"-"`
-	ID               string `json:"Id"`
-	GlossaryID       string `json:"GlossaryId"`
-	Name             string `json:"Name"`
-	ShortDescription string `json:"ShortDescription,omitempty"`
-	LongDescription  string `json:"LongDescription,omitempty"`
+	CreatedAt        *awstime.EpochTime `json:"CreatedAt,omitempty"`
+	UpdatedAt        *awstime.EpochTime `json:"UpdatedAt,omitempty"`
+	ClientToken      string             `json:"-"`
+	ID               string             `json:"Id"`
+	GlossaryID       string             `json:"GlossaryId"`
+	Name             string             `json:"Name"`
+	ShortDescription string             `json:"ShortDescription,omitempty"`
+	LongDescription  string             `json:"LongDescription,omitempty"`
+}
+
+// withoutTimes drops the timestamps the Create and Update output shapes do not carry.
+func (t *GlossaryTerm) withoutTimes() *GlossaryTerm {
+	cp := *t
+	cp.CreatedAt, cp.UpdatedAt = nil, nil
+
+	return &cp
 }
 
 // GlossaryTermItem is the summary shape returned by ListGlossaryTerms,
 // field-diffed against types.GlossaryTermItem (Id/Name/ShortDescription only
 // -- no GlossaryId or LongDescription, unlike the full GlossaryTerm shape).
 type GlossaryTermItem struct {
-	ID               string `json:"Id"`
-	Name             string `json:"Name"`
-	ShortDescription string `json:"ShortDescription,omitempty"`
+	CreatedAt        *awstime.EpochTime `json:"CreatedAt,omitempty"`
+	UpdatedAt        *awstime.EpochTime `json:"UpdatedAt,omitempty"`
+	ID               string             `json:"Id"`
+	Name             string             `json:"Name"`
+	ShortDescription string             `json:"ShortDescription,omitempty"`
 }
 
 func cloneGlossary(g *Glossary) *Glossary {
@@ -75,8 +100,10 @@ func (b *InMemoryBackend) CreateGlossaryWithToken(name, description, clientToken
 		}
 	}
 
+	now := awstime.NewEpochTime(time.Now().UTC())
 	g := &Glossary{
 		ID: "gls-" + uuid.NewString()[:8], Name: name, Description: description, ClientToken: clientToken,
+		CreatedAt: &now, UpdatedAt: &now,
 	}
 	b.glossaries.Put(g)
 
@@ -114,6 +141,9 @@ func (b *InMemoryBackend) UpdateGlossary(id string, name, description *string) (
 	if description != nil {
 		g.Description = *description
 	}
+
+	touched := awstime.NewEpochTime(time.Now().UTC())
+	g.UpdatedAt = &touched
 
 	return cloneGlossary(g), nil
 }
@@ -191,7 +221,10 @@ func (b *InMemoryBackend) CreateGlossaryTermWithToken(
 		}
 	}
 
+	now := awstime.NewEpochTime(time.Now().UTC())
 	t := &GlossaryTerm{
+		CreatedAt:        &now,
+		UpdatedAt:        &now,
 		ClientToken:      clientToken,
 		ID:               "term-" + uuid.NewString()[:8],
 		GlossaryID:       glossaryID,
@@ -238,6 +271,9 @@ func (b *InMemoryBackend) UpdateGlossaryTerm(id string, name, shortDesc, longDes
 	if longDesc != nil {
 		t.LongDescription = *longDesc
 	}
+
+	touched := awstime.NewEpochTime(time.Now().UTC())
+	t.UpdatedAt = &touched
 
 	return cloneGlossaryTerm(t), nil
 }

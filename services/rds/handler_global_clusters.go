@@ -161,7 +161,7 @@ func (b *InMemoryBackend) AddGlobalClusterMemberInternal(globalClusterID string,
 	b.mu.Lock("AddGlobalClusterMemberInternal")
 	defer b.mu.Unlock()
 
-	gc, ok := b.globalClusters.Get(globalClusterID)
+	gc, ok := viewOf(b.caller, b.globalClusters).Get(globalClusterID)
 	if !ok {
 		return
 	}

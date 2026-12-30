@@ -29,6 +29,7 @@ var dataGroupNameRegex = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]{0,35}$`)
 
 // DataGroup is a movable set of databases inside an Aurora DB cluster.
 type DataGroup struct {
+	OwnerAccountID    string            `json:"ownerAccountID,omitempty"`
 	CreateTime        time.Time         `json:"createTime"`
 	EncryptionContext map[string]string `json:"encryptionContext,omitempty"`
 	Identifier        string            `json:"identifier"`
@@ -87,7 +88,7 @@ type ModifyDataGroupInput struct {
 func dataGroupKey(v *DataGroup) string { return v.Identifier }
 
 func (b *InMemoryBackend) findDataGroupLocked(ref string) (*DataGroup, bool) {
-	return b.dataGroups.Get(refID(ref))
+	return viewOf(b.caller, b.dataGroups).Get(refID(ref))
 }
 
 func (b *InMemoryBackend) dataGroupEndpointsLocked(dg *DataGroup, name string) {
@@ -97,7 +98,7 @@ func (b *InMemoryBackend) dataGroupEndpointsLocked(dg *DataGroup, name string) {
 }
 
 func (b *InMemoryBackend) endpointNameTakenLocked(name, exceptID string) bool {
-	for _, d := range b.dataGroups.All() {
+	for _, d := range viewOf(b.caller, b.dataGroups).All() {
 		if d.Identifier != exceptID && idEqual(d.EndpointName, name) {
 			return true
 		}
@@ -144,7 +145,7 @@ func (b *InMemoryBackend) CreateDataGroup(in CreateDataGroupInput) (*DataGroup, 
 		return nil, fmt.Errorf("%w: cluster %s is %s", ErrInvalidDBClusterStateFault, in.ClusterID, c.Status)
 	}
 	name := strings.ToLower(in.Name)
-	for _, d := range b.dataGroups.All() {
+	for _, d := range viewOf(b.caller, b.dataGroups).All() {
 		if idEqual(d.ClusterID, c.DBClusterIdentifier) && d.Name == name {
 			return nil, fmt.Errorf("%w: %s", ErrDataGroupNameInUse, in.Name)
 		}
@@ -154,6 +155,7 @@ func (b *InMemoryBackend) CreateDataGroup(in CreateDataGroupInput) (*DataGroup, 
 	}
 	id := awsid.New("dg-")
 	dg := &DataGroup{
+		OwnerAccountID:    b.caller,
 		Identifier:        id,
 		Arn:               b.rdsARN("data-group", id),
 		Name:              name,
@@ -292,7 +294,7 @@ func (b *InMemoryBackend) stepMoveLocked(dg *DataGroup, operation, target string
 		if idEqual(tc.DBClusterIdentifier, dg.ClusterID) {
 			return fmt.Errorf("%w: target cluster must differ from the current cluster", ErrInvalidParameterCombination)
 		}
-		if slices.ContainsFunc(b.dataGroups.All(), func(d *DataGroup) bool {
+		if slices.ContainsFunc(viewOf(b.caller, b.dataGroups).All(), func(d *DataGroup) bool {
 			return idEqual(d.ClusterID, tc.DBClusterIdentifier) && d.Name == dg.Name
 		}) {
 			return fmt.Errorf("%w: %s already exists in the target cluster", ErrDataGroupNameInUse, dg.Name)
@@ -353,7 +355,7 @@ func (b *InMemoryBackend) DescribeDataGroups(ref, clusterID string, filters map[
 	defer b.mu.RUnlock()
 
 	out := make([]DataGroup, 0)
-	for _, d := range b.dataGroups.All() {
+	for _, d := range viewOf(b.caller, b.dataGroups).All() {
 		if ref != "" && d.Identifier != refID(ref) {
 			continue
 		}
@@ -441,7 +443,7 @@ func (b *InMemoryBackend) DescribeDataGroupRestoreWindows(
 	defer b.mu.RUnlock()
 
 	out := make([]DataGroupRestoreWindow, 0)
-	for _, d := range b.dataGroups.All() {
+	for _, d := range viewOf(b.caller, b.dataGroups).All() {
 		if w, ok := b.restoreWindowFor(d, backupArn, ref, at, now); ok {
 			out = append(out, w)
 		}
@@ -472,7 +474,7 @@ func (b *InMemoryBackend) DescribeDBClusterSnapshotDataGroups(
 		if snapID != "" && !idEqual(s.DBClusterSnapshotIdentifier, refID(snapID)) {
 			continue
 		}
-		for _, d := range b.dataGroups.All() {
+		for _, d := range viewOf(b.caller, b.dataGroups).All() {
 			if !idEqual(d.ClusterID, s.DBClusterIdentifier) || d.CreateTime.After(s.SnapshotCreateTime) {
 				continue
 			}
@@ -499,7 +501,7 @@ func (b *InMemoryBackend) DescribeDBClusterSnapshotDataGroups(
 }
 
 func (b *InMemoryBackend) deleteDataGroupsForClusterLocked(clusterID string) {
-	for _, d := range b.dataGroups.All() {
+	for _, d := range viewOf(b.caller, b.dataGroups).All() {
 		if idEqual(d.ClusterID, clusterID) {
 			b.dataGroups.Delete(dataGroupKey(d))
 			delete(b.tags, d.Arn)

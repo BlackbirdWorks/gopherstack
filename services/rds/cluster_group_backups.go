@@ -22,6 +22,7 @@ type GroupMemberInterval struct {
 
 // DBClusterGroupAutomatedBackup is the automated-backup record of a DB cluster group.
 type DBClusterGroupAutomatedBackup struct {
+	OwnerAccountID        string                `json:"ownerAccountID,omitempty"`
 	GroupCreateTime       time.Time             `json:"groupCreateTime"`
 	RetiredAt             time.Time             `json:"retiredAt,omitzero"`
 	RestoreEarliest       time.Time             `json:"-"`
@@ -50,6 +51,7 @@ type GroupMemberSnapshot struct {
 
 // DBClusterGroupSnapshot is a manual snapshot of a DB cluster group.
 type DBClusterGroupSnapshot struct {
+	OwnerAccountID        string                `json:"ownerAccountID,omitempty"`
 	CreateTime            time.Time             `json:"createTime"`
 	Identifier            string                `json:"identifier"`
 	Arn                   string                `json:"arn"`
@@ -78,7 +80,7 @@ func (b *InMemoryBackend) ClusterGroupBackupARN(groupID string) string {
 	b.mu.RLock("ClusterGroupBackupARN")
 	defer b.mu.RUnlock()
 
-	if g, ok := b.clusterGroups.Get(normalizeID(refID(groupID))); ok {
+	if g, ok := viewOf(b.caller, b.clusterGroups).Get(normalizeID(refID(groupID))); ok {
 		return b.groupBackupARN(g.ResourceID)
 	}
 
@@ -87,6 +89,7 @@ func (b *InMemoryBackend) ClusterGroupBackupARN(groupID string) string {
 
 func (b *InMemoryBackend) registerGroupBackupLocked(g *DBClusterGroup) {
 	b.clusterGroupBackups.Put(&DBClusterGroupAutomatedBackup{
+		OwnerAccountID:        b.caller,
 		ResourceID:            g.ResourceID,
 		GroupIdentifier:       g.Identifier,
 		GroupArn:              g.Arn,
@@ -100,14 +103,14 @@ func (b *InMemoryBackend) registerGroupBackupLocked(g *DBClusterGroup) {
 }
 
 func (b *InMemoryBackend) syncGroupBackupLocked(g *DBClusterGroup) {
-	if bk, ok := b.clusterGroupBackups.Get(g.ResourceID); ok {
+	if bk, ok := viewOf(b.caller, b.clusterGroupBackups).Get(g.ResourceID); ok {
 		bk.BackupRetentionPeriod = g.BackupRetentionPeriod
 		bk.PreferredBackupWindow = g.PreferredBackupWindow
 	}
 }
 
 func (b *InMemoryBackend) retireGroupBackupLocked(g *DBClusterGroup, remove bool) {
-	bk, ok := b.clusterGroupBackups.Get(g.ResourceID)
+	bk, ok := viewOf(b.caller, b.clusterGroupBackups).Get(g.ResourceID)
 	if !ok {
 		return
 	}
@@ -122,7 +125,7 @@ func (b *InMemoryBackend) retireGroupBackupLocked(g *DBClusterGroup, remove bool
 }
 
 func (b *InMemoryBackend) openMemberIntervalLocked(g *DBClusterGroup, c *DBCluster) {
-	bk, ok := b.clusterGroupBackups.Get(g.ResourceID)
+	bk, ok := viewOf(b.caller, b.clusterGroupBackups).Get(g.ResourceID)
 	if !ok {
 		return
 	}
@@ -138,7 +141,7 @@ func (b *InMemoryBackend) openMemberIntervalLocked(g *DBClusterGroup, c *DBClust
 }
 
 func (b *InMemoryBackend) closeMemberIntervalLocked(g *DBClusterGroup, c *DBCluster) {
-	bk, ok := b.clusterGroupBackups.Get(g.ResourceID)
+	bk, ok := viewOf(b.caller, b.clusterGroupBackups).Get(g.ResourceID)
 	if !ok {
 		return
 	}
@@ -180,7 +183,7 @@ func (b *InMemoryBackend) DescribeDBClusterGroupAutomatedBackups(
 	defer b.mu.RUnlock()
 
 	out := make([]DBClusterGroupAutomatedBackup, 0)
-	for _, bk := range b.clusterGroupBackups.All() {
+	for _, bk := range viewOf(b.caller, b.clusterGroupBackups).All() {
 		if groupBackupMatches(bk, groupID, resourceID) {
 			out = append(out, b.backupViewLocked(bk))
 		}
@@ -200,7 +203,7 @@ func (b *InMemoryBackend) DeleteDBClusterGroupAutomatedBackup(
 	b.mu.Lock("DeleteDBClusterGroupAutomatedBackup")
 	defer b.mu.Unlock()
 
-	bk, ok := b.clusterGroupBackups.Get(resourceID)
+	bk, ok := viewOf(b.caller, b.clusterGroupBackups).Get(resourceID)
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", ErrDBClusterGroupAutomatedBackupNotFound, resourceID)
 	}
@@ -231,13 +234,13 @@ func (b *InMemoryBackend) resolveGroupBackupLocked(groupID, resourceID string) (
 		)
 	}
 	if resourceID == "" {
-		g, ok := b.clusterGroups.Get(normalizeID(refID(groupID)))
+		g, ok := viewOf(b.caller, b.clusterGroups).Get(normalizeID(refID(groupID)))
 		if !ok {
 			return nil, fmt.Errorf("%w: DB cluster group %s not found", ErrDBClusterGroupNotFound, groupID)
 		}
 		resourceID = g.ResourceID
 	}
-	bk, ok := b.clusterGroupBackups.Get(resourceID)
+	bk, ok := viewOf(b.caller, b.clusterGroupBackups).Get(resourceID)
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", ErrDBClusterGroupAutomatedBackupNotFound, resourceID)
 	}
@@ -323,7 +326,7 @@ func (b *InMemoryBackend) commitGroupSnapshot(snap *DBClusterGroupSnapshot) (*DB
 	b.mu.Lock("CreateDBClusterGroupSnapshot")
 	defer b.mu.Unlock()
 
-	g, ok := b.clusterGroups.Get(normalizeID(snap.GroupIdentifier))
+	g, ok := viewOf(b.caller, b.clusterGroups).Get(normalizeID(snap.GroupIdentifier))
 	if !ok {
 		return nil, fmt.Errorf("%w: DB cluster group %s not found", ErrDBClusterGroupNotFound, snap.GroupIdentifier)
 	}
@@ -353,6 +356,7 @@ func (b *InMemoryBackend) planGroupSnapshot(groupID, snapID string) (*DBClusterG
 		return nil, fmt.Errorf("%w: %s", ErrDBClusterGroupSnapshotAlreadyExists, snapID)
 	}
 	snap := &DBClusterGroupSnapshot{
+		OwnerAccountID:        b.caller,
 		Identifier:            snapID,
 		Arn:                   b.rdsARN("cluster-group-snapshot", snapID),
 		GroupIdentifier:       g.Identifier,
@@ -387,7 +391,7 @@ func (b *InMemoryBackend) dropMemberSnapshots(members []GroupMemberSnapshot) {
 // DeleteDBClusterGroupSnapshot removes a group snapshot and its member cluster snapshots.
 func (b *InMemoryBackend) DeleteDBClusterGroupSnapshot(id string) (*DBClusterGroupSnapshot, error) {
 	b.mu.Lock("DeleteDBClusterGroupSnapshot")
-	snap, ok := b.clusterGroupSnapshots.Get(normalizeID(refID(id)))
+	snap, ok := viewOf(b.caller, b.clusterGroupSnapshots).Get(normalizeID(refID(id)))
 	if !ok {
 		b.mu.Unlock()
 
@@ -424,7 +428,7 @@ func (b *InMemoryBackend) DescribeDBClusterGroupSnapshots(
 	defer b.mu.RUnlock()
 
 	out := make([]DBClusterGroupSnapshot, 0)
-	for _, s := range b.clusterGroupSnapshots.All() {
+	for _, s := range viewOf(b.caller, b.clusterGroupSnapshots).All() {
 		if !groupSnapshotMatches(s, snapID, groupID, snapType) {
 			continue
 		}
@@ -435,7 +439,7 @@ func (b *InMemoryBackend) DescribeDBClusterGroupSnapshots(
 	if len(out) == 0 && snapID != "" {
 		return nil, fmt.Errorf("%w: %s", ErrDBClusterGroupSnapshotNotFound, snapID)
 	}
-	if len(out) == 0 && groupID != "" && !b.clusterGroups.Has(normalizeID(refID(groupID))) {
+	if len(out) == 0 && groupID != "" && !viewOf(b.caller, b.clusterGroups).Has(normalizeID(refID(groupID))) {
 		return nil, fmt.Errorf("%w: DB cluster group %s not found", ErrDBClusterGroupNotFound, groupID)
 	}
 
@@ -640,7 +644,7 @@ func (b *InMemoryBackend) planRestoreFromSnapshot(in RestoreDBClusterGroupInput)
 	b.mu.Lock("RestoreDBClusterGroupFromSnapshot")
 	defer b.mu.Unlock()
 
-	snap, ok := b.clusterGroupSnapshots.Get(normalizeID(refID(in.SnapshotIdentifier)))
+	snap, ok := viewOf(b.caller, b.clusterGroupSnapshots).Get(normalizeID(refID(in.SnapshotIdentifier)))
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", ErrDBClusterGroupSnapshotNotFound, in.SnapshotIdentifier)
 	}
@@ -710,7 +714,8 @@ func (b *InMemoryBackend) planRestorePIT(in RestoreDBClusterGroupInput) (*restor
 		}
 	}
 	admin := ""
-	if live, ok := b.clusterGroups.Get(normalizeID(bk.GroupIdentifier)); ok && live.ResourceID == bk.ResourceID {
+	live, ok := viewOf(b.caller, b.clusterGroups).Get(normalizeID(bk.GroupIdentifier))
+	if ok && live.ResourceID == bk.ResourceID {
 		admin = live.AdminUsername
 	}
 	g, err := b.restoreGroupRecordLocked(in, bk.Engine, admin, bk.PreferredBackupWindow, bk.BackupRetentionPeriod)
@@ -766,7 +771,7 @@ func (b *InMemoryBackend) executeGroupRestore(
 	b.mu.Lock("RestoreDBClusterGroup")
 	defer b.mu.Unlock()
 
-	g, ok := b.clusterGroups.Get(normalizeID(plan.group.Identifier))
+	g, ok := viewOf(b.caller, b.clusterGroups).Get(normalizeID(plan.group.Identifier))
 	if !ok || g.ResourceID != plan.group.ResourceID {
 		return nil, fmt.Errorf("%w: DB cluster group %s not found", ErrDBClusterGroupNotFound, plan.group.Identifier)
 	}

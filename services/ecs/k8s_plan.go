@@ -95,6 +95,34 @@ func k8sLabelName(s string, used map[string]bool) string {
 
 // planK8sPod maps a task definition onto a Pod. Anything a Pod cannot honour is refused with
 // container.ErrSpecUnsupported rather than approximated.
+func k8sNames(order []ContainerDefinition) map[string]string {
+	used := map[string]bool{}
+	names := make(map[string]string, len(order))
+
+	for _, cd := range order {
+		names[cd.Name] = k8sLabelName(cd.Name, used)
+	}
+
+	return names
+}
+
+// k8sContainersFor maps a task definition's containers onto the Pod containers planK8sPod creates.
+func k8sContainersFor(td *TaskDefinition, order []ContainerDefinition) ([]k8sContainer, error) {
+	inits, err := planInitSet(order)
+	if err != nil {
+		return nil, err
+	}
+
+	names := k8sNames(order)
+	planned := make([]k8sContainer, 0, len(order))
+
+	for _, cd := range order {
+		planned = append(planned, k8sContainer{def: cd, name: names[cd.Name], init: inits[cd.Name] != initNone})
+	}
+
+	return inDefinitionOrder(planned, td.ContainerDefinitions), nil
+}
+
 func planK8sPod(in k8sPlanInput) (*k8sPlan, error) {
 	td := in.td
 	plan := &k8sPlan{secret: map[string][]byte{}}
@@ -113,12 +141,7 @@ func planK8sPod(in k8sPlanInput) (*k8sPlan, error) {
 		return nil, err
 	}
 
-	used := map[string]bool{}
-	names := make(map[string]string, len(in.order))
-
-	for _, cd := range in.order {
-		names[cd.Name] = k8sLabelName(cd.Name, used)
-	}
+	names := k8sNames(in.order)
 
 	mounts := map[string][]corev1.VolumeMount{}
 
@@ -148,13 +171,15 @@ func planK8sPod(in k8sPlanInput) (*k8sPlan, error) {
 			graceSet = true
 		}
 
-		if inits[cd.Name] {
+		if inits[cd.Name] != initNone {
 			plan.spec.InitContainers = append(plan.spec.InitContainers, kc)
 		} else {
 			plan.spec.Containers = append(plan.spec.Containers, kc)
 		}
 
-		plan.containers = append(plan.containers, k8sContainer{def: cd, name: names[cd.Name], init: inits[cd.Name]})
+		plan.containers = append(plan.containers, k8sContainer{
+			def: cd, name: names[cd.Name], init: inits[cd.Name] != initNone,
+		})
 	}
 
 	plan.spec.TerminationGracePeriodSeconds = &grace
@@ -248,18 +273,29 @@ func planVolumes(plan *k8sPlan, td *TaskDefinition) (map[string]string, error) {
 	return vols, nil
 }
 
-// planInitSet returns the containers some other container waits on with SUCCESS: they run as init containers.
-// START is best effort (Pod containers start together, in dependency order); COMPLETE and HEALTHY have no Pod
-// equivalent.
-func planInitSet(defs []ContainerDefinition) (map[string]bool, error) {
-	inits := map[string]bool{}
+type initKind int
+
+const (
+	initNone initKind = iota
+	initRun
+	initSidecar
+)
+
+// planInitSet maps each container to its place in the Pod. A SUCCESS target runs to completion as an init
+// container; a START target (and whatever it waits on) is a native sidecar, an init container that kubelet starts
+// before the next one and keeps running.
+func planInitSet(defs []ContainerDefinition) (map[string]initKind, error) {
+	kinds := map[string]initKind{}
 
 	for _, cd := range defs {
 		for _, d := range cd.DependsOn {
 			switch d.Condition {
 			case dependsStart:
+				if kinds[d.ContainerName] == initNone {
+					kinds[d.ContainerName] = initSidecar
+				}
 			case dependsSuccess:
-				inits[d.ContainerName] = true
+				kinds[d.ContainerName] = initRun
 			case dependsComplete:
 				return nil, unsupportedf("container %q: dependsOn %q condition COMPLETE", cd.Name, d.ContainerName)
 			case dependsHealthy:
@@ -270,18 +306,28 @@ func planInitSet(defs []ContainerDefinition) (map[string]bool, error) {
 		}
 	}
 
+	pullInDependencies(defs, kinds)
+
+	if err := validateInitSet(defs, kinds); err != nil {
+		return nil, err
+	}
+
+	return kinds, nil
+}
+
+func validateInitSet(defs []ContainerDefinition, kinds map[string]initKind) error {
 	for _, cd := range defs {
-		if !inits[cd.Name] {
+		if kinds[cd.Name] == initNone {
 			continue
 		}
 
-		if cd.Essential {
-			return nil, unsupportedf("container %q: dependsOn SUCCESS target cannot be essential", cd.Name)
+		if kinds[cd.Name] == initRun && cd.Essential {
+			return unsupportedf("container %q: dependsOn SUCCESS target cannot be essential", cd.Name)
 		}
 
 		for _, d := range cd.DependsOn {
-			if !inits[d.ContainerName] {
-				return nil, unsupportedf(
+			if kinds[d.ContainerName] == initNone {
+				return unsupportedf(
 					"init container %q cannot depend on %q, which starts with the Pod's containers",
 					cd.Name,
 					d.ContainerName,
@@ -290,7 +336,28 @@ func planInitSet(defs []ContainerDefinition) (map[string]bool, error) {
 		}
 	}
 
-	return inits, nil
+	return nil
+}
+
+// pullInDependencies makes every dependency of an init-listed container a sidecar: init containers start in
+// order, so what they wait on must come before them.
+func pullInDependencies(defs []ContainerDefinition, kinds map[string]initKind) {
+	for changed := true; changed; {
+		changed = false
+
+		for _, cd := range defs {
+			if kinds[cd.Name] == initNone {
+				continue
+			}
+
+			for _, d := range cd.DependsOn {
+				if kinds[d.ContainerName] == initNone {
+					kinds[d.ContainerName] = initSidecar
+					changed = true
+				}
+			}
+		}
+	}
 }
 
 func containerMountsFor(
@@ -345,7 +412,7 @@ func buildK8sContainer(
 	in k8sPlanInput,
 	cd ContainerDefinition,
 	name string,
-	isInit bool,
+	kind initKind,
 	mounts map[string][]corev1.VolumeMount,
 ) (corev1.Container, error) {
 	if err := rejectContainerFields(cd); err != nil {
@@ -378,8 +445,12 @@ func buildK8sContainer(
 		TTY:             cd.PseudoTerminal,
 	}
 
-	if isInit {
+	if kind == initRun {
 		return c, nil
+	}
+
+	if kind == initSidecar {
+		c.RestartPolicy = new(corev1.ContainerRestartPolicyAlways)
 	}
 
 	c.Ports = k8sPorts(cd.PortMappings)

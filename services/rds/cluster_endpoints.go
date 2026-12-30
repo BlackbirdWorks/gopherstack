@@ -37,6 +37,7 @@ func (b *InMemoryBackend) CreateDBClusterEndpoint(
 		return nil, err
 	}
 	ep := &DBClusterEndpoint{
+		OwnerAccountID:              b.caller,
 		DBClusterEndpointIdentifier: endpointID,
 		DBClusterIdentifier:         clusterID,
 		DBClusterEndpointArn:        b.rdsARN("cluster-endpoint", endpointID),
@@ -106,7 +107,7 @@ func (b *InMemoryBackend) DescribeDBClusterEndpoints(clusterID, endpointID strin
 		}
 	}
 	result := make([]DBClusterEndpoint, 0, b.clusterEndpoints.Len())
-	for _, ep := range b.clusterEndpoints.All() {
+	for _, ep := range viewOf(b.caller, b.clusterEndpoints).All() {
 		// DBClusterIdentifier is a case-insensitive AWS identifier (see
 		// normalizeID) even though DBClusterEndpointIdentifier -- this
 		// table's own primary key -- is out of this fix's scope.
@@ -204,7 +205,7 @@ func matchesAllDBClusterEndpointFilters(ep DBClusterEndpoint, filters map[string
 func (b *InMemoryBackend) DeleteDBClusterEndpoint(endpointID string) (*DBClusterEndpoint, error) {
 	b.mu.Lock("DeleteDBClusterEndpoint")
 	defer b.mu.Unlock()
-	ep, exists := b.clusterEndpoints.Get(endpointID)
+	ep, exists := viewOf(b.caller, b.clusterEndpoints).Get(endpointID)
 	if !exists {
 		return nil, fmt.Errorf("%w: cluster endpoint %s not found", ErrClusterEndpointNotFound, endpointID)
 	}
@@ -229,7 +230,7 @@ func (b *InMemoryBackend) ModifyDBClusterEndpoint(
 	}
 	b.mu.Lock("ModifyDBClusterEndpoint")
 	defer b.mu.Unlock()
-	ep, exists := b.clusterEndpoints.Get(endpointID)
+	ep, exists := viewOf(b.caller, b.clusterEndpoints).Get(endpointID)
 	if !exists {
 		return nil, fmt.Errorf("%w: cluster endpoint %s not found", ErrClusterEndpointNotFound, endpointID)
 	}

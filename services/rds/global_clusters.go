@@ -53,6 +53,7 @@ func (b *InMemoryBackend) CreateGlobalClusterFromSource(
 	}
 
 	gc := &GlobalCluster{
+		OwnerAccountID:          b.caller,
 		GlobalClusterIdentifier: id,
 		GlobalClusterArn:        b.rdsARN("global-cluster", id),
 		Engine:                  engine,
@@ -78,32 +79,8 @@ func (b *InMemoryBackend) DescribeGlobalClusters(id string) ([]GlobalCluster, er
 	b.mu.RLock("DescribeGlobalClusters")
 	defer b.mu.RUnlock()
 
-	if id != "" {
-		gc, exists := b.globalClusters.Get(id)
-		if !exists {
-			return nil, fmt.Errorf("%w: global cluster %s not found", ErrGlobalClusterNotFound, id)
-		}
-		cp := *gc
-
-		return []GlobalCluster{cp}, nil
-	}
-
-	result := make([]GlobalCluster, 0, b.globalClusters.Len())
-	for _, gc := range b.globalClusters.All() {
-		result = append(result, *gc)
-	}
-	slices.SortFunc(result, func(a, b GlobalCluster) int {
-		if a.GlobalClusterIdentifier < b.GlobalClusterIdentifier {
-			return -1
-		}
-		if a.GlobalClusterIdentifier > b.GlobalClusterIdentifier {
-			return 1
-		}
-
-		return 0
-	})
-
-	return result, nil
+	return describeOwnedLocked(viewOf(b.caller, b.globalClusters), id, ErrGlobalClusterNotFound,
+		"global cluster", func(g *GlobalCluster) string { return g.GlobalClusterIdentifier })
 }
 
 // isKnownGlobalClusterFilterName reports whether name is a
@@ -140,7 +117,7 @@ func (b *InMemoryBackend) DeleteGlobalCluster(id string) (*GlobalCluster, error)
 	b.mu.Lock("DeleteGlobalCluster")
 	defer b.mu.Unlock()
 
-	gc, exists := b.globalClusters.Get(id)
+	gc, exists := viewOf(b.caller, b.globalClusters).Get(id)
 	if !exists {
 		return nil, fmt.Errorf("%w: global cluster %s not found", ErrGlobalClusterNotFound, id)
 	}
@@ -182,7 +159,7 @@ func (b *InMemoryBackend) ModifyGlobalCluster(
 	b.mu.Lock("ModifyGlobalCluster")
 	defer b.mu.Unlock()
 
-	gc, exists := b.globalClusters.Get(id)
+	gc, exists := viewOf(b.caller, b.globalClusters).Get(id)
 	if !exists {
 		return nil, fmt.Errorf("%w: global cluster %s not found", ErrGlobalClusterNotFound, id)
 	}
@@ -223,7 +200,7 @@ func (b *InMemoryBackend) ModifyGlobalCluster(
 func (b *InMemoryBackend) RemoveFromGlobalCluster(globalClusterID, dbClusterARN string) (*GlobalCluster, error) {
 	b.mu.Lock("RemoveFromGlobalCluster")
 	defer b.mu.Unlock()
-	gc, ok := b.globalClusters.Get(globalClusterID)
+	gc, ok := viewOf(b.caller, b.globalClusters).Get(globalClusterID)
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", ErrGlobalClusterNotFound, globalClusterID)
 	}
@@ -256,7 +233,7 @@ func (b *InMemoryBackend) SwitchoverGlobalCluster(globalClusterID, target string
 
 // promoteGlobalWriterLocked makes target (id or ARN of an existing member cluster) the sole writer.
 func (b *InMemoryBackend) promoteGlobalWriterLocked(globalClusterID, target string) (*GlobalCluster, error) {
-	gc, ok := b.globalClusters.Get(globalClusterID)
+	gc, ok := viewOf(b.caller, b.globalClusters).Get(globalClusterID)
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", ErrGlobalClusterNotFound, globalClusterID)
 	}
@@ -297,7 +274,7 @@ func joinGlobalCluster(gc *GlobalCluster, clusterARN string) {
 
 // leaveGlobalClustersLocked drops clusterARN from every global cluster. Caller holds b.mu.
 func (b *InMemoryBackend) leaveGlobalClustersLocked(clusterARN string) {
-	for _, gc := range b.globalClusters.All() {
+	for _, gc := range viewOf(b.caller, b.globalClusters).All() {
 		gc.GlobalClusterMembers = slices.DeleteFunc(gc.GlobalClusterMembers, func(m GlobalClusterMember) bool {
 			return m.DBClusterArn == clusterARN
 		})

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -50,6 +51,7 @@ type storedFileSystem struct {
 	PreferredSubnetID             string              `json:"preferredSubnetId,omitempty"`
 	SubnetIDs                     []string            `json:"subnetIds,omitempty"`
 	NetworkInterfaceIDs           []string            `json:"networkInterfaceIds,omitempty"`
+	SecurityGroupIDs              []string            `json:"securityGroupIds,omitempty"`
 	AutomaticBackupRetentionDays  int32               `json:"automaticBackupRetentionDays,omitempty"`
 	ThroughputCapacity            int32               `json:"throughputCapacity,omitempty"`
 	ThroughputCapacityPerHAPair   int32               `json:"throughputCapacityPerHAPair,omitempty"`
@@ -599,6 +601,7 @@ func (b *InMemoryBackend) CreateFileSystem(input *createFileSystemInput) (*FileS
 		OwnerID:             b.accountID,
 		SubnetIDs:           input.SubnetIDs,
 		NetworkInterfaceIDs: networkInterfaceIDsForSubnets(input.SubnetIDs),
+		SecurityGroupIDs:    slices.Clone(input.SecurityGroupIDs),
 		NetworkType:         networkType,
 	}
 
@@ -1256,6 +1259,7 @@ func (b *InMemoryBackend) CreateFileSystemFromBackup(input *createFileSystemFrom
 		OwnerID:               b.accountID,
 		SubnetIDs:             input.SubnetIDs,
 		NetworkInterfaceIDs:   networkInterfaceIDsForSubnets(input.SubnetIDs),
+		SecurityGroupIDs:      slices.Clone(input.SecurityGroupIDs),
 	}
 
 	if srcFS != nil {

@@ -21,6 +21,7 @@ func matchesBackupPath(path string) bool {
 		pathAuditFrameworks + "/",
 		pathAuditReportPlans + "/",
 		pathLogicallyAirGapped + "/",
+		pathLocalVaults + "/",
 		pathRestoreAccessVaults + "/",
 		pathRestoreTestingPlans + "/",
 		pathResources + "/",
@@ -80,6 +81,23 @@ type backupRoute struct {
 	operation string
 }
 
+func parseUntagRoute(method, resource string) backupRoute {
+	if method != http.MethodPost {
+		return backupRoute{operation: opUnknown}
+	}
+
+	return backupRoute{operation: opUntagResource, resource: resource}
+}
+
+func parseLocalVaultRoute(method, rest string) backupRoute {
+	name := strings.TrimPrefix(rest, "/")
+	if name == "" || strings.Contains(name, "/") || method != http.MethodPut {
+		return backupRoute{operation: opUnknown}
+	}
+
+	return backupRoute{operation: opCreateLocalBackupVault, resource: name}
+}
+
 // parseBackupPath maps HTTP method + path to an operation name and resource ID.
 func parseBackupPath(
 	method, rawPath string,
@@ -103,14 +121,8 @@ func parseBackupPath(
 
 		return parseCopyJobRoute(method, strings.TrimPrefix(path, pathCopyJobs))
 	case strings.HasPrefix(path, pathUntag):
-		if method == http.MethodPost {
-			return backupRoute{
-				operation: opUntagResource,
-				resource:  strings.TrimPrefix(path, pathUntag),
-			}
-		}
 
-		return backupRoute{operation: opUnknown}
+		return parseUntagRoute(method, strings.TrimPrefix(path, pathUntag))
 	case strings.HasPrefix(path, pathTags):
 
 		return parseTagsRoute(method, strings.TrimPrefix(path, pathTags))
@@ -123,6 +135,9 @@ func parseBackupPath(
 	case strings.HasPrefix(path, pathAuditReportPlans):
 
 		return parseReportPlanRoute(method, strings.TrimPrefix(path, pathAuditReportPlans))
+	case strings.HasPrefix(path, pathLocalVaults):
+
+		return parseLocalVaultRoute(method, strings.TrimPrefix(path, pathLocalVaults))
 	case strings.HasPrefix(path, pathLogicallyAirGapped):
 
 		return parseLogicallyAirGappedRoute(

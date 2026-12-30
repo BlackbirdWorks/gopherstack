@@ -29,6 +29,7 @@ var branchNameRegex = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]{0,62}$`)
 
 // Branch is a copy-on-write branch of an Aurora PostgreSQL DB cluster.
 type Branch struct {
+	OwnerAccountID        string    `json:"ownerAccountID,omitempty"`
 	CreateTime            time.Time `json:"createTime"`
 	ExpiryTime            time.Time `json:"expiryTime"`
 	Name                  string    `json:"name"`
@@ -67,7 +68,7 @@ type CreateBranchInput struct {
 func branchKey(v *Branch) string { return v.Arn }
 
 func (b *InMemoryBackend) pruneExpiredBranchesLocked(now time.Time) {
-	for _, br := range b.branches.All() {
+	for _, br := range viewOf(b.caller, b.branches).All() {
 		if !now.Before(br.ExpiryTime) {
 			b.branches.Delete(branchKey(br))
 			delete(b.tags, br.Arn)
@@ -81,7 +82,7 @@ func (b *InMemoryBackend) branchArn(rootID, name string) string {
 
 func (b *InMemoryBackend) branchesOfLocked(rootID string) []*Branch {
 	var out []*Branch
-	for _, br := range b.branches.All() {
+	for _, br := range viewOf(b.caller, b.branches).All() {
 		if idEqual(br.RootClusterID, rootID) {
 			out = append(out, br)
 		}
@@ -115,7 +116,7 @@ func validateBranchScaling(in *CreateBranchInput) error {
 
 func (b *InMemoryBackend) findBranchLocked(ref, clusterRef string) (*Branch, bool) {
 	if _, isARN := snapshotRef(ref); isARN {
-		for _, br := range b.branches.All() {
+		for _, br := range viewOf(b.caller, b.branches).All() {
 			if br.Arn == ref {
 				return br, true
 			}
@@ -124,7 +125,7 @@ func (b *InMemoryBackend) findBranchLocked(ref, clusterRef string) (*Branch, boo
 		return nil, false
 	}
 	root := refID(clusterRef)
-	for _, br := range b.branches.All() {
+	for _, br := range viewOf(b.caller, b.branches).All() {
 		if idEqual(br.Name, ref) && idEqual(br.RootClusterID, root) {
 			return br, true
 		}
@@ -234,6 +235,7 @@ func (b *InMemoryBackend) newBranchLocked(c *DBCluster, in CreateBranchInput, no
 	}
 
 	return &Branch{
+		OwnerAccountID:        b.caller,
 		Name:                  in.Name,
 		Arn:                   b.branchArn(c.DBClusterIdentifier, in.Name),
 		ResourceID:            rid,
@@ -271,7 +273,7 @@ func (b *InMemoryBackend) DeleteBranch(ref, clusterID string) (*Branch, error) {
 	if !idEqual(br.RootClusterID, refID(clusterID)) {
 		return nil, fmt.Errorf("%w: %s does not belong to cluster %s", ErrBranchNotFound, ref, clusterID)
 	}
-	for _, other := range b.branches.All() {
+	for _, other := range viewOf(b.caller, b.branches).All() {
 		if other.SourceBranchArn == br.Arn {
 			return nil, fmt.Errorf("%w: branch %s has dependent branch %s", ErrInvalidBranchState, br.Name, other.Name)
 		}
@@ -328,7 +330,7 @@ func (b *InMemoryBackend) DescribeBranches(
 
 	now := time.Now().UTC()
 	out := make([]Branch, 0)
-	for _, br := range b.branches.All() {
+	for _, br := range viewOf(b.caller, b.branches).All() {
 		if !now.Before(br.ExpiryTime) || !branchMatches(br, filters) {
 			continue
 		}

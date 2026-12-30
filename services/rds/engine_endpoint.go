@@ -70,7 +70,7 @@ func (b *InMemoryBackend) syncClusterEndpointsLocked(lb *liveDB) {
 		return
 	}
 
-	for _, ep := range b.clusterEndpoints.All() {
+	for _, ep := range viewOf(b.caller, b.clusterEndpoints).All() {
 		if !idEqual(ep.DBClusterIdentifier, lb.resourceID) {
 			continue
 		}

@@ -124,7 +124,7 @@ Each service links to a page with its audited operations and known gaps, generat
 | Service | Parity | PARITY Entries | Notes |
 |---|---|---|---|
 | [ECR](services/ecr/README.md) | A | 58 | 2 structural gaps; 2 deferred |
-| [ECS](services/ecs/README.md) | A | 76 | 2 gaps; 6 structural gaps |
+| [ECS](services/ecs/README.md) | A | 76 | 1 gap; 6 structural gaps |
 | [EKS](services/eks/README.md) | A | 71 | 5 structural gaps; 1 deferred |
 
 </details>
@@ -134,7 +134,7 @@ Each service links to a page with its audited operations and known gaps, generat
 
 | Service | Parity | PARITY Entries | Notes |
 |---|---|---|---|
-| [Backup](services/backup/README.md) | B | 66 | 2 gaps; 3 structural gaps |
+| [Backup](services/backup/README.md) | B | 66 | 3 structural gaps |
 | [Data Lifecycle Manager](services/dlm/README.md) | A | 8 | clean |
 | [EFS](services/efs/README.md) | A | 32 | 1 deferred |
 | [FSx](services/fsx/README.md) | A | — | 13 families; 2 structural gaps |
@@ -219,7 +219,7 @@ Each service links to a page with its audited operations and known gaps, generat
 
 | Service | Parity | PARITY Entries | Notes |
 |---|---|---|---|
-| [Athena](services/athena/README.md) | A | 27 | 3 gaps; 6 structural gaps; 1 deferred |
+| [Athena](services/athena/README.md) | A | 27 | 1 gap; 6 structural gaps; 1 deferred |
 | [Clean Rooms](services/cleanrooms/README.md) | A | — | 18 families; 5 structural gaps |
 | [EMR](services/emr/README.md) | A | 67 | 7 structural gaps |
 | [EMR Serverless](services/emrserverless/README.md) | A | 22 | 1 structural gap |
@@ -233,7 +233,7 @@ Each service links to a page with its audited operations and known gaps, generat
 | [Lake Formation](services/lakeformation/README.md) | A | 72 | 4 structural gaps |
 | [Managed Streaming for Kafka](services/kafka/README.md) | A | 73 | 2 gaps; 1 structural gap |
 | [Managed Workflows for Apache Airflow](services/mwaa/README.md) | A | 12 | 1 structural gap; 1 deferred |
-| [OpenSearch](services/opensearch/README.md) | A | 20 | 4 gaps; 1 structural gap |
+| [OpenSearch](services/opensearch/README.md) | A | 20 | 1 structural gap |
 | [QuickSight](services/quicksight/README.md) | B | 109 | 2 gaps; 7 structural gaps |
 
 </details>

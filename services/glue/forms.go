@@ -3,23 +3,28 @@ package glue
 import (
 	"fmt"
 	"sort"
+	"time"
 	"unicode"
+
+	"github.com/blackbirdworks/gopherstack/pkgs/awstime"
 )
 
 // FormType defines the schema for structured metadata that can be attached to
 // assets. Field-diffed against PutFormTypeOutput/GetFormTypeOutput, which
 // share exactly these three fields.
 type FormType struct {
-	ID     string `json:"Id"`
-	Name   string `json:"Name"`
-	Schema string `json:"Schema,omitempty"`
+	UpdatedAt *awstime.EpochTime `json:"UpdatedAt,omitempty"`
+	ID        string             `json:"Id"`
+	Name      string             `json:"Name"`
+	Schema    string             `json:"Schema,omitempty"`
 }
 
 // FormTypeItem is the summary shape returned by ListFormTypes, field-diffed
 // against types.FormTypeItem (Id/Name only -- no Schema).
 type FormTypeItem struct {
-	ID   string `json:"Id"`
-	Name string `json:"Name"`
+	UpdatedAt *awstime.EpochTime `json:"UpdatedAt,omitempty"`
+	ID        string             `json:"Id"`
+	Name      string             `json:"Name"`
 }
 
 func cloneFormType(f *FormType) *FormType {
@@ -44,7 +49,8 @@ func (b *InMemoryBackend) PutFormType(name, schema string) (*FormType, error) {
 	b.mu.Lock("PutFormType")
 	defer b.mu.Unlock()
 
-	ft := &FormType{ID: name, Name: name, Schema: schema}
+	now := awstime.NewEpochTime(time.Now().UTC())
+	ft := &FormType{ID: name, Name: name, Schema: schema, UpdatedAt: &now}
 	b.formTypes.Put(ft)
 
 	return cloneFormType(ft), nil

@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"slices"
@@ -11,8 +12,12 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/arn"
+	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 	"github.com/blackbirdworks/gopherstack/pkgs/tags"
 )
+
+// arnColons is the minimum colon count of a well-formed ARN.
+const arnColons = 5
 
 // vaultNameRe matches valid vault names: 2–50 alphanumeric, hyphen, or underscore chars.
 var vaultNameRe = regexp.MustCompile(`^[a-zA-Z0-9_\-]{2,50}$`)
@@ -88,6 +93,58 @@ func (b *InMemoryBackend) CreateBackupVault(
 	}
 	b.vaults.Put(v)
 	b.vaultARNIndex[vaultARN] = name
+	cp := *v
+
+	return &cp, nil
+}
+
+// CreateLocalBackupVault creates the cloud-side vault of a backup appliance. Appliances are customer-premises
+// hardware that no Backup API registers, so the association is logged instead of verified.
+func (b *InMemoryBackend) CreateLocalBackupVault(
+	ctx context.Context, name, applianceArn, encryptionKeyArn, creatorRequestID string, kv map[string]string,
+) (*Vault, error) {
+	if !isValidVaultName(name) {
+		return nil, fmt.Errorf("%w: BackupVaultName must be 2-50 alphanumeric or hyphen characters", ErrValidation)
+	}
+
+	if !strings.HasPrefix(applianceArn, "arn:") || strings.Count(applianceArn, ":") < arnColons {
+		return nil, fmt.Errorf("%w: ApplianceArn must be a valid ARN", ErrValidation)
+	}
+
+	if !strings.HasPrefix(encryptionKeyArn, "arn:") || strings.Count(encryptionKeyArn, ":") < arnColons {
+		return nil, fmt.Errorf("%w: EncryptionKeyArn must be the ARN of a customer managed KMS key", ErrValidation)
+	}
+
+	b.mu.Lock("CreateLocalBackupVault")
+	defer b.mu.Unlock()
+
+	if existing, ok := b.vaults.Get(name); ok {
+		if creatorRequestID != "" && existing.CreatorRequestID == creatorRequestID {
+			cp := *existing
+
+			return &cp, nil
+		}
+
+		return nil, fmt.Errorf("%w: vault %s already exists", ErrAlreadyExists, name)
+	}
+
+	vaultARN := arn.Build("backup", b.region, b.accountID, "backup-vault:"+name)
+	t := tags.New("backup.vault." + name + ".tags")
+	if len(kv) > 0 {
+		t.Merge(kv)
+	}
+
+	v := &Vault{
+		BackupVaultName: name, BackupVaultArn: vaultARN, EncryptionKeyArn: encryptionKeyArn,
+		CreatorRequestID: creatorRequestID, VaultType: VaultTypeLocal, ApplianceArn: applianceArn,
+		AccountID: b.accountID, Region: b.region, CreationTime: time.Now().UTC(), Tags: t,
+	}
+	b.vaults.Put(v)
+	b.vaultARNIndex[vaultARN] = name
+
+	logger.Load(ctx).InfoContext(ctx, "backup: would store local vault recovery points on appliance",
+		"vault", name, "applianceArn", applianceArn)
+
 	cp := *v
 
 	return &cp, nil

@@ -25,6 +25,7 @@ const (
 	opCreateFramework                     = "CreateFramework"
 	opCreateLegalHold                     = "CreateLegalHold"
 	opCreateLogicallyAirGappedBackupVault = "CreateLogicallyAirGappedBackupVault"
+	opCreateLocalBackupVault              = "CreateLocalBackupVault"
 	opCreateReportPlan                    = "CreateReportPlan"
 	opCreateRestoreAccessBackupVault      = "CreateRestoreAccessBackupVault"
 	opCreateRestoreTestingPlan            = "CreateRestoreTestingPlan"
@@ -171,6 +172,7 @@ const (
 	pathAuditRestoreJobSummaries = "/audit/restore-job-summaries"
 	pathAuditScanJobSummaries    = "/audit/scan-job-summaries"
 	pathLogicallyAirGapped       = "/logically-air-gapped-backup-vaults"
+	pathLocalVaults              = "/local-backup-vaults"
 	pathRestoreAccessVaults      = "/restore-access-backup-vaults"
 	pathRestoreTestingPlans      = "/restore-testing/plans"
 	pathGlobalSettings           = "/global-settings"
@@ -249,6 +251,7 @@ func supportedOpsCore() []string {
 		opCreateBackupVault,
 		opCreateFramework,
 		opCreateLegalHold,
+		opCreateLocalBackupVault,
 		opCreateLogicallyAirGappedBackupVault,
 		opCreateReportPlan,
 		opCreateRestoreAccessBackupVault,

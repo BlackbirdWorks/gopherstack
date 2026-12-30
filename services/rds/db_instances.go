@@ -53,7 +53,7 @@ func (b *InMemoryBackend) dbSecurityGroupMembershipsLocked(names []string) ([]DB
 	dbSGs := make([]DBSecurityGroupMembership, 0, len(names))
 
 	for _, sgName := range names {
-		if _, exists := b.dbSecurityGroups.Get(sgName); !exists {
+		if _, exists := viewOf(b.caller, b.dbSecurityGroups).Get(sgName); !exists {
 			return nil, fmt.Errorf("%w: security group %s not found", ErrDBSecurityGroupNotFound, sgName)
 		}
 
@@ -500,7 +500,7 @@ func (b *InMemoryBackend) applyParamGroupUpdate(inst *DBInstance, paramGroupName
 		return nil
 	}
 
-	if _, pgExists := b.parameterGroups.Get(normalizeID(paramGroupName)); !pgExists {
+	if _, pgExists := b.parameterGroupLocked(normalizeID(paramGroupName)); !pgExists {
 		return fmt.Errorf("%w: parameter group %s not found", ErrParameterGroupNotFound, paramGroupName)
 	}
 
@@ -1083,7 +1083,7 @@ func (b *InMemoryBackend) CreateDBInstanceReadReplica(
 		inherited = *source
 	}
 
-	if opts.DBSubnetGroupName != "" && !b.subnetGroups.Has(opts.DBSubnetGroupName) {
+	if opts.DBSubnetGroupName != "" && !b.subnetGroupVisibleLocked(opts.DBSubnetGroupName) {
 		return nil, fmt.Errorf("%w: subnet group %s not found", ErrSubnetGroupNotFound, opts.DBSubnetGroupName)
 	}
 
@@ -1487,7 +1487,7 @@ func validateNetworkType(v string) error {
 // applyInstanceNetworkOpts applies the subnet group, network type and storage ceiling from a modify.
 func (b *InMemoryBackend) applyInstanceNetworkOpts(inst *DBInstance, opts DBInstanceOptions) error {
 	if opts.DBSubnetGroupName != "" {
-		if !b.subnetGroups.Has(opts.DBSubnetGroupName) {
+		if !b.subnetGroupVisibleLocked(opts.DBSubnetGroupName) {
 			return fmt.Errorf("%w: subnet group %s not found", ErrSubnetGroupNotFound, opts.DBSubnetGroupName)
 		}
 

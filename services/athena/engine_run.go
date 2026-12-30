@@ -38,6 +38,7 @@ type enginePlan struct {
 	replan   func() *enginePlan
 	sql      string
 	bools    []bool
+	fixed    []string
 	temporal []bool
 	tables   []*planTable
 }
@@ -215,6 +216,7 @@ func (b *InMemoryBackend) buildPlan(
 
 	plan.sql = sqlText
 	plan.bools = boolOutputs(query)
+	plan.fixed = fixedOutputs(query)
 	plan.temporal = temporalOutputs(query)
 
 	if err = applyProjection(plan, query, b.now().UTC()); err != nil {
@@ -282,7 +284,7 @@ func (p *enginePlan) run(ctx context.Context, limits EngineLimits) (*sqlResult, 
 		return nil, loader.scanned, engineFailure(err)
 	}
 
-	res, err := readResult(ctx, conn, p.sql, limits, p.write == nil, p.bools, p.temporal)
+	res, err := readResult(ctx, conn, p.sql, limits, p.write == nil, p.bools, p.fixed, p.temporal)
 	if err != nil {
 		return nil, loader.scanned, engineFailure(err)
 	}
@@ -678,7 +680,7 @@ func (rb *resultBuilder) cellText(i int, v any) string {
 }
 
 func newResultBuilder(
-	rows *sql.Rows, limits EngineLimits, display bool, bools, temporal []bool,
+	rows *sql.Rows, limits EngineLimits, display bool, bools []bool, fixed []string, temporal []bool,
 ) (*resultBuilder, error) {
 	names, err := rows.Columns()
 	if err != nil {
@@ -713,6 +715,10 @@ func newResultBuilder(
 
 		if rb.decls[i] == "" && i < len(bools) && bools[i] {
 			rb.decls[i] = strings.ToUpper(typeBoolean)
+		}
+
+		if rb.decls[i] == "" && i < len(fixed) && fixed[i] != "" {
+			rb.decls[i] = strings.ToUpper(fixed[i])
 		}
 
 		rb.res.columns[i] = sqlColumn{
@@ -774,7 +780,8 @@ func (rb *resultBuilder) finish() *sqlResult {
 }
 
 func readResult(
-	ctx context.Context, conn *sql.Conn, query string, limits EngineLimits, display bool, bools, temporal []bool,
+	ctx context.Context, conn *sql.Conn, query string, limits EngineLimits, display bool,
+	bools []bool, fixed []string, temporal []bool,
 ) (*sqlResult, error) {
 	rows, err := conn.QueryContext(ctx, query)
 	if err != nil {
@@ -782,7 +789,7 @@ func readResult(
 	}
 	defer func() { _ = rows.Close() }()
 
-	rb, err := newResultBuilder(rows, limits, display, bools, temporal)
+	rb, err := newResultBuilder(rows, limits, display, bools, fixed, temporal)
 	if err != nil {
 		return nil, err
 	}

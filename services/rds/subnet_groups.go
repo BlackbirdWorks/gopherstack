@@ -26,6 +26,7 @@ func (b *InMemoryBackend) CreateDBSubnetGroup(
 	copy(ids, subnetIDs)
 
 	sg := &DBSubnetGroup{
+		OwnerAccountID:           b.caller,
 		DBSubnetGroupName:        name,
 		DBSubnetGroupDescription: description,
 		DBSubnetGroupArn:         b.rdsARN("subgrp", name),
@@ -48,7 +49,7 @@ func (b *InMemoryBackend) DescribeDBSubnetGroups(name string) ([]DBSubnetGroup, 
 	defer b.mu.RUnlock()
 
 	if name != "" {
-		sg, exists := b.subnetGroups.Get(name)
+		sg, exists := b.subnetGroupLocked(name)
 		if !exists {
 			return nil, fmt.Errorf("%w: subnet group %s not found", ErrSubnetGroupNotFound, name)
 		}
@@ -63,6 +64,10 @@ func (b *InMemoryBackend) DescribeDBSubnetGroups(name string) ([]DBSubnetGroup, 
 	sgs := make([]DBSubnetGroup, 0, b.subnetGroups.Len())
 
 	for _, sg := range b.subnetGroups.All() {
+		if !ownsSnapshot(b.caller, sg.OwnerAccountID) {
+			continue
+		}
+
 		cp := *sg
 		cp.SubnetIDs = make([]string, len(sg.SubnetIDs))
 		copy(cp.SubnetIDs, sg.SubnetIDs)
@@ -77,7 +82,7 @@ func (b *InMemoryBackend) DeleteDBSubnetGroup(name string) error {
 	b.mu.Lock("DeleteDBSubnetGroup")
 	defer b.mu.Unlock()
 
-	if _, exists := b.subnetGroups.Get(name); !exists {
+	if _, exists := b.subnetGroupLocked(name); !exists {
 		return fmt.Errorf("%w: subnet group %s not found", ErrSubnetGroupNotFound, name)
 	}
 
@@ -98,7 +103,7 @@ func (b *InMemoryBackend) DeleteDBSubnetGroup(name string) error {
 func (b *InMemoryBackend) ModifyDBSubnetGroup(name, description string, subnetIDs []string) (*DBSubnetGroup, error) {
 	b.mu.Lock("ModifyDBSubnetGroup")
 	defer b.mu.Unlock()
-	sg, exists := b.subnetGroups.Get(name)
+	sg, exists := b.subnetGroupLocked(name)
 	if !exists {
 		return nil, fmt.Errorf("%w: subnet group %s not found", ErrSubnetGroupNotFound, name)
 	}

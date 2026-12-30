@@ -4,7 +4,10 @@ import (
 	"cmp"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
+
+	"github.com/blackbirdworks/gopherstack/pkgs/store"
 )
 
 const (
@@ -163,4 +166,180 @@ func (b *InMemoryBackend) forCaller(caller string) *InMemoryBackend {
 	}
 
 	return &InMemoryBackend{backendCore: b.backendCore, caller: caller}
+}
+
+// parameterGroupLocked resolves a DB parameter group the caller owns. Caller holds b.mu.
+func (b *InMemoryBackend) parameterGroupLocked(name string) (*DBParameterGroup, bool) {
+	pg, ok := b.parameterGroups.Get(name)
+	if !ok || !ownsSnapshot(b.caller, pg.OwnerAccountID) {
+		return nil, false
+	}
+
+	return pg, true
+}
+
+// clusterParameterGroupLocked is parameterGroupLocked for cluster parameter groups.
+func (b *InMemoryBackend) clusterParameterGroupLocked(name string) (*DBParameterGroup, bool) {
+	pg, ok := b.clusterParameterGroups.Get(name)
+	if !ok || !ownsSnapshot(b.caller, pg.OwnerAccountID) {
+		return nil, false
+	}
+
+	return pg, true
+}
+
+// subnetGroupLocked resolves a DB subnet group the caller owns. Caller holds b.mu.
+func (b *InMemoryBackend) subnetGroupLocked(name string) (*DBSubnetGroup, bool) {
+	sg, ok := b.subnetGroups.Get(name)
+	if !ok || !ownsSnapshot(b.caller, sg.OwnerAccountID) {
+		return nil, false
+	}
+
+	return sg, true
+}
+
+// optionGroupLocked resolves an option group the caller owns. Caller holds b.mu.
+func (b *InMemoryBackend) optionGroupLocked(name string) (*OptionGroup, bool) {
+	og, ok := b.optionGroups.Get(name)
+	if !ok || !ownsSnapshot(b.caller, og.OwnerAccountID) {
+		return nil, false
+	}
+
+	return og, true
+}
+
+// eventSubscriptionLocked resolves an event subscription the caller owns. Caller holds b.mu.
+func (b *InMemoryBackend) eventSubscriptionLocked(name string) (*EventSubscription, bool) {
+	sub, ok := b.eventSubscriptions.Get(name)
+	if !ok || !ownsSnapshot(b.caller, sub.OwnerAccountID) {
+		return nil, false
+	}
+
+	return sub, true
+}
+
+func (b *InMemoryBackend) subnetGroupVisibleLocked(name string) bool {
+	_, ok := b.subnetGroupLocked(name)
+
+	return ok
+}
+
+type groupLookup func(name string) (*DBParameterGroup, bool)
+
+// describeGroupsLocked lists the caller's parameter groups from tbl, or the one named. Caller holds b.mu.
+func (b *InMemoryBackend) describeGroupsLocked(
+	tbl *store.Table[DBParameterGroup], lookup groupLookup, name, label string,
+) ([]DBParameterGroup, error) {
+	if name != "" {
+		pg, exists := lookup(normalizeID(name))
+		if !exists {
+			return nil, fmt.Errorf("%w: %s %s not found", ErrParameterGroupNotFound, label, name)
+		}
+
+		return []DBParameterGroup{copyDBParameterGroup(pg)}, nil
+	}
+
+	result := make([]DBParameterGroup, 0, tbl.Len())
+
+	for _, pg := range tbl.All() {
+		if ownsSnapshot(b.caller, pg.OwnerAccountID) {
+			result = append(result, copyDBParameterGroup(pg))
+		}
+	}
+
+	slices.SortFunc(result, func(x, y DBParameterGroup) int {
+		return cmp.Compare(x.DBParameterGroupName, y.DBParameterGroupName)
+	})
+
+	return result, nil
+}
+
+// copyGroupLocked clones a parameter group the caller owns into tbl under the caller's account. Caller holds b.mu.
+func (b *InMemoryBackend) copyGroupLocked(
+	tbl *store.Table[DBParameterGroup], lookup groupLookup, arnKind, label, source, target, description string,
+) (*DBParameterGroup, error) {
+	src, exists := lookup(normalizeID(source))
+	if !exists {
+		return nil, fmt.Errorf("%w: %s %s not found", ErrParameterGroupNotFound, label, source)
+	}
+
+	if _, alreadyExists := tbl.Get(normalizeID(target)); alreadyExists {
+		return nil, fmt.Errorf("%w: %s %s already exists", ErrParameterGroupAlreadyExists, label, target)
+	}
+
+	pg := copyParameterGroupTo(src, target, description)
+	pg.DBParameterGroupArn = b.rdsARN(arnKind, target)
+	pg.OwnerAccountID = b.caller
+	tbl.Put(pg)
+
+	cp := copyDBParameterGroup(pg)
+
+	return &cp, nil
+}
+
+type ownedRow[T any] interface {
+	*T
+	ownerAccount() string
+}
+
+// scopedView reads a resource table as one caller sees it: rows another account owns are absent.
+type scopedView[T any, P ownedRow[T]] struct {
+	tbl    *store.Table[T]
+	caller string
+}
+
+func viewOf[T any, P ownedRow[T]](caller string, tbl *store.Table[T]) scopedView[T, P] {
+	return scopedView[T, P]{tbl: tbl, caller: caller}
+}
+
+func (v scopedView[T, P]) Get(key string) (*T, bool) {
+	row, ok := v.tbl.Get(key)
+	if !ok || !ownsSnapshot(v.caller, P(row).ownerAccount()) {
+		return nil, false
+	}
+
+	return row, true
+}
+
+func (v scopedView[T, P]) Has(key string) bool {
+	_, ok := v.Get(key)
+
+	return ok
+}
+
+func (v scopedView[T, P]) All() []*T {
+	all := v.tbl.All()
+	out := make([]*T, 0, len(all))
+
+	for _, row := range all {
+		if ownsSnapshot(v.caller, P(row).ownerAccount()) {
+			out = append(out, row)
+		}
+	}
+
+	return out
+}
+
+// describeOwnedLocked lists the caller's rows sorted by identifier, or the one row named by id.
+func describeOwnedLocked[T any, P ownedRow[T]](
+	v scopedView[T, P], id string, notFound error, label string, ident func(*T) string,
+) ([]T, error) {
+	if id != "" {
+		row, ok := v.Get(id)
+		if !ok {
+			return nil, fmt.Errorf("%w: %s %s not found", notFound, label, id)
+		}
+
+		return []T{*row}, nil
+	}
+
+	rows := v.All()
+	slices.SortFunc(rows, func(a, b *T) int { return cmp.Compare(ident(a), ident(b)) })
+
+	out := make([]T, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, *r)
+	}
+
+	return out, nil
 }

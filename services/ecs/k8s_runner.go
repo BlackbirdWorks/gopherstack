@@ -35,6 +35,7 @@ type k8sCluster interface {
 	DeletePod(ctx context.Context, name string, secrets ...string) error
 	FollowPod(ctx context.Context, name string, fn func(pod *corev1.Pod, gone bool) bool) error
 	StreamPodLogs(ctx context.Context, pod, containerName string, w io.Writer) error
+	GetPod(ctx context.Context, name string) (*corev1.Pod, error)
 }
 
 // k8sTask is the runner's record of one task's Pod.
@@ -64,6 +65,7 @@ type k8sRunner struct {
 	registryAuth      func(ctx context.Context, cd ContainerDefinition) (string, error)
 	envFileLookup     func(ctx context.Context, cd ContainerDefinition) ([]string, error)
 	taskEnv           func(task *Task, containerName string) []string
+	claim             claimFunc
 }
 
 // NewKubernetesRunner creates a TaskRunner backed by the Kubernetes API selected by CONTAINER_K8S_* settings.
@@ -239,7 +241,7 @@ func (r *k8sRunner) RunTaskContext(parent context.Context, task *Task, td *TaskD
 	default:
 	}
 
-	r.adopt(task, plan, podName, pod)
+	r.adopt(task, plan.containers, plan.secretNames(podName), podName, pod)
 
 	return nil
 }
@@ -332,12 +334,14 @@ func k8sLaunchError(err error) error {
 }
 
 // adopt records the launched Pod and starts the goroutines that follow it and forward its logs.
-func (r *k8sRunner) adopt(task *Task, plan *k8sPlan, podName string, pod *corev1.Pod) {
+func (r *k8sRunner) adopt(
+	task *Task, containers []k8sContainer, secrets []string, podName string, pod *corev1.Pod,
+) {
 	followCtx, followCancel := context.WithCancel(r.svcCtx)
 	logCtx, logCancel := context.WithCancel(r.svcCtx)
 
 	st := &k8sTask{
-		pod: podName, secrets: plan.secretNames(podName), containers: plan.containers,
+		pod: podName, secrets: secrets, containers: containers,
 		follow: followCancel, logs: logCancel, ip: pod.Status.PodIP,
 	}
 

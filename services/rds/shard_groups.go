@@ -27,6 +27,7 @@ func (b *InMemoryBackend) CreateDBShardGroup(
 	}
 
 	sg := &DBShardGroup{
+		OwnerAccountID:         b.caller,
 		DBShardGroupIdentifier: id,
 		DBClusterIdentifier:    clusterID,
 		DBShardGroupArn:        b.rdsARN("shard-group", id),
@@ -49,7 +50,7 @@ func (b *InMemoryBackend) DeleteDBShardGroup(id string) (*DBShardGroup, error) {
 	b.mu.Lock("DeleteDBShardGroup")
 	defer b.mu.Unlock()
 
-	sg, exists := b.shardGroups.Get(id)
+	sg, exists := viewOf(b.caller, b.shardGroups).Get(id)
 	if !exists {
 		return nil, fmt.Errorf("%w: %s", ErrDBShardGroupNotFound, id)
 	}
@@ -67,7 +68,7 @@ func (b *InMemoryBackend) DescribeDBShardGroups(id string) ([]DBShardGroup, erro
 	defer b.mu.RUnlock()
 
 	result := make([]DBShardGroup, 0, b.shardGroups.Len())
-	for _, sg := range b.shardGroups.All() {
+	for _, sg := range viewOf(b.caller, b.shardGroups).All() {
 		if id != "" && sg.DBShardGroupIdentifier != id {
 			continue
 		}
@@ -101,7 +102,7 @@ func (b *InMemoryBackend) ModifyDBShardGroup(
 	b.mu.Lock("ModifyDBShardGroup")
 	defer b.mu.Unlock()
 
-	sg, exists := b.shardGroups.Get(id)
+	sg, exists := viewOf(b.caller, b.shardGroups).Get(id)
 	if !exists {
 		return nil, fmt.Errorf("%w: %s", ErrDBShardGroupNotFound, id)
 	}
@@ -122,7 +123,7 @@ func (b *InMemoryBackend) RebootDBShardGroup(id string) (*DBShardGroup, error) {
 	b.mu.Lock("RebootDBShardGroup")
 	defer b.mu.Unlock()
 
-	sg, exists := b.shardGroups.Get(id)
+	sg, exists := viewOf(b.caller, b.shardGroups).Get(id)
 	if !exists {
 		return nil, fmt.Errorf("%w: %s", ErrDBShardGroupNotFound, id)
 	}

@@ -180,7 +180,7 @@ func (b *InMemoryBackend) autoPauseBlockedLocked(c *DBCluster) bool {
 }
 
 func (b *InMemoryBackend) inGlobalClusterLocked(c *DBCluster) bool {
-	for _, g := range b.globalClusters.All() {
+	for _, g := range viewOf(b.caller, b.globalClusters).All() {
 		for _, m := range g.GlobalClusterMembers {
 			if m.DBClusterArn == c.DBClusterArn {
 				return true

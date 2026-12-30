@@ -104,7 +104,7 @@ With `CONTAINER_RUNTIME=kubernetes` and ECS containers enabled (`config.engines=
 | `stopTimeout` | `terminationGracePeriodSeconds` (largest value, default 30) |
 | `essential` | Task stops when an essential container exits (`EssentialContainerExited`); a non-essential exit leaves it running |
 | `dependsOn` `SUCCESS` | Target runs as an init container. It must be non-essential; a non-zero exit fails the task |
-| `dependsOn` `START` | Accepted, but a Pod starts containers together: no ordering guarantee |
+| `dependsOn` `START` | Target (and what it waits on) runs as a native sidecar init container, started before the dependent; kubelet restarts it if it exits |
 | `volumesFrom`, `mountPoints`, `linuxParameters.tmpfs`, `sharedMemorySize` | Source container's mounts; `emptyDir` volumes (memory-backed for tmpfs and `/dev/shm`) |
 | Task volumes without a host path; task-scoped `dockerVolumeConfiguration` | `emptyDir`, gone with the Pod |
 | Host-path volumes | `hostPath` on the node |
@@ -124,7 +124,7 @@ Refused with `TaskFailedToStart` and a `stoppedReason` instead of being approxim
 - `devices` (a Pod spec cannot pass host devices; that needs a device plugin), container `restartPolicy` (Kubernetes restart policy is per Pod), FireLens
 - `dependsOn` `COMPLETE` and `HEALTHY` (a Pod has no equivalent for regular containers)
 
-`ulimits` and `ephemeralStorage` are ignored. Security-group enforcement, task adoption after a Gopherstack restart and task networking policies are not implemented for Pods.
+`ulimits` and `ephemeralStorage` are ignored. Security-group enforcement and task networking policies are not implemented for Pods. After a Gopherstack restart, running task Pods are adopted.
 
 ### Running outside the cluster
 

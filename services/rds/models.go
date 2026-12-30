@@ -115,6 +115,7 @@ type GlobalClusterMember struct {
 
 // CustomDBEngineVersion represents a custom engine version for RDS.
 type CustomDBEngineVersion struct {
+	OwnerAccountID     string `json:"ownerAccountID,omitempty"`
 	Engine             string `json:"engine"`
 	EngineVersion      string `json:"engineVersion"`
 	DBEngineVersionArn string `json:"dbEngineVersionArn,omitempty"`
@@ -229,6 +230,7 @@ type DBSnapshot struct {
 
 // DBSubnetGroup represents an RDS DB subnet group.
 type DBSubnetGroup struct {
+	OwnerAccountID           string   `json:"ownerAccountID,omitempty"`
 	DBSubnetGroupName        string   `json:"dbSubnetGroupName"`
 	DBSubnetGroupDescription string   `json:"dbSubnetGroupDescription"`
 	DBSubnetGroupArn         string   `json:"dbSubnetGroupArn,omitempty"`
@@ -257,6 +259,7 @@ type DBParameter struct {
 
 // DBParameterGroup represents an RDS DB parameter group.
 type DBParameterGroup struct {
+	OwnerAccountID         string                 `json:"ownerAccountID,omitempty"`
 	Parameters             map[string]DBParameter `json:"parameters"`
 	DBParameterGroupName   string                 `json:"dbParameterGroupName"`
 	DBParameterGroupArn    string                 `json:"dbParameterGroupArn,omitempty"`
@@ -272,6 +275,7 @@ type OptionGroupOption struct {
 
 // OptionGroup represents an RDS option group.
 type OptionGroup struct {
+	OwnerAccountID         string              `json:"ownerAccountID,omitempty"`
 	OptionGroupName        string              `json:"optionGroupName"`
 	OptionGroupDescription string              `json:"optionGroupDescription"`
 	OptionGroupArn         string              `json:"optionGroupArn,omitempty"`
@@ -400,6 +404,7 @@ type DBClusterSnapshot struct {
 
 // DBClusterEndpoint represents a custom endpoint for an RDS cluster.
 type DBClusterEndpoint struct {
+	OwnerAccountID              string `json:"ownerAccountID,omitempty"`
 	DBClusterEndpointIdentifier string `json:"dbClusterEndpointIdentifier"`
 	DBClusterIdentifier         string `json:"dbClusterIdentifier"`
 	DBClusterEndpointArn        string `json:"dbClusterEndpointArn,omitempty"`
@@ -419,6 +424,7 @@ type ClusterEndpointOptions struct {
 
 // ExportTask represents an RDS export task.
 type ExportTask struct {
+	OwnerAccountID       string `json:"ownerAccountID,omitempty"`
 	ExportTaskIdentifier string `json:"exportTaskIdentifier"`
 	SourceArn            string `json:"sourceArn"`
 	Status               string `json:"status"`
@@ -429,6 +435,7 @@ type ExportTask struct {
 
 // GlobalCluster represents an RDS global cluster.
 type GlobalCluster struct {
+	OwnerAccountID          string                `json:"ownerAccountID,omitempty"`
 	GlobalClusterIdentifier string                `json:"globalClusterIdentifier"`
 	GlobalClusterArn        string                `json:"globalClusterArn,omitempty"`
 	Engine                  string                `json:"engine"`
@@ -551,6 +558,7 @@ type ServerlessV2PlatformVersionInfo struct {
 
 // ReservedDBInstance represents a purchased reserved DB instance.
 type ReservedDBInstance struct {
+	OwnerAccountID                string  `json:"ownerAccountID,omitempty"`
 	ReservedDBInstanceID          string  `json:"reservedDBInstanceId"`
 	ReservedDBInstancesOfferingID string  `json:"reservedDBInstancesOfferingId"`
 	DBInstanceClass               string  `json:"dbInstanceClass"`
@@ -611,6 +619,7 @@ type DBLogFile struct {
 
 // EventSubscription represents an RDS event notification subscription.
 type EventSubscription struct {
+	OwnerAccountID       string   `json:"ownerAccountID,omitempty"`
 	SubscriptionName     string   `json:"subscriptionName"`
 	SnsTopicArn          string   `json:"snsTopicArn"`
 	EventSubscriptionArn string   `json:"eventSubscriptionArn,omitempty"`
@@ -638,6 +647,7 @@ type IPRange struct {
 
 // DBSecurityGroup represents an RDS DB security group.
 type DBSecurityGroup struct {
+	OwnerAccountID             string    `json:"ownerAccountID,omitempty"`
 	DBSecurityGroupName        string    `json:"dbSecurityGroupName"`
 	DBSecurityGroupDescription string    `json:"dbSecurityGroupDescription"`
 	DBSecurityGroupArn         string    `json:"dbSecurityGroupArn,omitempty"`
@@ -646,6 +656,7 @@ type DBSecurityGroup struct {
 
 // BlueGreenDeployment represents an RDS Blue/Green Deployment.
 type BlueGreenDeployment struct {
+	OwnerAccountID                string `json:"ownerAccountID,omitempty"`
 	BlueGreenDeploymentIdentifier string `json:"blueGreenDeploymentIdentifier"`
 	BlueGreenDeploymentName       string `json:"blueGreenDeploymentName"`
 	Source                        string `json:"source"`
@@ -669,6 +680,7 @@ type DNSRegistrar interface {
 
 // DBShardGroup represents an Aurora Limitless DB shard group.
 type DBShardGroup struct {
+	OwnerAccountID         string  `json:"ownerAccountID,omitempty"`
 	DBShardGroupIdentifier string  `json:"dbShardGroupIdentifier"`
 	DBClusterIdentifier    string  `json:"dbClusterIdentifier"`
 	DBShardGroupArn        string  `json:"dbShardGroupArn,omitempty"`
@@ -690,6 +702,7 @@ type IntegrationError struct {
 
 // Integration represents an RDS zero-ETL integration to Amazon Redshift.
 type Integration struct {
+	OwnerAccountID         string             `json:"ownerAccountID,omitempty"`
 	CreatedAt              time.Time          `json:"createdAt"`
 	IntegrationArn         string             `json:"integrationArn"`
 	IntegrationName        string             `json:"integrationName"`
@@ -707,6 +720,7 @@ type Integration struct {
 
 // TenantDatabase represents a tenant database within a multi-tenant RDS instance.
 type TenantDatabase struct {
+	OwnerAccountID string `json:"ownerAccountID,omitempty"`
 	MasterSecret
 	CreatedAt            time.Time `json:"createdAt"`
 	DBInstanceIdentifier string    `json:"dbInstanceIdentifier"`
@@ -719,6 +733,7 @@ type TenantDatabase struct {
 
 // DBClusterAutomatedBackup represents an automated backup record for an RDS cluster.
 type DBClusterAutomatedBackup struct {
+	OwnerAccountID        string `json:"ownerAccountID,omitempty"`
 	DBClusterIdentifier   string `json:"dbClusterIdentifier"`
 	DBClusterResourceID   string `json:"dbClusterResourceId"`
 	Engine                string `json:"engine"`

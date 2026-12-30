@@ -22,6 +22,7 @@ func proxyRandSuffix() string {
 
 // DBProxy represents an RDS DB proxy.
 type DBProxy struct {
+	OwnerAccountID              string               `json:"ownerAccountID,omitempty"`
 	CreatedDate                 time.Time            `json:"createdDate"`
 	UpdatedDate                 time.Time            `json:"updatedDate"`
 	DefaultAuthScheme           string               `json:"defaultAuthScheme,omitempty"`
@@ -74,6 +75,7 @@ type DBProxyTarget struct {
 
 // DBProxyTargetGroup represents a group of targets for a DB proxy.
 type DBProxyTargetGroup struct {
+	OwnerAccountID       string               `json:"ownerAccountID,omitempty"`
 	CreatedDate          time.Time            `json:"createdDate"`
 	UpdatedDate          time.Time            `json:"updatedDate"`
 	DBProxyName          string               `json:"dbProxyName"`
@@ -86,6 +88,7 @@ type DBProxyTargetGroup struct {
 
 // DBProxyEndpoint represents a custom endpoint for a DB proxy.
 type DBProxyEndpoint struct {
+	OwnerAccountID      string    `json:"ownerAccountID,omitempty"`
 	CreatedDate         time.Time `json:"createdDate"`
 	DBProxyEndpointName string    `json:"dbProxyEndpointName"`
 	DBProxyEndpointARN  string    `json:"dbProxyEndpointArn"`
@@ -115,6 +118,7 @@ func (b *InMemoryBackend) CreateDBProxy(
 	}
 
 	proxy := &DBProxy{
+		OwnerAccountID:              b.caller,
 		DBProxyName:                 name,
 		DBProxyARN:                  arn.Build("rds", b.region, b.accountID, fmt.Sprintf("db-proxy:prx-%s", name)),
 		Status:                      instanceStatusAvailable,
@@ -141,6 +145,7 @@ func (b *InMemoryBackend) CreateDBProxy(
 
 	// Auto-create default target group
 	tg := &DBProxyTargetGroup{
+		OwnerAccountID:       b.caller,
 		DBProxyName:          name,
 		TargetGroupName:      proxyDefaultTargetGroupName,
 		TargetGroupARN:       arn.Build("rds", b.region, b.accountID, fmt.Sprintf("target-group:%s/default", name)),
@@ -160,7 +165,7 @@ func (b *InMemoryBackend) DeleteDBProxy(name string) (*DBProxy, error) {
 	b.mu.Lock("DeleteDBProxy")
 	defer b.mu.Unlock()
 
-	proxy, exists := b.proxies.Get(name)
+	proxy, exists := viewOf(b.caller, b.proxies).Get(name)
 	if !exists {
 		return nil, fmt.Errorf("%w: DBProxy %s not found", ErrDBProxyNotFound, name)
 	}
@@ -168,13 +173,13 @@ func (b *InMemoryBackend) DeleteDBProxy(name string) (*DBProxy, error) {
 	b.proxies.Delete(name)
 
 	// Clean up associated target groups and targets
-	for _, tg := range b.proxyTargetGroups.All() {
+	for _, tg := range viewOf(b.caller, b.proxyTargetGroups).All() {
 		if tg.DBProxyName == name {
 			b.proxyTargetGroups.Delete(proxyTargetGroupsKeyFn(tg))
 		}
 	}
 	delete(b.proxyTargets, name)
-	for _, ep := range b.proxyEndpoints.All() {
+	for _, ep := range viewOf(b.caller, b.proxyEndpoints).All() {
 		if ep.DBProxyName == name {
 			b.proxyEndpoints.Delete(proxyEndpointsKeyFn(ep))
 		}
@@ -189,7 +194,7 @@ func (b *InMemoryBackend) DescribeDBProxies(name string) ([]DBProxy, error) {
 	defer b.mu.RUnlock()
 
 	result := make([]DBProxy, 0, b.proxies.Len())
-	for _, p := range b.proxies.All() {
+	for _, p := range viewOf(b.caller, b.proxies).All() {
 		if name != "" && p.DBProxyName != name {
 			continue
 		}
@@ -214,7 +219,7 @@ func (b *InMemoryBackend) ModifyDBProxy(
 	b.mu.Lock("ModifyDBProxy")
 	defer b.mu.Unlock()
 
-	proxy, exists := b.proxies.Get(name)
+	proxy, exists := viewOf(b.caller, b.proxies).Get(name)
 	if !exists {
 		return nil, fmt.Errorf("%w: DBProxy %s not found", ErrDBProxyNotFound, name)
 	}
@@ -245,7 +250,7 @@ func (b *InMemoryBackend) RegisterDBProxyTargets(
 	b.mu.Lock("RegisterDBProxyTargets")
 	defer b.mu.Unlock()
 
-	if _, exists := b.proxies.Get(proxyName); !exists {
+	if _, exists := viewOf(b.caller, b.proxies).Get(proxyName); !exists {
 		return nil, fmt.Errorf("%w: DBProxy %s not found", ErrDBProxyNotFound, proxyName)
 	}
 
@@ -295,7 +300,7 @@ func (b *InMemoryBackend) DeregisterDBProxyTargets(
 	b.mu.Lock("DeregisterDBProxyTargets")
 	defer b.mu.Unlock()
 
-	if _, exists := b.proxies.Get(proxyName); !exists {
+	if _, exists := viewOf(b.caller, b.proxies).Get(proxyName); !exists {
 		return fmt.Errorf("%w: DBProxy %s not found", ErrDBProxyNotFound, proxyName)
 	}
 
@@ -324,7 +329,7 @@ func (b *InMemoryBackend) DescribeDBProxyTargets(proxyName, _ string) ([]DBProxy
 	b.mu.RLock("DescribeDBProxyTargets")
 	defer b.mu.RUnlock()
 
-	if _, exists := b.proxies.Get(proxyName); !exists {
+	if _, exists := viewOf(b.caller, b.proxies).Get(proxyName); !exists {
 		return nil, fmt.Errorf("%w: DBProxy %s not found", ErrDBProxyNotFound, proxyName)
 	}
 
@@ -341,12 +346,12 @@ func (b *InMemoryBackend) DescribeDBProxyTargetGroups(proxyName, targetGroupName
 	b.mu.RLock("DescribeDBProxyTargetGroups")
 	defer b.mu.RUnlock()
 
-	if _, exists := b.proxies.Get(proxyName); !exists {
+	if _, exists := viewOf(b.caller, b.proxies).Get(proxyName); !exists {
 		return nil, fmt.Errorf("%w: DBProxy %s not found", ErrDBProxyNotFound, proxyName)
 	}
 
 	result := make([]DBProxyTargetGroup, 0, b.proxyTargetGroups.Len())
-	for _, tg := range b.proxyTargetGroups.All() {
+	for _, tg := range viewOf(b.caller, b.proxyTargetGroups).All() {
 		if tg.DBProxyName != proxyName {
 			continue
 		}
@@ -371,7 +376,7 @@ func (b *InMemoryBackend) ModifyDBProxyTargetGroup(
 	defer b.mu.Unlock()
 
 	key := proxyName + "/" + targetGroupName
-	tg, exists := b.proxyTargetGroups.Get(key)
+	tg, exists := viewOf(b.caller, b.proxyTargetGroups).Get(key)
 	if !exists {
 		return nil, fmt.Errorf(
 			"%w: target group %s for proxy %s not found",
@@ -430,7 +435,7 @@ func (b *InMemoryBackend) CreateDBProxyEndpoint(
 	b.mu.Lock("CreateDBProxyEndpoint")
 	defer b.mu.Unlock()
 
-	if _, exists := b.proxies.Get(proxyName); !exists {
+	if _, exists := viewOf(b.caller, b.proxies).Get(proxyName); !exists {
 		return nil, fmt.Errorf("%w: DBProxy %s not found", ErrDBProxyNotFound, proxyName)
 	}
 	if _, exists := b.proxyEndpoints.Get(endpointName); exists {
@@ -442,6 +447,7 @@ func (b *InMemoryBackend) CreateDBProxyEndpoint(
 	}
 
 	ep := &DBProxyEndpoint{
+		OwnerAccountID:      b.caller,
 		DBProxyEndpointName: endpointName,
 		DBProxyEndpointARN:  arn.Build("rds", b.region, b.accountID, fmt.Sprintf("db-proxy-endpoint:%s", endpointName)),
 		DBProxyName:         proxyName,
@@ -468,7 +474,7 @@ func (b *InMemoryBackend) DeleteDBProxyEndpoint(endpointName string) (*DBProxyEn
 	b.mu.Lock("DeleteDBProxyEndpoint")
 	defer b.mu.Unlock()
 
-	ep, exists := b.proxyEndpoints.Get(endpointName)
+	ep, exists := viewOf(b.caller, b.proxyEndpoints).Get(endpointName)
 	if !exists {
 		return nil, fmt.Errorf("%w: DBProxyEndpoint %s not found", ErrDBProxyEndpointNotFound, endpointName)
 	}
@@ -486,7 +492,7 @@ func (b *InMemoryBackend) DescribeDBProxyEndpoints(proxyName, endpointName strin
 	defer b.mu.RUnlock()
 
 	result := make([]DBProxyEndpoint, 0, b.proxyEndpoints.Len())
-	for _, ep := range b.proxyEndpoints.All() {
+	for _, ep := range viewOf(b.caller, b.proxyEndpoints).All() {
 		if proxyName != "" && ep.DBProxyName != proxyName {
 			continue
 		}
@@ -508,7 +514,7 @@ func (b *InMemoryBackend) ModifyDBProxyEndpoint(endpointName string, vpcSGIDs []
 	b.mu.Lock("ModifyDBProxyEndpoint")
 	defer b.mu.Unlock()
 
-	ep, exists := b.proxyEndpoints.Get(endpointName)
+	ep, exists := viewOf(b.caller, b.proxyEndpoints).Get(endpointName)
 	if !exists {
 		return nil, fmt.Errorf("%w: DBProxyEndpoint %s not found", ErrDBProxyEndpointNotFound, endpointName)
 	}

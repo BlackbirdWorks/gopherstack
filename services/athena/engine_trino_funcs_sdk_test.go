@@ -201,7 +201,7 @@ func TestSDK_TrinoStatisticalAggregates(t *testing.T) {
 			[][]string{{"4"}},
 		},
 		{"bitwise distinct", "SELECT bitwise_xor_agg(DISTINCT x) FROM series", "bigint", [][]string{{"8"}}},
-		{"bitwise empty", "SELECT bitwise_or_agg(x) FROM series WHERE g = 'z'", "varchar", [][]string{{""}}},
+		{"bitwise empty", "SELECT bitwise_or_agg(x) FROM series WHERE g = 'z'", "bigint", [][]string{{""}}},
 		{"regr_slope", "SELECT round(regr_slope(y, x), 6) FROM series WHERE g = 'a'", "double", [][]string{{"2.0"}}},
 		{
 			"regr_intercept",
@@ -213,9 +213,9 @@ func TestSDK_TrinoStatisticalAggregates(t *testing.T) {
 			"regr group", "SELECT round(regr_slope(y, x), 6) FROM series GROUP BY g ORDER BY g", "double",
 			[][]string{{"2.0"}, {"2.0"}},
 		},
-		{"regr no variance", "SELECT regr_slope(y, x) FROM series WHERE x = 1", "varchar", [][]string{{""}}},
+		{"regr no variance", "SELECT regr_slope(y, x) FROM series WHERE x = 1", "double", [][]string{{""}}},
 		{"skewness", "SELECT round(skewness(x), 6) FROM series", "double", [][]string{{"1.882335"}}},
-		{"skewness too few", "SELECT skewness(x) FROM series WHERE g = 'b'", "varchar", [][]string{{""}}},
+		{"skewness too few", "SELECT skewness(x) FROM series WHERE g = 'b'", "double", [][]string{{""}}},
 		{"kurtosis", "SELECT round(kurtosis(x), 6) FROM series", "double", [][]string{{"3.768423"}}},
 	}
 

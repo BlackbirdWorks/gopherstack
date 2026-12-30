@@ -56,6 +56,7 @@ type RoutingEndpointConfig struct {
 
 // DBClusterGroup groups Aurora DB clusters for coordinated backup and upgrade.
 type DBClusterGroup struct {
+	OwnerAccountID         string                 `json:"ownerAccountID,omitempty"`
 	CreateTime             time.Time              `json:"createTime"`
 	EarliestRestorableTime time.Time              `json:"-"`
 	LatestRestorableTime   time.Time              `json:"-"`
@@ -367,6 +368,7 @@ func (b *InMemoryBackend) CreateDBClusterGroup(in CreateDBClusterGroupInput) (*D
 
 func (b *InMemoryBackend) newClusterGroupLocked(id, engine, backup, maint string, retention int) *DBClusterGroup {
 	return &DBClusterGroup{
+		OwnerAccountID:        b.caller,
 		Identifier:            id,
 		Arn:                   b.rdsARN("cluster-group", id),
 		ResourceID:            awsid.New("cg-"),
@@ -442,7 +444,7 @@ func (b *InMemoryBackend) DescribeDBClusterGroups(id string) ([]DBClusterGroup, 
 	defer b.mu.RUnlock()
 
 	if id != "" {
-		g, ok := b.clusterGroups.Get(normalizeID(refID(id)))
+		g, ok := viewOf(b.caller, b.clusterGroups).Get(normalizeID(refID(id)))
 		if !ok {
 			return nil, fmt.Errorf("%w: DB cluster group %s not found", ErrDBClusterGroupNotFound, id)
 		}
@@ -450,7 +452,7 @@ func (b *InMemoryBackend) DescribeDBClusterGroups(id string) ([]DBClusterGroup, 
 		return []DBClusterGroup{*b.viewGroupLocked(g)}, nil
 	}
 	out := make([]DBClusterGroup, 0, b.clusterGroups.Len())
-	for _, g := range b.clusterGroups.All() {
+	for _, g := range viewOf(b.caller, b.clusterGroups).All() {
 		out = append(out, *b.viewGroupLocked(g))
 	}
 
@@ -458,7 +460,7 @@ func (b *InMemoryBackend) DescribeDBClusterGroups(id string) ([]DBClusterGroup, 
 }
 
 func (b *InMemoryBackend) requireAvailableGroupLocked(id string) (*DBClusterGroup, error) {
-	g, ok := b.clusterGroups.Get(normalizeID(refID(id)))
+	g, ok := viewOf(b.caller, b.clusterGroups).Get(normalizeID(refID(id)))
 	if !ok {
 		return nil, fmt.Errorf("%w: DB cluster group %s not found", ErrDBClusterGroupNotFound, id)
 	}
@@ -620,7 +622,7 @@ func (b *InMemoryBackend) leaveGroupLocked(c *DBCluster) {
 	if c.DBClusterGroupIdentifier == "" {
 		return
 	}
-	if g, ok := b.clusterGroups.Get(normalizeID(c.DBClusterGroupIdentifier)); ok {
+	if g, ok := viewOf(b.caller, b.clusterGroups).Get(normalizeID(c.DBClusterGroupIdentifier)); ok {
 		b.closeMemberIntervalLocked(g, c)
 	}
 	c.DBClusterGroupIdentifier = ""

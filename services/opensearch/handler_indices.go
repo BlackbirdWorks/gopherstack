@@ -273,6 +273,10 @@ func (h *Handler) handleCreateIndexRoute(
 		h.handleIndexDocument(w, r, sp)
 	case indexOpSearch:
 		h.handleSearchIndex(w, r, sp)
+	case indexOpCreate:
+		h.handleCreateDocument(w, r, sp)
+	case indexOpUpdate:
+		h.handleUpdateDocument(w, r, sp)
 	case "":
 		h.handleCreateIndex(w, r, sp)
 	default:
@@ -423,6 +427,8 @@ func (h *Handler) writeIndexError(r *http.Request, w http.ResponseWriter, err er
 		h.writeError(r, w, http.StatusNotFound, "ResourceNotFoundException", err.Error())
 	case errors.Is(err, ErrValidation):
 		h.writeError(r, w, http.StatusBadRequest, "ValidationException", err.Error())
+	case errors.Is(err, ErrDocumentVersionConflict):
+		h.writeError(r, w, http.StatusConflict, "ConflictException", err.Error())
 	case errors.Is(err, ErrAccessDenied):
 		h.writeError(r, w, http.StatusForbidden, "AccessDeniedException", err.Error())
 	default:

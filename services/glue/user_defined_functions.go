@@ -9,6 +9,7 @@ import (
 	"github.com/blackbirdworks/gopherstack/pkgs/strs"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/arn"
+	"github.com/blackbirdworks/gopherstack/pkgs/awstime"
 )
 
 func cloneUDF(u *UserDefinedFunction) *UserDefinedFunction {
@@ -77,6 +78,7 @@ func (b *InMemoryBackend) CreateUserDefinedFunction(
 	udf.CatalogID = b.resolveCatalogID(input.CatalogID)
 	udf.FunctionARN = b.udfARN(dbName, input.FunctionName)
 	udf.CreateTime = float64(time.Now().Unix())
+	udf.ResourceURIs = stampResourceURIs(input.ResourceURIs, nil)
 	b.udfs.Put(&udf)
 	if len(tags) > 0 {
 		_ = b.tagResource(udf.FunctionARN, tags)
@@ -144,6 +146,7 @@ func (b *InMemoryBackend) UpdateUserDefinedFunction(
 	input.FunctionARN = existing.FunctionARN
 	input.CatalogID = existing.CatalogID
 	input.CreateTime = existing.CreateTime
+	input.ResourceURIs = stampResourceURIs(input.ResourceURIs, existing.ResourceURIs)
 	input.Tags = existing.Tags
 	b.udfs.Put(&input)
 
@@ -167,4 +170,30 @@ func (b *InMemoryBackend) DeleteUserDefinedFunction(dbName, name string) error {
 	b.udfs.Delete(key)
 
 	return nil
+}
+
+// stampResourceURIs keeps LastModified for unchanged URIs and stamps new or changed ones with now.
+func stampResourceURIs(uris, previous []ResourceURI) []ResourceURI {
+	if len(uris) == 0 {
+		return uris
+	}
+
+	now := awstime.NewEpochTime(time.Now().UTC())
+	out := make([]ResourceURI, len(uris))
+
+	for i, u := range uris {
+		u.LastModified = &now
+
+		for _, p := range previous {
+			if p.ResourceType == u.ResourceType && p.URI == u.URI && p.LastModified != nil {
+				u.LastModified = p.LastModified
+
+				break
+			}
+		}
+
+		out[i] = u
+	}
+
+	return out
 }

@@ -19,7 +19,12 @@ type createGlossaryInput struct {
 }
 
 func (h *Handler) handleCreateGlossary(_ context.Context, in *createGlossaryInput) (*Glossary, error) {
-	return h.Backend.CreateGlossaryWithToken(in.Name, in.Description, in.ClientToken)
+	g, err := h.Backend.CreateGlossaryWithToken(in.Name, in.Description, in.ClientToken)
+	if err != nil {
+		return nil, err
+	}
+
+	return g.withoutTimes(), nil
 }
 
 type getGlossaryInput struct {
@@ -37,7 +42,12 @@ type updateGlossaryInput struct {
 }
 
 func (h *Handler) handleUpdateGlossary(_ context.Context, in *updateGlossaryInput) (*Glossary, error) {
-	return h.Backend.UpdateGlossary(in.Identifier, in.Name, in.Description)
+	g, err := h.Backend.UpdateGlossary(in.Identifier, in.Name, in.Description)
+	if err != nil {
+		return nil, err
+	}
+
+	return g.withoutTimes(), nil
 }
 
 type deleteGlossaryInput struct {
@@ -82,9 +92,14 @@ type createGlossaryTermInput struct {
 }
 
 func (h *Handler) handleCreateGlossaryTerm(_ context.Context, in *createGlossaryTermInput) (*GlossaryTerm, error) {
-	return h.Backend.CreateGlossaryTermWithToken(
+	t, err := h.Backend.CreateGlossaryTermWithToken(
 		in.GlossaryIdentifier, in.Name, in.ShortDescription, in.LongDescription, in.ClientToken,
 	)
+	if err != nil {
+		return nil, err
+	}
+
+	return t.withoutTimes(), nil
 }
 
 type getGlossaryTermInput struct {
@@ -103,7 +118,12 @@ type updateGlossaryTermInput struct {
 }
 
 func (h *Handler) handleUpdateGlossaryTerm(_ context.Context, in *updateGlossaryTermInput) (*GlossaryTerm, error) {
-	return h.Backend.UpdateGlossaryTerm(in.Identifier, in.Name, in.ShortDescription, in.LongDescription)
+	t, err := h.Backend.UpdateGlossaryTerm(in.Identifier, in.Name, in.ShortDescription, in.LongDescription)
+	if err != nil {
+		return nil, err
+	}
+
+	return t.withoutTimes(), nil
 }
 
 type deleteGlossaryTermInput struct {
@@ -140,7 +160,10 @@ func (h *Handler) handleListGlossaryTerms(
 
 	items := make([]*GlossaryTermItem, len(terms))
 	for i, t := range terms {
-		items[i] = &GlossaryTermItem{ID: t.ID, Name: t.Name, ShortDescription: t.ShortDescription}
+		items[i] = &GlossaryTermItem{
+			ID: t.ID, Name: t.Name, ShortDescription: t.ShortDescription,
+			CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
+		}
 	}
 
 	limit := maxGlossaryListResults

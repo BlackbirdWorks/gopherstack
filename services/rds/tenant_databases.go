@@ -51,6 +51,7 @@ func (b *InMemoryBackend) CreateTenantDatabaseWithSecret(
 	}
 
 	tdb := &TenantDatabase{
+		OwnerAccountID:       b.caller,
 		MasterSecret:         secret,
 		DBInstanceIdentifier: instanceID,
 		TenantDBName:         tenantDBName,
@@ -97,7 +98,7 @@ func (b *InMemoryBackend) DeleteTenantDatabase(
 	defer b.mu.Unlock()
 
 	key := tenantKey(instanceID, tenantDBName)
-	tdb, exists := b.tenantDatabases.Get(key)
+	tdb, exists := viewOf(b.caller, b.tenantDatabases).Get(key)
 	if !exists {
 		return nil, fmt.Errorf("%w: %s/%s", ErrTenantDatabaseNotFound, instanceID, tenantDBName)
 	}
@@ -139,7 +140,7 @@ func (b *InMemoryBackend) DescribeTenantDatabases(
 	defer b.mu.RUnlock()
 
 	result := make([]TenantDatabase, 0, b.tenantDatabases.Len())
-	for _, tdb := range b.tenantDatabases.All() {
+	for _, tdb := range viewOf(b.caller, b.tenantDatabases).All() {
 		if instanceID != "" && tdb.DBInstanceIdentifier != instanceID {
 			continue
 		}
@@ -242,7 +243,7 @@ func (b *InMemoryBackend) ModifyTenantDatabaseWithSecret(
 	defer b.mu.Unlock()
 
 	key := tenantKey(instanceID, tenantDBName)
-	tdb, exists := b.tenantDatabases.Get(key)
+	tdb, exists := viewOf(b.caller, b.tenantDatabases).Get(key)
 	if !exists {
 		return nil, fmt.Errorf("%w: %s/%s", ErrTenantDatabaseNotFound, instanceID, tenantDBName)
 	}

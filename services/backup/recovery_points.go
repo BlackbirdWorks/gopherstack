@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -76,11 +77,17 @@ func (b *InMemoryBackend) GetRecoveryPointRestoreMetadata(
 		return nil, fmt.Errorf("%w: vault %s not found", ErrNotFound, vaultName)
 	}
 
-	if !b.recoveryPoints.Has(recoveryPointKey(vaultName, recoveryPointArn)) {
+	rp, ok := b.recoveryPoints.Get(recoveryPointKey(vaultName, recoveryPointArn))
+	if !ok {
 		return nil, fmt.Errorf("%w: recovery point %s not found", ErrNotFound, recoveryPointArn)
 	}
 
-	return map[string]string{}, nil
+	md := map[string]string{}
+	if src, isSrc := b.engines[rp.ResourceType].(restoreMetadataSource); isSrc && len(rp.Snapshot) > 0 {
+		maps.Copy(md, src.restoreMetadata(rp.Snapshot))
+	}
+
+	return md, nil
 }
 
 // recoveryPointUnderActiveLegalHold reports whether rp is covered by any

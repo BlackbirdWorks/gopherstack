@@ -895,3 +895,51 @@ func TestVaultType(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateLocalBackupVault(t *testing.T) {
+	t.Parallel()
+
+	const (
+		appliance = "arn:aws:backup-gateway:us-east-1:123456789012:appliance/app-1"
+		key       = "arn:aws:kms:us-east-1:123456789012:key/k-1"
+	)
+
+	tests := []struct {
+		body       map[string]any
+		name       string
+		wantStatus int
+	}{
+		{
+			name: "success", wantStatus: http.StatusOK,
+			body: map[string]any{"ApplianceArn": appliance, "EncryptionKeyArn": key},
+		},
+		{
+			name: "missing appliance", wantStatus: http.StatusBadRequest,
+			body: map[string]any{"EncryptionKeyArn": key},
+		},
+		{
+			name: "missing key", wantStatus: http.StatusBadRequest,
+			body: map[string]any{"ApplianceArn": appliance},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newTestBackupHandler()
+			rec := doREST(t, h, http.MethodPut, "/local-backup-vaults/local-vault", tt.body)
+			require.Equal(t, tt.wantStatus, rec.Code, rec.Body.String())
+
+			if tt.wantStatus != http.StatusOK {
+				return
+			}
+
+			assert.Equal(t, "local-vault", parseResp(t, rec)["BackupVaultName"])
+
+			desc := parseResp(t, doREST(t, h, http.MethodGet, "/backup-vaults/local-vault", nil))
+			assert.Equal(t, "LOCAL_BACKUP_VAULT", desc["VaultType"])
+			assert.Equal(t, appliance, desc["ApplianceArn"])
+		})
+	}
+}

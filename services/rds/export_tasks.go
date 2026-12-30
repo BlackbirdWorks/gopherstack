@@ -25,6 +25,7 @@ func (b *InMemoryBackend) StartExportTask(
 		return nil, fmt.Errorf("%w: export task %s already exists", ErrExportTaskAlreadyExists, taskID)
 	}
 	task := &ExportTask{
+		OwnerAccountID:       b.caller,
 		ExportTaskIdentifier: taskID,
 		SourceArn:            sourceARN,
 		Status:               "COMPLETE",
@@ -42,31 +43,9 @@ func (b *InMemoryBackend) StartExportTask(
 func (b *InMemoryBackend) DescribeExportTasks(taskID string) ([]ExportTask, error) {
 	b.mu.RLock("DescribeExportTasks")
 	defer b.mu.RUnlock()
-	if taskID != "" {
-		task, exists := b.exportTasks.Get(taskID)
-		if !exists {
-			return nil, fmt.Errorf("%w: export task %s not found", ErrExportTaskNotFound, taskID)
-		}
-		cp := *task
 
-		return []ExportTask{cp}, nil
-	}
-	result := make([]ExportTask, 0, b.exportTasks.Len())
-	for _, task := range b.exportTasks.All() {
-		result = append(result, *task)
-	}
-	slices.SortFunc(result, func(a, b ExportTask) int {
-		if a.ExportTaskIdentifier < b.ExportTaskIdentifier {
-			return -1
-		}
-		if a.ExportTaskIdentifier > b.ExportTaskIdentifier {
-			return 1
-		}
-
-		return 0
-	})
-
-	return result, nil
+	return describeOwnedLocked(viewOf(b.caller, b.exportTasks), taskID, ErrExportTaskNotFound,
+		"export task", func(t *ExportTask) string { return t.ExportTaskIdentifier })
 }
 
 // isKnownExportTaskFilterName reports whether name is a Filters.Filter.N.Name
@@ -139,7 +118,7 @@ func (b *InMemoryBackend) CancelExportTask(taskID string) (*ExportTask, error) {
 	}
 	b.mu.Lock("CancelExportTask")
 	defer b.mu.Unlock()
-	task, exists := b.exportTasks.Get(taskID)
+	task, exists := viewOf(b.caller, b.exportTasks).Get(taskID)
 	if !exists {
 		return nil, fmt.Errorf("%w: export task %s not found", ErrExportTaskNotFound, taskID)
 	}

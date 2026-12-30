@@ -54,6 +54,8 @@ func registerEngineFuncs() {
 			registerArrayOpFuncs()
 			registerTrinoMathFuncs()
 			registerTrinoStringFuncs()
+			registerTrinoMoreFuncs()
+			registerMoreAggregates()
 		})
 		registerRowCompareFuncs()
 		registerUnnestModule()

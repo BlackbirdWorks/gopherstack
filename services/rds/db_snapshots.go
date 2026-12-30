@@ -61,7 +61,7 @@ func (b *InMemoryBackend) CreateDBSnapshotAs(caller, snapshotID, instanceID stri
 // multi-tenant (CDB) instance's PDBs along with the instance itself. Callers
 // must already hold b.mu for writing.
 func (b *InMemoryBackend) copyTenantDatabasesToSnapshotLocked(snapshotID string, inst *DBInstance) {
-	for _, tdb := range b.tenantDatabases.All() {
+	for _, tdb := range viewOf(b.caller, b.tenantDatabases).All() {
 		if !idEqual(tdb.DBInstanceIdentifier, inst.DBInstanceIdentifier) {
 			continue
 		}

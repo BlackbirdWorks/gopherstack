@@ -14,7 +14,15 @@ type putFormTypeInput struct {
 }
 
 func (h *Handler) handlePutFormType(_ context.Context, in *putFormTypeInput) (*FormType, error) {
-	return h.Backend.PutFormType(in.Name, in.Schema)
+	ft, err := h.Backend.PutFormType(in.Name, in.Schema)
+	if err != nil {
+		return nil, err
+	}
+
+	out := *ft
+	out.UpdatedAt = nil
+
+	return &out, nil
 }
 
 type getFormTypeInput struct {
@@ -52,7 +60,7 @@ func (h *Handler) handleListFormTypes(_ context.Context, in *listFormTypesInput)
 
 	items := make([]*FormTypeItem, len(types))
 	for i, ft := range types {
-		items[i] = &FormTypeItem{ID: ft.ID, Name: ft.Name}
+		items[i] = &FormTypeItem{ID: ft.ID, Name: ft.Name, UpdatedAt: ft.UpdatedAt}
 	}
 
 	limit := maxFormTypeListResults

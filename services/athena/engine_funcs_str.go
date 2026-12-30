@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"hash/crc32"
 	"math"
 	"math/rand/v2"
@@ -286,6 +287,10 @@ func hashFunc(sum func([]byte) []byte) func(*fnCtx, []driver.Value) (driver.Valu
 		return hex.EncodeToString(sum(b)), nil
 	}
 }
+
+func newMD5() hash.Hash { return md5.New() } //nolint:gosec // Athena exposes hmac_md5()
+
+func newSHA1() hash.Hash { return sha1.New() } //nolint:gosec // Athena exposes hmac_sha1()
 
 func sumMD5(b []byte) []byte {
 	s := md5.Sum(b) //nolint:gosec // Athena exposes md5()

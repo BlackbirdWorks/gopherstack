@@ -136,6 +136,15 @@ func (e *ec2Engine) capture(_ context.Context, resourceArn string) (jsontext.Val
 	return json.Marshal(info, jsonx.V1())
 }
 
+func (e *ec2Engine) restoreMetadata(data jsontext.Value) map[string]string {
+	var info InstanceInfo
+	if json.Unmarshal(data, &info, jsonx.V1()) != nil {
+		return nil
+	}
+
+	return map[string]string{"InstanceType": info.InstanceType, "SubnetId": info.SubnetID}
+}
+
 func (e *ec2Engine) restore(_ context.Context, data jsontext.Value, md map[string]string) (string, error) {
 	var info InstanceInfo
 	if err := json.Unmarshal(data, &info, jsonx.V1()); err != nil {
@@ -171,6 +180,23 @@ func (e *efsEngine) capture(ctx context.Context, resourceArn string) (jsontext.V
 	}
 
 	return json.Marshal(info, jsonx.V1())
+}
+
+func (e *efsEngine) restoreMetadata(data jsontext.Value) map[string]string {
+	var info FileSystemInfo
+	if json.Unmarshal(data, &info, jsonx.V1()) != nil {
+		return nil
+	}
+
+	md := map[string]string{
+		"PerformanceMode": info.PerformanceMode, "ThroughputMode": info.ThroughputMode,
+		"Encrypted": strconv.FormatBool(info.Encrypted),
+	}
+	if info.KmsKeyID != "" {
+		md["KmsKeyId"] = info.KmsKeyID
+	}
+
+	return md
 }
 
 func (e *efsEngine) restore(ctx context.Context, data jsontext.Value, md map[string]string) (string, error) {
@@ -223,6 +249,15 @@ func (e *rdsEngine) capture(_ context.Context, resourceArn string) (jsontext.Val
 	}
 
 	return json.Marshal(info, jsonx.V1())
+}
+
+func (e *rdsEngine) restoreMetadata(data jsontext.Value) map[string]string {
+	var info DBInstanceInfo
+	if json.Unmarshal(data, &info, jsonx.V1()) != nil {
+		return nil
+	}
+
+	return map[string]string{"DBInstanceIdentifier": info.Identifier, "DBInstanceClass": info.InstanceClass}
 }
 
 func (e *rdsEngine) restore(_ context.Context, data jsontext.Value, md map[string]string) (string, error) {
@@ -278,6 +313,15 @@ func (e *stackEngine) capture(_ context.Context, resourceArn string) (jsontext.V
 	return json.Marshal(info, jsonx.V1())
 }
 
+func (e *stackEngine) restoreMetadata(data jsontext.Value) map[string]string {
+	var info StackInfo
+	if json.Unmarshal(data, &info, jsonx.V1()) != nil {
+		return nil
+	}
+
+	return map[string]string{"StackName": info.Name + restoredSuffix}
+}
+
 func (e *stackEngine) restore(ctx context.Context, data jsontext.Value, md map[string]string) (string, error) {
 	var info StackInfo
 	if err := json.Unmarshal(data, &info, jsonx.V1()); err != nil {
@@ -311,6 +355,15 @@ func (e *tableEngine) capture(_ context.Context, resourceArn string) (jsontext.V
 	}
 
 	return json.Marshal(info, jsonx.V1())
+}
+
+func (e *tableEngine) restoreMetadata(data jsontext.Value) map[string]string {
+	var info TableInfo
+	if json.Unmarshal(data, &info, jsonx.V1()) != nil {
+		return nil
+	}
+
+	return map[string]string{"TableName": info.Table + restoredSuffix, "DatabaseName": info.Database}
 }
 
 func (e *tableEngine) restore(_ context.Context, data jsontext.Value, md map[string]string) (string, error) {

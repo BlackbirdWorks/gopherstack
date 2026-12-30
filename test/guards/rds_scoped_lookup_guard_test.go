@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -26,6 +27,28 @@ func rdsUnscopedAllowed() []string {
 		"instanceHasRoleLocked", "promoteReplicasOfLocked", "reconcileInstancesLocked", "recordedPortLocked",
 		"refInvisibleLocked", "restoreWindowFor", "restoredReplicaSourceLocked", "stepMoveLocked", "unitHasRole",
 		"unitRetentionLocked", "unitSecurityGroupsLocked", "unitStatusesLocked", "wakeClusterLocked",
+	}
+}
+
+// rdsScopedTables are the account-owned resource tables: reads go through viewOf; raw Get/Has is only for the
+// identifier-collision checks of create and rename paths, which must see every account's identifiers.
+func rdsScopedTables() []string {
+	return []string{
+		"proxies", "proxyTargetGroups", "proxyEndpoints", "globalClusters", "exportTasks", "dbSecurityGroups",
+		"blueGreenDeployments", "reservedInstances", "shardGroups", "integrations", "customEngineVersions",
+		"clusterEndpoints", "tenantDatabases", "clusterGroups", "clusterGroupSnapshots", "clusterGroupBackups",
+		"capacityReservations", "branches", "dataGroups", "clusterAutomatedBackups",
+	}
+}
+
+func rdsCollisionCheckers() []string {
+	return []string{
+		"CreateDBClusterGroup", "commitGroupSnapshot", "planGroupSnapshot", "restoreGroupRecordLocked",
+		"CreateCustomDBEngineVersion", "StartExportTask", "CreateDBProxy", "renameTargetGroupLocked",
+		"CreateDBProxyEndpoint", "CreateDBShardGroup", "CreateDBClusterEndpoint", "CreateBlueGreenDeployment",
+		"CreateTenantDatabaseWithSecret", "ModifyTenantDatabaseWithSecret", "CreateGlobalClusterFromSource",
+		"ModifyGlobalCluster", "CreateIntegration", "ModifyIntegration", "PurchaseReservedDBInstancesOffering",
+		"CreateDBSecurityGroup", "upstream",
 	}
 }
 
@@ -75,6 +98,19 @@ func TestRDSLookupsGoThroughScopedHelpers(t *testing.T) {
 					assert.Contains(t, rdsScopeHelpers(), fd.Name.Name,
 						"%s: %s reads the %s table directly; use instanceLocked/clusterLocked",
 						file, fd.Name.Name, inner.Sel.Name)
+				}
+
+				inner, isInner := sel.X.(*ast.SelectorExpr)
+				if isInner && slices.Contains(rdsScopedTables(), inner.Sel.Name) {
+					switch sel.Sel.Name {
+					case "All":
+						assert.Fail(t, "unscoped table read", "%s: %s lists %s directly; use viewOf",
+							file, fd.Name.Name, inner.Sel.Name)
+					case "Get", "Has":
+						assert.Contains(t, rdsCollisionCheckers(), fd.Name.Name,
+							"%s: %s reads %s directly; use viewOf or justify it as a collision check",
+							file, fd.Name.Name, inner.Sel.Name)
+					}
 				}
 
 				if sel.Sel.Name == "instanceUnscopedLocked" || sel.Sel.Name == "clusterUnscopedLocked" {
