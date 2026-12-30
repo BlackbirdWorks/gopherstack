@@ -109,24 +109,26 @@ export default withMermaid(
         padding: 20,
         useMaxWidth: false,
       },
+      // vitepress-plugin-mermaid forces theme="dark" when <html> has class "dark";
+      // these base themeVariables apply in light mode.
       themeVariables: {
-        darkMode: true,
+        darkMode: false,
         background: 'transparent',
         fontFamily: '"IBM Plex Sans", system-ui, sans-serif',
         fontSize: '14px',
-        primaryColor: '#141920',
-        primaryBorderColor: '#38bdf8',
-        primaryTextColor: '#edf1f5',
-        secondaryColor: '#0c2a3f',
-        secondaryBorderColor: '#0ea5e9',
-        secondaryTextColor: '#e0f2fe',
-        tertiaryColor: '#1f1606',
-        tertiaryBorderColor: '#f59e0b',
-        tertiaryTextColor: '#fef3c7',
-        lineColor: '#64748b',
-        clusterBkg: '#0b1016',
-        clusterBorder: '#334454',
-        titleColor: '#edf1f5',
+        primaryColor: '#fbfaf7',
+        primaryBorderColor: '#0369a1',
+        primaryTextColor: '#11161d',
+        secondaryColor: '#e0f2fe',
+        secondaryBorderColor: '#0369a1',
+        secondaryTextColor: '#0c4a6e',
+        tertiaryColor: '#fef3c7',
+        tertiaryBorderColor: '#92400e',
+        tertiaryTextColor: '#78350f',
+        lineColor: '#475569',
+        clusterBkg: '#e8e3d9',
+        clusterBorder: '#9e9586',
+        titleColor: '#11161d',
       },
     },
     transformPageData(pageData) {
@@ -139,6 +141,11 @@ export default withMermaid(
 
     head: [
       ['meta', { name: 'color-scheme', content: 'light dark' }],
+      [
+        'script',
+        {},
+        "try{var m=localStorage.getItem('gopherstack_motion_pref');if(m==='paused'||m==='active')document.documentElement.dataset.motion=m;}catch(e){}",
+      ],
       ['link', { rel: 'preconnect', href: 'https://fonts.googleapis.com' }],
       ['link', { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: '' }],
       [

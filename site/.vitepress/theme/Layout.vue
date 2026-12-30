@@ -8,14 +8,31 @@ import { isMotionAllowed } from './motion';
 
 const { Layout } = DefaultTheme;
 
+let spotlightRaf: number | null = null;
+let pendingCard: HTMLElement | null = null;
+let pendingX = 0;
+let pendingY = 0;
+
+function flushSpotlight() {
+  spotlightRaf = null;
+  if (!pendingCard) return;
+  const rect = pendingCard.getBoundingClientRect();
+  pendingCard.style.setProperty('--mx', `${(pendingX - rect.left).toFixed(0)}px`);
+  pendingCard.style.setProperty('--my', `${(pendingY - rect.top).toFixed(0)}px`);
+  pendingCard = null;
+}
+
 function handleSpotlightMove(event: PointerEvent) {
   if (!isMotionAllowed()) return;
   const target = event.target as HTMLElement | null;
   const card = target?.closest('.VPHome .VPFeature, .gs-stat-card') as HTMLElement | null;
   if (!card) return;
-  const rect = card.getBoundingClientRect();
-  card.style.setProperty('--mx', `${(event.clientX - rect.left).toFixed(0)}px`);
-  card.style.setProperty('--my', `${(event.clientY - rect.top).toFixed(0)}px`);
+  pendingCard = card;
+  pendingX = event.clientX;
+  pendingY = event.clientY;
+  if (spotlightRaf === null) {
+    spotlightRaf = window.requestAnimationFrame(flushSpotlight);
+  }
 }
 
 onMounted(() => {
@@ -24,6 +41,11 @@ onMounted(() => {
 
 onUnmounted(() => {
   document.removeEventListener('pointermove', handleSpotlightMove);
+  if (spotlightRaf !== null) {
+    window.cancelAnimationFrame(spotlightRaf);
+    spotlightRaf = null;
+  }
+  pendingCard = null;
 });
 </script>
 

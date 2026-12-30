@@ -1,17 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
-import { MOTION_EVENT, MOTION_KEY } from './motion';
+import { MOTION_EVENT, MOTION_KEY, isMotionAllowed } from './motion';
 
 const isActive = ref(true);
 const label = computed(() => (isActive.value ? 'Pause effects' : 'Play effects'));
 let reducedMotionQuery: MediaQueryList | null = null;
-
-function readMotionAllowed(): boolean {
-  const pref = document.documentElement.dataset.motion;
-  if (pref === 'paused') return false;
-  if (pref === 'active') return true;
-  return reducedMotionQuery ? !reducedMotionQuery.matches : true;
-}
+let forcedColorsQuery: MediaQueryList | null = null;
 
 function applyMotion(next: 'active' | 'paused', persist: boolean) {
   document.documentElement.dataset.motion = next;
@@ -22,14 +16,13 @@ function applyMotion(next: 'active' | 'paused', persist: boolean) {
       // Ignore storage errors when site data is blocked.
     }
   }
-  isActive.value = next === 'active';
-  window.dispatchEvent(
-    new CustomEvent(MOTION_EVENT, { detail: { active: isActive.value } }),
-  );
+  isActive.value = isMotionAllowed();
+  window.dispatchEvent(new CustomEvent(MOTION_EVENT, { detail: { active: isActive.value } }));
 }
 
 function toggle() {
-  applyMotion(readMotionAllowed() ? 'paused' : 'active', true);
+  if (forcedColorsQuery?.matches) return;
+  applyMotion(isMotionAllowed() ? 'paused' : 'active', true);
 }
 
 function handlePrefChange() {
@@ -45,12 +38,25 @@ function handlePrefChange() {
   }
 }
 
+function handleStorageChange(event: StorageEvent) {
+  if (event.key !== MOTION_KEY) return;
+  if (event.newValue === 'paused' || event.newValue === 'active') {
+    document.documentElement.dataset.motion = event.newValue;
+  } else {
+    document.documentElement.dataset.motion = reducedMotionQuery?.matches ? 'paused' : 'active';
+  }
+  isActive.value = isMotionAllowed();
+  window.dispatchEvent(new CustomEvent(MOTION_EVENT, { detail: { active: isActive.value } }));
+}
+
 function handleExternalChange() {
-  isActive.value = readMotionAllowed();
+  isActive.value = isMotionAllowed();
 }
 
 onMounted(() => {
   reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  forcedColorsQuery = window.matchMedia('(forced-colors: active)');
+
   let saved: string | null = null;
   try {
     saved = localStorage.getItem(MOTION_KEY);
@@ -66,15 +72,19 @@ onMounted(() => {
       document.documentElement.dataset.motion = reducedMotionQuery.matches ? 'paused' : 'active';
     }
   }
-  isActive.value = readMotionAllowed();
+  isActive.value = isMotionAllowed();
 
   reducedMotionQuery.addEventListener('change', handlePrefChange);
+  forcedColorsQuery.addEventListener('change', handleExternalChange);
   window.addEventListener(MOTION_EVENT, handleExternalChange);
+  window.addEventListener('storage', handleStorageChange);
 });
 
 onUnmounted(() => {
   reducedMotionQuery?.removeEventListener('change', handlePrefChange);
+  forcedColorsQuery?.removeEventListener('change', handleExternalChange);
   window.removeEventListener(MOTION_EVENT, handleExternalChange);
+  window.removeEventListener('storage', handleStorageChange);
 });
 </script>
 

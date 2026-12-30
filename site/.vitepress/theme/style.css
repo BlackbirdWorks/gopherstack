@@ -17,15 +17,15 @@
   --bbw-text-code: #edf1f5;
   --bbw-border: #d2cabd;
   --bbw-border-strong: #9e9586;
-  --bbw-brand: #0284c7;
-  --bbw-brand-hover: #0369a1;
-  --bbw-brand-active: #075985;
+  --bbw-brand: #0369a1;
+  --bbw-brand-hover: #075985;
+  --bbw-brand-active: #0c4a6e;
   --bbw-brand-text: #ffffff;
-  --bbw-accent-alt: #b45309;
+  --bbw-accent-alt: #92400e;
   --bbw-live-bg: #e0f2fe;
-  --bbw-live-border: #0284c7;
+  --bbw-live-border: #0369a1;
   --bbw-live-text: #075985;
-  --bbw-focus-ring: #0284c7;
+  --bbw-focus-ring: #0369a1;
   --bbw-scrollbar-track: #e5dfd3;
   --bbw-scrollbar-thumb: #8a8173;
   --bbw-grid-line: rgba(17, 22, 29, 0.075);
@@ -167,7 +167,7 @@
   --bbw-bg-code: #040608;
   --bbw-text: #edf1f5;
   --bbw-text-muted: #93a1b0;
-  --bbw-text-dim: #64748b;
+  --bbw-text-dim: #8394a7;
   --bbw-text-code: #e6edf3;
   --bbw-border: #1f2a35;
   --bbw-border-strong: #334454;
@@ -242,11 +242,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-.Layout,
-.VPContent,
-.VPHome,
-.VPDoc {
-  background: transparent !important;
+.Layout.Layout,
+.VPContent.VPContent,
+.VPHome.VPHome,
+.VPDoc.VPDoc {
+  background: transparent;
 }
 
 .VPContent,
@@ -342,20 +342,18 @@ body {
   outline-offset: 2px;
 }
 
-/* Glass Navigation Bar, Sidebar & Footer */
-.VPNavBar,
+/* High-opacity translucent Navigation Bar, Sidebar & Footer (no backdrop-filter over canvas) */
+.VPNavBar.VPNavBar,
 .VPNavBar.has-sidebar .content-body {
-  background-color: color-mix(in oklab, var(--bbw-bg) 86%, transparent) !important;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background-color: color-mix(in oklab, var(--bbw-bg) 94%, transparent);
 }
 
-.VPNavBar {
+.VPNavBar.VPNavBar {
   border-block-end: 1px solid var(--bbw-border);
 }
 
-.VPNavBar .divider-line {
-  background-color: transparent !important;
+.VPNavBar.VPNavBar .divider-line {
+  background-color: transparent;
 }
 
 .VPNavBarTitle .logo {
@@ -373,25 +371,19 @@ body {
   height: 22px;
 }
 
-.VPSidebar {
-  background-color: color-mix(in oklab, var(--bbw-bg) 88%, transparent) !important;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+.VPSidebar.VPSidebar {
+  background-color: color-mix(in oklab, var(--bbw-bg) 95%, transparent);
   border-inline-end: 1px solid var(--bbw-border);
 }
 
-.VPLocalNav {
-  background-color: color-mix(in oklab, var(--bbw-bg) 90%, transparent) !important;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+.VPLocalNav.VPLocalNav {
+  background-color: color-mix(in oklab, var(--bbw-bg) 95%, transparent);
   border-block-end: 1px solid var(--bbw-border);
 }
 
-.VPFooter {
-  background-color: color-mix(in oklab, var(--bbw-bg-elevated) 72%, transparent) !important;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border-block-start: 1px solid var(--bbw-border) !important;
+.VPFooter.VPFooter {
+  background-color: color-mix(in oklab, var(--bbw-bg-elevated) 92%, transparent);
+  border-block-start: 1px solid var(--bbw-border);
 }
 
 /* Motion Toggle (WCAG 2.2.2) */
@@ -413,34 +405,34 @@ body {
 }
 
 @media (min-width: 768px) and (max-width: 959px) {
-  .VPNavBar .container {
-    padding-inline: 16px !important;
+  .VPNavBar.VPNavBar .container {
+    padding-inline: 16px;
   }
 
-  .VPNavBarTitle .title {
-    font-size: 14px !important;
+  .VPNavBar.VPNavBar .VPNavBarTitle .title {
+    font-size: 14px;
   }
 
-  .VPNavBarMenuLink,
-  .VPNavBarMenuGroup .button {
-    padding-inline: 6px !important;
-    font-size: 12.5px !important;
+  .VPNavBar.VPNavBar .VPNavBarMenuLink,
+  .VPNavBar.VPNavBar .VPNavBarMenuGroup .button {
+    padding-inline: 6px;
+    font-size: 12.5px;
   }
 
-  .VPNavBarSearch {
-    padding-inline-start: 6px !important;
+  .VPNavBar.VPNavBar .VPNavBarSearch {
+    padding-inline-start: 6px;
   }
 
-  .DocSearch-Button {
-    padding-inline: 8px !important;
+  .VPNavBar.VPNavBar .DocSearch-Button {
+    padding-inline: 8px;
   }
 
-  .DocSearch-Button-Keys {
-    display: none !important;
+  .VPNavBar.VPNavBar .DocSearch-Button-Keys {
+    display: none;
   }
 
-  .VPNavBarExtra {
-    margin-inline-start: 4px !important;
+  .VPNavBar.VPNavBar .VPNavBarExtra {
+    margin-inline-start: 4px;
   }
 
   .bbw-motion-toggle {
@@ -515,9 +507,7 @@ body {
   overflow: clip;
   border: 1px solid var(--bbw-border);
   border-radius: var(--bbw-radius-md);
-  background-color: color-mix(in oklab, var(--bbw-bg-elevated) 92%, transparent);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background-color: color-mix(in oklab, var(--bbw-bg-elevated) 95%, transparent);
   box-shadow: var(--bbw-panel-shadow);
   isolation: isolate;
   --mx: 50%;
@@ -779,9 +769,7 @@ body {
 .hero-cloud-deck {
   border: 1px solid var(--bbw-border-strong);
   border-radius: var(--bbw-radius-md);
-  background-color: color-mix(in oklab, var(--bbw-bg-elevated) 92%, transparent);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background-color: color-mix(in oklab, var(--bbw-bg-elevated) 96%, transparent);
   overflow: hidden;
   box-shadow: var(--bbw-panel-shadow);
 }
@@ -983,9 +971,7 @@ body {
 @media (min-width: 960px) {
   .VPDoc .content-container {
     padding: 1.5rem 1.75rem 2rem;
-    background-color: color-mix(in oklab, var(--bbw-bg) 86%, transparent);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    background-color: color-mix(in oklab, var(--bbw-bg) 94%, transparent);
     border: 1px solid color-mix(in oklab, var(--bbw-border) 55%, transparent);
   }
 }
@@ -993,9 +979,7 @@ body {
 .VPDocAsideOutline.has-outline {
   padding: 0.65rem 0.85rem;
   border-radius: var(--bbw-radius-md);
-  background-color: color-mix(in oklab, var(--bbw-bg) 88%, transparent);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background-color: color-mix(in oklab, var(--bbw-bg) 94%, transparent);
   border: 1px solid color-mix(in oklab, var(--bbw-border) 55%, transparent);
 }
 
@@ -1222,7 +1206,8 @@ body {
   }
 
   .flag-field-canvas,
-  .ambient-glow {
+  .ambient-glow,
+  .bbw-motion-toggle {
     display: none;
   }
 }

@@ -4,7 +4,7 @@ layout: home
 hero:
   name: Gopherstack
   text: Local multi-cloud emulator
-  tagline: 100+ AWS, Azure, GCP, and OCI services in one Go binary. In-memory by default, LocalStack-compatible.
+  tagline: 260+ AWS, Azure, GCP, and OCI services in one Go binary. In-memory by default, LocalStack-compatible.
   actions:
     - theme: brand
       text: Get Started
