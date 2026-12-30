@@ -86,9 +86,7 @@ families:
   Tags: {status: ok, note: "Shared by all four taggable resource kinds."}
 gaps: []
 items_still_open:
-  - "service/networkfirewall@v1.83.0 removed the Egress Proxy API (CreateProxy, UpdateProxy, DeleteProxy configuration/rule-group/rule operations), NoSourcePreservation and NatGatewayMappings; all are removed from the emulator and snapshots holding that state still load. DescribeProxy and DeleteProxy remain in the SDK but no SDK operation creates a proxy resource (CreateProxy and every proxy configuration or rule operation are gone from v1.83.0), so there is no resource to describe, detach or delete and any response would be fabricated."
   - "Proxy mode firewalls (CreateFirewall VpcEndpoint with NatGatewayCreateMappings, TransparentFilteringNatScope, Firewall.NatGatewayCreateMappings, SyncState.NatGatewayAttachments) need Network Firewall to create NAT gateways in EC2 with several Elastic IPs and private addresses, which the EC2 backend does not model; CreateFirewall rejects them."
-  - "CreateFirewall IgwFirewallConfiguration is not modelled."
 structural_gaps:
   - "Transit gateways shared from another account cannot exist: EC2 is single-account, so PENDING_ACCEPTANCE is reachable only when a TransitGatewayResolver reports a foreign owner (unit-tested with a fake resolver)."
   - "Rule evaluation: no packets flow, so stateless/stateful rules, TLS inspection and logging never act on traffic."
@@ -110,3 +108,8 @@ Protocol is awsjson1.0 (X-Amz-Target) and Smithy RPCv2 CBOR (the default of netw
 ## Next Generation policies (FirewallPolicyV2)
 
 CreateFirewallPolicyV2, DescribeFirewallPolicyV2, ListFirewallPoliciesV2, UpdateFirewallPolicyV2 and DeleteFirewallPolicyV2 share the firewall-policy ARN namespace with V1 policies (the SDK documents no separate ARN kind), so a name is unique across both generations and CreateFirewall/AssociateFirewallPolicy accept either; V1 describe/list/update/delete do not see V2 policies. Validated: enum members (FirewallDefaultAction, PolicyMode, StreamExceptionPolicy, resolved-IP action and expiry policy), exactly one of ResourceArn/InlineRuleGroup per entry, unique firewall-section priorities, referenced rule groups and TLS inspection configuration exist. Capacity is the sum of referenced rule-group capacity per section. `Errors` reports ROUTE53_RESOLVED_IP_VALIDATION_MISSING when a referenced or inline rule group uses `aws_route_53_resolved_domain` and the policy has no Route53ResolvedIPValidation; DNS_FIREWALL_RULE_GROUP_UNAVAILABLE is never reported because the Route 53 Resolver DNS Firewall group ID is not resolved. Inline rule groups are stored and echoed verbatim. ConsumedIpsDomainCapacity is not reported. DescribeFirewallPolicyV2 returns the stored body for either RuleOutputFormat.
+
+## Closed items and emulator limits
+
+- SDK v1.83.0 removed the Egress Proxy API (CreateProxy, UpdateProxy and the proxy configuration, rule group and rule operations), NoSourcePreservation and NatGatewayMappings; they are gone from the emulator and snapshots holding that state still load. DescribeProxy and DeleteProxy remain in the SDK but no operation creates a proxy, so there is no resource to describe or delete and any response would be fabricated.
+- IgwFirewallConfiguration and TransparentFilteringNatScope on CreateFirewall are rejected with InvalidRequestException: the SDK documents internet gateway firewalls as created only by Network Security Manager, which this emulator does not run, and the NAT scope belongs to proxy mode firewalls (see items_still_open).

@@ -9,14 +9,13 @@
 | --- | --- |
 | PARITY entries audited | 64 (60 ok, 4 partial) |
 | Feature families | 3 (3 ok) |
-| Known gaps | 3 |
+| Known gaps | 2 |
 | Deferred items | 0 |
 | Resource leaks | clean |
 
 ### Known gaps
 
 - PutRows: rows are validated against the table schema and buffered on the table channel, but never written out as Parquet data files in an Iceberg snapshot, so GetChannel's approximateNumberOfBufferedRows never drains and the rows are not readable through the table metadata.
-- GetChannel: state is always active; the failing state with kms_* error codes needs a KMS key lifecycle check on the table encryption key, which S3 Tables does not evaluate.
 - StartTableMigration/SyncTableMigration: the destination table is created with the Iceberg schema derived from the Glue table (or the supplied schema) and the migration reports are written to the output bucket, but no source data file is registered in an Iceberg snapshot, so migrated objects are counted but the destination table holds no data; dataMigration.migrationPolicies.incompatibleValuesPolicy is recorded and echoed only because no values are converted; the migration role's trust policy is not evaluated.
 
 ## More

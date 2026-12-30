@@ -41,9 +41,7 @@ families:
   Setup: {status: ok, note: "CreateResourceExplorerSetup/DeleteResourceExplorerSetup run through the same index and view code as the individual operations."}
   Tags: {status: ok, note: "Tags on indexes and views only."}
 gaps: []
-items_still_open:
-  - "Not implemented, no operation or service creates the resource they read: GetServiceView, ListServiceViews and ListStreamingAccessForServices (service views and streaming access are provisioned by other AWS services, not through this API)."
-  - "Search: ECS daemons do not appear tagged or untagged; their creation tags live on the Daemon record, not in the ECS resource tag store the tagging aggregation and InventoryResources read"
+items_still_open: []
 structural_gaps:
   - "Indexing is instantaneous and always complete: there is no crawler, so LastReportedAt is the query time and replication lag between Regions cannot occur."
 deferred: []
@@ -80,3 +78,8 @@ Verified against docs.aws.amazon.com/resource-explorer (using-search-query-synta
 ## Emulator choices where the vendor is silent
 
 - GetServiceView, ListServiceViews and ListStreamingAccessForServices are not routed (UnknownOperationException). The API reference (API_ListServiceViews, API_ServiceView, API_ListStreamingAccessForServices) never says who creates service views or grants streaming access, and no public create or grant operation exists, so there is no state to read and an empty answer would be a real-looking stub. SDK docs give MaxResults 1-50 for the two list operations.
+
+## Closed items and emulator limits
+
+- GetServiceView, ListServiceViews and ListStreamingAccessForServices stay not implemented: service views and streaming access are provisioned by other AWS services, and no operation in the SDK creates the resources they read, so any answer would be fabricated.
+- ECS daemons are indexed like the other ECS resources: tagged ones through the ECS tag store (daemon creation tags and TagResource both land there) and untagged ones through the resource inventory.

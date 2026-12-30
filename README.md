@@ -142,7 +142,7 @@ Each service links to a page with its audited operations and known gaps, generat
 | [S3 Control](services/s3control/README.md) | A | 44 | 6 structural gaps; 2 deferred |
 | [S3 Files](services/s3files/README.md) | A | 22 | 1 structural gap |
 | [S3 Glacier](services/glacier/README.md) | A | 33 | clean |
-| [S3 Tables](services/s3tables/README.md) | A | 64 | 3 gaps |
+| [S3 Tables](services/s3tables/README.md) | A | 64 | 2 gaps |
 
 </details>
 
@@ -188,7 +188,7 @@ Each service links to a page with its audited operations and known gaps, generat
 | [Route 53 Recovery Cluster](services/route53recoverycluster/README.md) | A | 4 | clean |
 | [Route 53 Recovery Control Config](services/route53recoverycontrolconfig/README.md) | A | 25 | 1 structural gap |
 | [Route 53 Recovery Readiness](services/route53recoveryreadiness/README.md) | A | 32 | 1 structural gap |
-| [Route 53 Resolver](services/route53resolver/README.md) | A | 73 | 2 gaps; 1 structural gap; 1 deferred |
+| [Route 53 Resolver](services/route53resolver/README.md) | A | 73 | 1 structural gap; 1 deferred |
 | [VPC Lattice](services/vpclattice/README.md) | A | 73 | 3 structural gaps |
 
 </details>
@@ -251,11 +251,11 @@ Each service links to a page with its audited operations and known gaps, generat
 | [KMS](services/kms/README.md) | A | 56 | 1 structural gap; 1 deferred |
 | [Macie](services/macie2/README.md) | A | 81 | clean |
 | [Secrets Manager](services/secretsmanager/README.md) | A | 27 | 1 structural gap; 2 deferred |
-| [Security Hub](services/securityhub/README.md) | B | 120 | 2 gaps; 4 structural gaps |
+| [Security Hub](services/securityhub/README.md) | B | 120 | 1 gap; 4 structural gaps |
 | [Shield](services/shield/README.md) | A | 36 | 1 structural gap; 1 deferred |
 | [Verified Permissions](services/verifiedpermissions/README.md) | A | 34 | clean |
 | [WAF](services/waf/README.md) | A | 4 | 3 structural gaps |
-| [WAFv2](services/wafv2/README.md) | A | 59 | 1 gap; 3 structural gaps |
+| [WAFv2](services/wafv2/README.md) | A | 59 | 3 structural gaps |
 
 </details>
 
@@ -485,7 +485,7 @@ Each service links to a page with its audited operations and known gaps, generat
 | [Bcmdataexports](services/bcmdataexports/README.md) | A | 12 | clean |
 | [Bedrockagentcore](services/bedrockagentcore/README.md) | B | 53 | 13 gaps; 2 structural gaps |
 | [Bedrockagentcorecontrol](services/bedrockagentcorecontrol/README.md) | B | 175 | 6 gaps; 3 structural gaps |
-| [Budgets](services/budgets/README.md) | B | 28 | 6 gaps |
+| [Budgets](services/budgets/README.md) | B | 28 | 3 gaps |
 | [Cloudfrontkeyvaluestore](services/cloudfrontkeyvaluestore/README.md) | A | 6 | 2 structural gaps |
 | [Cloudhsmv2](services/cloudhsmv2/README.md) | A | 18 | 3 structural gaps |
 | [Codegurureviewer](services/codegurureviewer/README.md) | A | 14 | 2 structural gaps |
@@ -505,13 +505,13 @@ Each service links to a page with its audited operations and known gaps, generat
 | [Marketplaceentitlementservice](services/marketplaceentitlementservice/README.md) | A | 1 | 1 structural gap |
 | [Marketplacemetering](services/marketplacemetering/README.md) | A | 4 | 2 structural gaps |
 | [Mgn](services/mgn/README.md) | A | 105 | 1 gap; 8 structural gaps; 1 deferred |
-| [Networkfirewall](services/networkfirewall/README.md) | B | 71 | 3 gaps; 4 structural gaps |
+| [Networkfirewall](services/networkfirewall/README.md) | B | 71 | 1 gap; 4 structural gaps |
 | [Networkmanager](services/networkmanager/README.md) | A | 95 | 2 structural gaps |
 | [Oam](services/oam/README.md) | B | 15 | 1 gap |
 | [Outposts](services/outposts/README.md) | A | 45 | 7 structural gaps |
-| [Pricing](services/pricing/README.md) | B | 5 | 4 gaps |
+| [Pricing](services/pricing/README.md) | B | 5 | clean |
 | [Resiliencehub](services/resiliencehub/README.md) | A | 63 | 7 structural gaps |
-| [Resourceexplorer2](services/resourceexplorer2/README.md) | B | 29 | 2 gaps; 1 structural gap |
+| [Resourceexplorer2](services/resourceexplorer2/README.md) | B | 29 | 1 structural gap |
 | [Rum](services/rum/README.md) | A | 20 | 2 structural gaps |
 | [S3vectors](services/s3vectors/README.md) | A | 21 | 1 structural gap |
 | [Servicecatalog](services/servicecatalog/README.md) | A | 90 | 1 structural gap |

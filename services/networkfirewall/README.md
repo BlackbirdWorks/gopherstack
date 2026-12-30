@@ -9,16 +9,14 @@
 | --- | --- |
 | PARITY entries audited | 71 (71 ok) |
 | Feature families | 7 (7 ok) |
-| Known gaps | 3 |
+| Known gaps | 1 |
 | Structural gaps (can't be emulated) | 4 |
 | Deferred items | 0 |
 | Resource leaks | clean |
 
 ### Known gaps
 
-- service/networkfirewall@v1.83.0 removed the Egress Proxy API (CreateProxy, UpdateProxy, DeleteProxy configuration/rule-group/rule operations), NoSourcePreservation and NatGatewayMappings; all are removed from the emulator and snapshots holding that state still load. DescribeProxy and DeleteProxy remain in the SDK but no SDK operation creates a proxy resource (CreateProxy and every proxy configuration or rule operation are gone from v1.83.0), so there is no resource to describe, detach or delete and any response would be fabricated.
 - Proxy mode firewalls (CreateFirewall VpcEndpoint with NatGatewayCreateMappings, TransparentFilteringNatScope, Firewall.NatGatewayCreateMappings, SyncState.NatGatewayAttachments) need Network Firewall to create NAT gateways in EC2 with several Elastic IPs and private addresses, which the EC2 backend does not model; CreateFirewall rejects them.
-- CreateFirewall IgwFirewallConfiguration is not modelled.
 
 ### Structural gaps
 

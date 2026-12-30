@@ -7,6 +7,7 @@ import (
 
 	"github.com/blackbirdworks/gopherstack/pkgs/arn"
 	"github.com/blackbirdworks/gopherstack/pkgs/lockmetrics"
+	"github.com/blackbirdworks/gopherstack/pkgs/roleauth"
 	"github.com/blackbirdworks/gopherstack/pkgs/store"
 )
 
@@ -179,6 +180,7 @@ type InMemoryBackend struct {
 	codeDeployBackend CodeDeployStarter
 	artifactS3        ArtifactS3
 	stackDeployer     StackDeployer
+	roleAuth          roleauth.Authorizer
 	ecsDeployer       ECSDeployer
 	imageSource       ImageSource
 	repositoryReader  RepositoryReader

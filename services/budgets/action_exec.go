@@ -99,7 +99,10 @@ func (b *InMemoryBackend) finishRun(
 ) {
 	runErr := errNoExecutor
 	if exec != nil {
-		runErr = exec.Run(ctx, account, act, reverse)
+		runErr = authorizeRun(b.runAuthorizer(), act, reverse)
+		if runErr == nil {
+			runErr = exec.Run(ctx, account, act, reverse)
+		}
 	}
 
 	okSt, failSt := statusExecSuccess, statusExecFailure

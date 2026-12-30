@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/lockmetrics"
+	"github.com/blackbirdworks/gopherstack/pkgs/roleauth"
 	"github.com/blackbirdworks/gopherstack/pkgs/store"
 )
 
@@ -86,6 +87,7 @@ type InMemoryBackend struct {
 	commit    CommitmentSource
 	notifier  Notifier
 	executor  ActionExecutor
+	roleAuth  roleauth.Authorizer
 	accountID string
 	region    string
 }

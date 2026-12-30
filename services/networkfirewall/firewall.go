@@ -20,11 +20,13 @@ type CreateFirewallInput struct {
 	EncryptionConfiguration          *EncryptionConfiguration  `json:"EncryptionConfiguration,omitempty"`
 	ProxySettings                    *ProxySettings            `json:"ProxySettings,omitempty"`
 	VpcEndpoint                      *VpcEndpoint              `json:"VpcEndpoint,omitempty"`
+	IgwFirewallConfiguration         *IgwFirewallConfiguration `json:"IgwFirewallConfiguration,omitempty"`
 	FirewallName                     string                    `json:"FirewallName"`
 	FirewallPolicyArn                string                    `json:"FirewallPolicyArn"`
 	VpcID                            string                    `json:"VpcId"`
 	Description                      string                    `json:"Description"`
 	TransitGatewayID                 string                    `json:"TransitGatewayId"`
+	TransparentFilteringNatScope     string                    `json:"TransparentFilteringNatScope"`
 	SubnetMappings                   []SubnetMapping           `json:"SubnetMappings"`
 	AvailabilityZoneMappings         []AvailabilityZoneMapping `json:"AvailabilityZoneMappings"`
 	NatGatewayCreateMappings         []NatGatewayCreateMapping `json:"NatGatewayCreateMappings"`
@@ -34,6 +36,11 @@ type CreateFirewallInput struct {
 	SubnetChangeProtection           bool                      `json:"SubnetChangeProtection"`
 	FirewallPolicyChangeProtection   bool                      `json:"FirewallPolicyChangeProtection"`
 	AvailabilityZoneChangeProtection bool                      `json:"AvailabilityZoneChangeProtection"`
+}
+
+// IgwFirewallConfiguration marks an internet gateway firewall, which only Network Security Manager creates.
+type IgwFirewallConfiguration struct {
+	EnforcementMode string `json:"EnforcementMode"`
 }
 
 // FirewallOutput is the CreateFirewall and DeleteFirewall response.

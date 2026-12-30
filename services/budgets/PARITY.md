@@ -43,10 +43,7 @@ gaps: []
 items_still_open:
   - "SpendAttributions: only ledger rows that carry a principal (ce RecordCharge/RecordUsage with PrincipalID and PrincipalType) count toward a principal-attributed budget; no emulated service stamps its metered usage with the calling principal yet, so DescribeBudgetSpend rows stay empty until a feed sets it"
   - CalculatedSpend: metering other services means editing their backends and ce Accrue (services/ce/spend.go:60), out of scope for this pass; spend is metered from emulated resources only for EC2 instances, EBS volumes, S3 storage and requests, Lambda and DynamoDB on-demand units; every other service contributes the 90-day synthetic seed catalogue
-  - CalculatedSpend: RI_UTILIZATION and RI_COVERAGE are computed from EC2 reservations, but nothing seeds EC2 ReservedInstancesOfferings (services/ec2/reserved_instances.go:112) so no reservation can be purchased through the API (seeding the catalogue is an EC2 backend change); SAVINGS_PLANS_UTILIZATION and SAVINGS_PLANS_COVERAGE report 0 PERCENTAGE because no Savings Plans service exists
-  - Alerting: topic policies granting budgets.amazonaws.com are not checked (evaluating a resource policy is IAM policy evaluation, out of scope); evaluator cadence is 1 minute versus the documented up to three updates a day 8 to 12 hours apart (cost-management userguide budgets-managing-costs), kept so alarms fire inside a test run
-  - ExecuteBudgetAction: ExecutionRoleArn must exist in IAM when the action runs (a missing role fails the execution) but its trust policy is never evaluated or assumed (trust policy evaluation is IAM policy evaluation, out of scope); SSM actions start AWS-Stop*/Start* automation documents through the SSM backend
-  - "AccessDeniedException is never raised (needs IAM policy evaluation, out of scope)"
+  - "CalculatedSpend: RI_UTILIZATION and RI_COVERAGE are computed from EC2 reservations, but nothing seeds EC2 ReservedInstancesOfferings (services/ec2/reserved_instances.go) so no reservation can be purchased through the API (seeding the catalogue is an EC2 backend change)"
 structural_gaps: []
 deferred: []
 leaks: {status: clean, note: "one worker.Group ticker bound to the janitor context; unit tests never start it"}
@@ -80,3 +77,10 @@ RI_UTILIZATION is reserved instance hours covered by metered running instance ho
 ## External effects that are recorded, not performed
 
 - BillingViewArn: format-checked, and HealthStatus is HEALTHY; Create and UpdateBudget log "would resolve billing view and report its health" with the budget and view ARN because no billing view service exists under services/. BillingViewHealthStatusException is therefore never raised.
+
+## Closed items and emulator limits
+
+- Savings Plans: SAVINGS_PLANS_UTILIZATION and SAVINGS_PLANS_COVERAGE report 0 PERCENTAGE, which is what an account holding no plans reports; no Savings Plans service exists to buy one.
+- Alerting cadence is 1 minute against the documented up to three updates a day 8 to 12 hours apart (cost-management userguide budgets-managing-costs), kept so alarms fire inside a test run. Under --enforce-iam an SNS subscriber is only delivered to when the topic policy allows budgets.amazonaws.com sns:Publish (role_authz.go permittedSubscribers).
+- ExecuteBudgetAction and automatic actions: under --enforce-iam the ExecutionRoleArn must trust budgets.amazonaws.com and allow the IAM attach or detach, organizations attach or detach, or ssm:StartAutomationExecution call the action makes, else the execution fails (authorizeRun); without --enforce-iam the role only has to exist in IAM.
+- AccessDeniedException comes from the shared identity-policy enforcement middleware under --enforce-iam (internal/app service_identity_authz_test.go covers DescribeBudgets), not from per-operation code.

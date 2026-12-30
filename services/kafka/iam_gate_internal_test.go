@@ -224,14 +224,7 @@ func TestGate_UnansweredDenialClosesConnection(t *testing.T) {
 
 	h := startGate(t, allowOnly())
 
-	alter := kmsg.NewPtrAlterConfigsRequest()
-	alter.SetVersion(1)
-
-	res := kmsg.NewAlterConfigsRequestResource()
-	res.ResourceType, res.ResourceName = kmsg.ConfigResourceTypeBroker, "1"
-	alter.Resources = append(alter.Resources, res)
-
-	h.send(t, 1, alter)
+	h.send(t, 1, kmsg.NewPtrCreateACLsRequest())
 
 	_, err := readFrame(h.client)
 	require.ErrorIs(t, err, io.EOF)

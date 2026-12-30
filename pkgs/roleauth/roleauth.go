@@ -19,6 +19,8 @@ const (
 	PrincipalS3        = "s3.amazonaws.com"
 	PrincipalRDS       = "rds.amazonaws.com"
 	PrincipalLambda    = "lambda.amazonaws.com"
+	PrincipalPipeline  = "codepipeline.amazonaws.com"
+	PrincipalBudgets   = "budgets.amazonaws.com"
 )
 
 const arnFields = 6

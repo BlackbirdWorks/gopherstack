@@ -2806,6 +2806,7 @@ Budgets.Backend.executor	iface	set *budgetsExecutor
 Budgets.Backend.executor.iam	ptr	set *iam.Handler
 Budgets.Backend.executor.org	ptr	set *organizations.Handler
 Budgets.Backend.executor.ssm	ptr	set *ssm.Handler
+Budgets.Backend.roleAuth	iface	nil
 CUR	root	*cur.Handler
 CUR.Backend	ptr	set *cur.InMemoryBackend
 CUR.Backend.now	func	set
@@ -3698,6 +3699,7 @@ CodePipeline.Backend.codeDeployBackend.handler	ptr	set *codedeploy.Handler
 CodePipeline.Backend.artifactS3	iface	set *s3.InMemoryBackend
 CodePipeline.Backend.stackDeployer	iface	set *codepipelineStackDeployer
 CodePipeline.Backend.stackDeployer.handler	ptr	set *cloudformation.Handler
+CodePipeline.Backend.roleAuth	iface	nil
 CodePipeline.Backend.ecsDeployer	iface	set *codepipelineECSDeployer
 CodePipeline.Backend.ecsDeployer.handler	ptr	set *ecs.Handler
 CodePipeline.Backend.imageSource	iface	set *codepipelineImageSource

@@ -17,7 +17,7 @@
 ### Known gaps
 
 - UpdateSecurity relaunches the docker broker as a fresh container: topics and messages written before the update are lost (BrokerRuntime in broker.go has no volume support, so there is no persistent log dir to carry across the relaunch)
-- IAM / resource-policy evaluation: ListGroups, DescribeCluster, DescribeLogDirs and transactional/ACL APIs are not gated by the per-API IAM check; a partially denied multi-topic request is rejected as a whole; denied AlterConfigs/CreatePartitions/DescribeConfigs/OffsetFetch/DescribeGroups/DeleteGroups requests close the connection instead of returning an authorization error; Metadata with a null topic list is not filtered
+- IAM / resource-policy evaluation: ListGroups and AddPartitionsToTxn are not gated by the per-API IAM check; a partially denied multi-topic request is rejected as a whole instead of per topic; denied DeleteRecords, TxnOffsetCommit, CreateACLs, DeleteACLs, ElectLeaders, AlterPartitionAssignments, AlterUserSCRAMCredentials, AlterReplicaLogDirs and AlterClientQuotas requests close the connection instead of returning an authorization error
 
 ### Structural gaps
 

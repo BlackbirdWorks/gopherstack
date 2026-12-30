@@ -148,3 +148,134 @@ func offsetCommitDeny(r *kmsg.OffsetCommitRequest) kmsg.Response {
 
 	return resp
 }
+
+func configDenyCode(typ kmsg.ConfigResourceType) int16 {
+	if int8(typ) == configResourceTopic {
+		return errCodeTopicAuth
+	}
+
+	return errCodeClusterAuth
+}
+
+func describeConfigsDeny(r *kmsg.DescribeConfigsRequest) kmsg.Response {
+	resp, _ := r.ResponseKind().(*kmsg.DescribeConfigsResponse)
+
+	for _, res := range r.Resources {
+		rr := kmsg.NewDescribeConfigsResponseResource()
+		rr.ResourceType, rr.ResourceName = res.ResourceType, res.ResourceName
+		rr.ErrorCode = configDenyCode(res.ResourceType)
+		resp.Resources = append(resp.Resources, rr)
+	}
+
+	return resp
+}
+
+func alterConfigsDeny(r *kmsg.AlterConfigsRequest) kmsg.Response {
+	resp, _ := r.ResponseKind().(*kmsg.AlterConfigsResponse)
+
+	for _, res := range r.Resources {
+		rr := kmsg.NewAlterConfigsResponseResource()
+		rr.ResourceType, rr.ResourceName = res.ResourceType, res.ResourceName
+		rr.ErrorCode = configDenyCode(res.ResourceType)
+		resp.Resources = append(resp.Resources, rr)
+	}
+
+	return resp
+}
+
+func incrementalAlterConfigsDeny(r *kmsg.IncrementalAlterConfigsRequest) kmsg.Response {
+	resp, _ := r.ResponseKind().(*kmsg.IncrementalAlterConfigsResponse)
+
+	for _, res := range r.Resources {
+		rr := kmsg.NewIncrementalAlterConfigsResponseResource()
+		rr.ResourceType, rr.ResourceName = res.ResourceType, res.ResourceName
+		rr.ErrorCode = configDenyCode(res.ResourceType)
+		resp.Resources = append(resp.Resources, rr)
+	}
+
+	return resp
+}
+
+func createPartitionsDeny(r *kmsg.CreatePartitionsRequest) kmsg.Response {
+	resp, _ := r.ResponseKind().(*kmsg.CreatePartitionsResponse)
+
+	for _, t := range r.Topics {
+		rt := kmsg.NewCreatePartitionsResponseTopic()
+		rt.Topic, rt.ErrorCode = t.Topic, errCodeTopicAuth
+		resp.Topics = append(resp.Topics, rt)
+	}
+
+	return resp
+}
+
+func describeGroupsDeny(r *kmsg.DescribeGroupsRequest) kmsg.Response {
+	resp, _ := r.ResponseKind().(*kmsg.DescribeGroupsResponse)
+
+	for _, g := range r.Groups {
+		rg := kmsg.NewDescribeGroupsResponseGroup()
+		rg.Group, rg.ErrorCode = g, errCodeGroupAuth
+		resp.Groups = append(resp.Groups, rg)
+	}
+
+	return resp
+}
+
+func deleteGroupsDeny(r *kmsg.DeleteGroupsRequest) kmsg.Response {
+	resp, _ := r.ResponseKind().(*kmsg.DeleteGroupsResponse)
+
+	for _, g := range r.Groups {
+		rg := kmsg.NewDeleteGroupsResponseGroup()
+		rg.Group, rg.ErrorCode = g, errCodeGroupAuth
+		resp.Groups = append(resp.Groups, rg)
+	}
+
+	return resp
+}
+
+func offsetFetchDeny(r *kmsg.OffsetFetchRequest) kmsg.Response {
+	resp, _ := r.ResponseKind().(*kmsg.OffsetFetchResponse)
+	resp.ErrorCode = errCodeGroupAuth
+
+	for _, g := range r.Groups {
+		rg := kmsg.NewOffsetFetchResponseGroup()
+		rg.Group, rg.ErrorCode = g.Group, errCodeGroupAuth
+		resp.Groups = append(resp.Groups, rg)
+	}
+
+	return resp
+}
+
+func describeClusterDeny(r *kmsg.DescribeClusterRequest) kmsg.Response {
+	resp, _ := r.ResponseKind().(*kmsg.DescribeClusterResponse)
+	resp.ErrorCode = errCodeClusterAuth
+
+	return resp
+}
+
+func describeLogDirsDeny(r *kmsg.DescribeLogDirsRequest) kmsg.Response {
+	resp, _ := r.ResponseKind().(*kmsg.DescribeLogDirsResponse)
+	resp.ErrorCode = errCodeClusterAuth
+
+	return resp
+}
+
+func describeACLsDeny(r *kmsg.DescribeACLsRequest) kmsg.Response {
+	resp, _ := r.ResponseKind().(*kmsg.DescribeACLsResponse)
+	resp.ErrorCode = errCodeClusterAuth
+
+	return resp
+}
+
+func endTxnDeny(r *kmsg.EndTxnRequest) kmsg.Response {
+	resp, _ := r.ResponseKind().(*kmsg.EndTxnResponse)
+	resp.ErrorCode = errCodeTxnAuth
+
+	return resp
+}
+
+func addOffsetsToTxnDeny(r *kmsg.AddOffsetsToTxnRequest) kmsg.Response {
+	resp, _ := r.ResponseKind().(*kmsg.AddOffsetsToTxnResponse)
+	resp.ErrorCode = errCodeTxnAuth
+
+	return resp
+}

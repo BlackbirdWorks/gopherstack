@@ -28,6 +28,7 @@ func TestProxyModeFirewallRejected(t *testing.T) {
 	endpoint := &types.VpcEndpoint{
 		VpcId: aws.String(testVpc), SubnetMappings: []types.SubnetMapping{{SubnetId: aws.String("subnet-aaaa")}},
 	}
+	standardSubnets := []types.SubnetMapping{{SubnetId: aws.String("subnet-aaaa")}}
 	nats := []types.NatGatewayCreateMapping{{SubnetId: aws.String("subnet-bbbb"), PrivateIps: []string{"10.0.1.10"}}}
 
 	tests := []struct {
@@ -40,6 +41,22 @@ func TestProxyModeFirewallRejected(t *testing.T) {
 		},
 		{name: "endpoint only", in: &sdk.CreateFirewallInput{VpcEndpoint: endpoint}},
 		{name: "nat mappings only", in: &sdk.CreateFirewallInput{NatGatewayCreateMappings: nats}},
+		{
+			name: "igw configuration",
+			in: &sdk.CreateFirewallInput{
+				VpcId: aws.String(testVpc), SubnetMappings: standardSubnets,
+				IgwFirewallConfiguration: &types.IgwFirewallConfiguration{
+					EnforcementMode: types.EnforcementModePolicyControlled,
+				},
+			},
+		},
+		{
+			name: "transparent nat scope",
+			in: &sdk.CreateFirewallInput{
+				VpcId: aws.String(testVpc), SubnetMappings: standardSubnets,
+				TransparentFilteringNatScope: types.TransparentFilteringNatScopeNatAll,
+			},
+		},
 	}
 
 	for _, tc := range tests {

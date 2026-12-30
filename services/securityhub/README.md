@@ -9,14 +9,13 @@
 | --- | --- |
 | PARITY entries audited | 120 (119 ok, 1 partial) |
 | Feature families | 2 (2 ok) |
-| Known gaps | 2 |
+| Known gaps | 1 |
 | Structural gaps (can't be emulated) | 4 |
 | Deferred items | 0 |
 | Resource leaks | clean |
 
 ### Known gaps
 
-- GetRemediationsV2 and ListExposuresByRemediationV2 (sdk_completeness_test.go notImplemented): remediation targets (RemediationV2Item: Trait, Priority, Outcome, RemediationSummary, Resource) and ExposureFinding items are produced by Security Hub exposure analysis of other services' resources; the pinned SDK exposes no operation that creates them and this backend stores only ASFF findings (findings.go) and ingested OCSF findings (findings_v2.go:670), so every non-empty answer would be invented and an always-empty one would be a stub.
 - GetSoftwareV2/GetSoftwareResourcesV2/GetSoftwareStatisticsV2.Scopes (AwsOrganizations OU filtering): accepted but not applied; this backend has no organizational-unit tree to filter against.
 
 ### Structural gaps

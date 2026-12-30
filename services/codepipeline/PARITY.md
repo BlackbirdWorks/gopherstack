@@ -139,7 +139,7 @@ families:
   approvalGate: {status: ok, note: "NEW in the 2026-07-23 pass: StartPipelineExecution/PutActionRevision/PutApprovalResult/RetryStageExecution/RollbackStage all now share one action-run engine (action_engine.go) that gates on Approval-category actions with a real system-generated token, exposed only via GetPipelineState (matching real AWS -- there is no other way for a real client to obtain it). This closed 3 of the 4 gaps and all 3 deferred items from the 2026-07-12 audit at once, since they all stemmed from the SAME missing action-state machine. Unchanged, not re-diffed this pass."}
 gaps: []
 items_still_open:
-  - "Deploy/CloudFormation and the pipeline role ignore RoleArn for authorization (IAM evaluation is out of scope)"
+  - "Deploy/CloudFormation actions are not authorized against the pipeline or action role: the CloudFormation action mode (create, update, replace, change set) does not map to one documented IAM action, so only the S3, CodeBuild, Lambda, CodeDeploy, ECS, ECR and CodeCommit actions are gated by roleauth under --enforce-iam"
 structural_gaps:
   - "Rule providers other than VariableCheck and LambdaInvoke (DeploymentWindow, CloudWatchAlarm, Commands) always Succeed: no wall-clock window, alarm backend or compute to consult."
   - "ListActionTypes lists only custom action types; the AWS-owned and third-party built-in catalog (artifact details, settings) is AWS-owned reference data with no SDK source, so ActionOwnerFilter=AWS returns nothing."
@@ -682,3 +682,7 @@ services/codepipeline/async_builtin_actions_test.go.
 ## External effects that are recorded, not performed
 
 - Source/CodeStarSourceConnection fails the action with ConfigurationError because the emulator holds no GitHub/Bitbucket/GitLab repository content; nothing is fabricated. Source/CodeCommit supports CODE_ZIP only.
+
+## Closed items and emulator limits
+
+- Under --enforce-iam an AWS-owned S3 source or deploy, CodeBuild, Lambda, CodeDeploy, ECS deploy, ECR source or CodeCommit source action runs under the action RoleArn, else the pipeline role: the role must trust codepipeline.amazonaws.com and allow the action's IAM permission (s3:GetObject, s3:PutObject, codebuild:StartBuild, lambda:InvokeFunction, codedeploy:CreateDeployment, ecs:UpdateService, ecr:DescribeImages, codecommit:GetBranch), otherwise the action fails with PermissionError (role_authz.go).

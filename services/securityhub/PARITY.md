@@ -146,7 +146,6 @@ families:
   Persistence: {status: ok, note: "Handler.Snapshot/Restore (persistence.go) delegate to InMemoryBackend.Snapshot/Restore (backend.go), which round-trips every store.Table via registry.SnapshotAll/RestoreAll (store_setup.go) plus the 5 plain-map fields (tags, findings, controlParams, productSubscriptions, orgAdminAccounts) and all scalar/pointer fields. Verified store_setup.go registers exactly the set of *store.Table fields declared on InMemoryBackend -- no orphaned or unregistered table."}
 gaps: []
 items_still_open:
-  - "GetRemediationsV2 and ListExposuresByRemediationV2 (sdk_completeness_test.go notImplemented): remediation targets (RemediationV2Item: Trait, Priority, Outcome, RemediationSummary, Resource) and ExposureFinding items are produced by Security Hub exposure analysis of other services' resources; the pinned SDK exposes no operation that creates them and this backend stores only ASFF findings (findings.go) and ingested OCSF findings (findings_v2.go:670), so every non-empty answer would be invented and an always-empty one would be a stub."
   - "GetSoftwareV2/GetSoftwareResourcesV2/GetSoftwareStatisticsV2.Scopes (AwsOrganizations OU filtering): accepted but not applied; this backend has no organizational-unit tree to filter against."
 structural_gaps:
   - "UpdateConfigurationPolicy.UpdatedReason has no read member in the SDK, so it cannot be surfaced."
@@ -1477,3 +1476,7 @@ LENIENT (recorded): unknown subscription ARNs in BatchDisableStandards are still
 - GetSoftwareV2/GetSoftwareResourcesV2/GetSoftwareStatisticsV2 derive the inventory from ingested findings: one row per (resource, Vulnerabilities[].VulnerablePackages[] entry); PackageType is the ASFF PackageManager and ResourceProvider is AWS. Software statistics count (resource, package) rows. GetSoftwareV2 sorts by PackageName/PackageVersion/PackageType/ResourceCount and breaks ties by name, version, type.
 - GetFindingStatisticsV2/GetResourcesStatisticsV2.MaxStatisticResults is range-checked (1-400) but not applied as a cap: API_GetFindingStatisticsV2.html says only "the maximum number of results to be returned", not whether it limits groups or values per group.
 - vulnerabilities.is_fix_available matches YES/NO only: neither the SDK nor API_OcsfBooleanFilter/API_CompositeFilter define how the ASFF FixAvailable value PARTIAL maps to an OCSF boolean.
+
+## Closed items and emulator limits
+
+- GetRemediationsV2 and ListExposuresByRemediationV2 stay in the not-implemented manifest (sdk_completeness_test.go). RemediationV2Item and ExposureFinding rows are produced by Security Hub exposure analysis of other services' resources; the pinned SDK exposes no operation that creates them and this backend stores only ASFF findings (findings.go) and ingested OCSF findings (findings_v2.go), so every non-empty answer would be invented and an always-empty one would be a stub.

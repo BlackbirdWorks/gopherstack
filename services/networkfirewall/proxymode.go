@@ -43,6 +43,14 @@ func validateProxyFirewall(in *CreateFirewallInput) error {
 		return invalid("Proxy mode firewalls (VpcEndpoint with NatGatewayCreateMappings) are not supported")
 	}
 
+	if in.IgwFirewallConfiguration != nil {
+		return invalid("Internet gateway firewalls are managed by Network Security Manager and cannot be created here")
+	}
+
+	if in.TransparentFilteringNatScope != "" {
+		return invalid("TransparentFilteringNatScope applies to proxy mode firewalls, which are not supported")
+	}
+
 	return nil
 }
 

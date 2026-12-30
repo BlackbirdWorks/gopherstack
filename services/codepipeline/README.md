@@ -16,7 +16,7 @@
 
 ### Known gaps
 
-- Deploy/CloudFormation and the pipeline role ignore RoleArn for authorization (IAM evaluation is out of scope)
+- Deploy/CloudFormation actions are not authorized against the pipeline or action role: the CloudFormation action mode (create, update, replace, change set) does not map to one documented IAM action, so only the S3, CodeBuild, Lambda, CodeDeploy, ECS, ECR and CodeCommit actions are gated by roleauth under --enforce-iam
 
 ### Structural gaps
 
