@@ -42,13 +42,13 @@ features:
 docker run --rm -p 8000:8000 ghcr.io/blackbirdworks/gopherstack:latest
 
 export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1
-export AWS_ENDPOINT_URL=http://localhost:8000
 
-aws s3 mb s3://my-bucket
-aws dynamodb list-tables
+aws --endpoint-url http://localhost:8000 s3 mb s3://my-bucket
+aws --endpoint-url http://localhost:8000 dynamodb list-tables
 ```
 
 - Any credentials and region work — the CLI only needs them to sign requests.
+- AWS CLI v2.13+ also honours `AWS_ENDPOINT_URL=http://localhost:8000` when no service-specific `AWS_ENDPOINT_URL_*` variable overrides it.
 - Dashboard: `http://localhost:8000/dashboard`
 - Health check: `http://localhost:8000/_gopherstack/health`
 

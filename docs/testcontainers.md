@@ -11,14 +11,25 @@ Start Gopherstack as a throwaway container from your Go, Python, or Node tests. 
 ## Go
 
 ```go
-import gopherstack "github.com/blackbirdworks/gopherstack/testcontainers/go"
+import (
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/testcontainers/testcontainers-go"
+
+	gopherstack "github.com/blackbirdworks/gopherstack/testcontainers/go"
+)
 
 gs, err := gopherstack.Run(ctx, "", // "" = ghcr.io/blackbirdworks/gopherstack:latest
-    gopherstack.WithServices("s3", "sqs"),
+	gopherstack.WithServices("s3", "sqs"),
 )
+if err != nil {
+	t.Fatal(err)
+}
 testcontainers.CleanupContainer(t, gs.Container)
 
-cfg, _ := gs.AWSConfig(ctx)               // static creds + BaseEndpoint
+cfg, err := gs.AWSConfig(ctx)               // static creds + BaseEndpoint
+if err != nil {
+	t.Fatal(err)
+}
 s3c := s3.NewFromConfig(cfg, func(o *s3.Options) { o.UsePathStyle = true })
 
 endpoint, _ := gs.Endpoint(ctx)            // http://host:mappedPort
@@ -27,6 +38,12 @@ hp, _ := gs.GCPEndpoint(ctx, "storage")    // host:port
 ```
 
 ## Python
+
+Install the `aws` extra so `boto3` is available:
+
+```bash
+pip install "testcontainers-gopherstack[aws]"
+```
 
 ```python
 from testcontainers_gopherstack import GopherstackContainer
@@ -40,7 +57,10 @@ with GopherstackContainer().with_services("s3", "sqs") as gs:
 
 ## Node
 
+Install `@aws-sdk/client-s3` alongside `@blackbirdworks/testcontainers-gopherstack` (and peer dependency `testcontainers`):
+
 ```js
+import { S3Client } from "@aws-sdk/client-s3";
 import { GopherstackContainer } from "@blackbirdworks/testcontainers-gopherstack";
 
 const gs = await new GopherstackContainer().withServices("s3", "sqs").start();

@@ -1,6 +1,6 @@
 # Quickstart
 
-Gopherstack runs AWS, Azure, GCP, and OCI emulators in a single local process on port `8000`. Follow these steps to install, start, and send your first API calls.
+Gopherstack runs AWS, Azure, GCP, and OCI emulators in a single local process. AWS services share port `8000`, while Azure (for example Blob on `10000`), GCP (for example Storage on `4443`), and OCI (for example Object on `8150`) use dedicated ports — see [Docker](docker.md) for container port mappings. Follow these steps to install, start, and send your first AWS API calls.
 
 ## Install
 
@@ -25,25 +25,31 @@ gopherstack health   # prints "ok" when the server is healthy
 
 ## Use the AWS CLI
 
-Set any credentials and a region (the CLI requires them to sign requests), and export `AWS_ENDPOINT_URL` (AWS CLI v2.13+) so every command targets Gopherstack:
+Set any credentials and a region (the CLI requires them to sign requests), and pass `--endpoint-url http://localhost:8000` so every command targets Gopherstack even if a service-specific `AWS_ENDPOINT_URL_*` variable is set:
 
 ```bash
 export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1
-export AWS_ENDPOINT_URL=http://localhost:8000
 
-aws s3 mb s3://my-bucket
-aws sqs create-queue --queue-name my-queue
-aws dynamodb create-table \
+aws --endpoint-url http://localhost:8000 s3 mb s3://my-bucket
+aws --endpoint-url http://localhost:8000 sqs create-queue --queue-name my-queue
+aws --endpoint-url http://localhost:8000 dynamodb create-table \
     --table-name Users \
     --attribute-definitions AttributeName=UserId,AttributeType=S \
     --key-schema AttributeName=UserId,KeyType=HASH \
     --billing-mode PAY_PER_REQUEST
-aws sts get-caller-identity
+aws --endpoint-url http://localhost:8000 sts get-caller-identity
 ```
 
 ### Skip `--endpoint-url`
 
-Prefer not to export `AWS_ENDPOINT_URL` globally? Use the `awsgs` wrapper, which injects `--endpoint-url` automatically unless you provide one:
+AWS CLI v2.13+ honours a global endpoint variable (unless a service-specific variable such as `AWS_ENDPOINT_URL_S3` overrides it):
+
+```bash
+export AWS_ENDPOINT_URL=http://localhost:8000
+aws s3 ls
+```
+
+Or use the `awsgs` wrapper, which injects `--endpoint-url` automatically unless you provide one:
 
 ```bash
 go install github.com/blackbirdworks/gopherstack/cmd/awsgs@latest
