@@ -34,6 +34,12 @@ type StorageBackend interface {
 	RemoveRegionsFromReplication(
 		ctx context.Context, input *RemoveRegionsFromReplicationInput,
 	) (*RemoveRegionsFromReplicationOutput, error)
+	AssociateCrossAccountReplica(
+		ctx context.Context, input *AssociateCrossAccountReplicaInput,
+	) (*AssociateCrossAccountReplicaOutput, error)
+	DisassociateCrossAccountReplica(
+		ctx context.Context, input *DisassociateCrossAccountReplicaInput,
+	) (*DisassociateCrossAccountReplicaOutput, error)
 	StopReplicationToReplica(
 		ctx context.Context, input *StopReplicationToReplicaInput,
 	) (*StopReplicationToReplicaOutput, error)

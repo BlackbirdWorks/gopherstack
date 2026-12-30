@@ -38,6 +38,8 @@ func WireSecretsManager(byName map[string]service.Registerable) {
 	// Wire SecretsManager → KMS so secret values are encrypted/decrypted via
 	// the real KMS backend instead of stored opaquely.
 	wireSecretsManagerKMS(byName["SecretsManager"], byName["KMS"])
+
+	wireSecretsManagerOrganizations(byName)
 }
 
 // WireIAMAndWorkloadIdentity wires IAM role lookups into STS and STS workload identity to IAM and ACM PCA.

@@ -27,6 +27,15 @@ func (h *Handler) dispatchGetSessionToken(r *http.Request) (*GetSessionTokenResp
 		return nil, err
 	}
 
+	caller, err := h.getCallerIdentity(r)
+	if err != nil {
+		return nil, err
+	}
+
+	input.CallerAccountID = caller.GetCallerIdentityResult.Account
+	input.CallerArn = caller.GetCallerIdentityResult.Arn
+	input.CallerUserID = caller.GetCallerIdentityResult.UserID
+
 	return h.Backend.GetSessionToken(input)
 }
 

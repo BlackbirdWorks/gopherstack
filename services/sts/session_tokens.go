@@ -36,16 +36,21 @@ func (b *InMemoryBackend) GetSessionToken(
 
 	expiration := time.Now().UTC().Add(time.Duration(duration) * time.Second)
 
+	callerArn, callerAccount, callerID := MockUserArn, b.accountID, MockUserID
+	if input.CallerArn != "" {
+		callerArn, callerAccount, callerID = input.CallerArn, input.CallerAccountID, input.CallerUserID
+	}
+
 	// Store session for GetCallerIdentity lookups.
 	session := &SessionInfo{
 		Expiration:      expiration,
-		AssumedRoleArn:  MockUserArn,
-		AccountID:       b.accountID,
+		AssumedRoleArn:  callerArn,
+		AccountID:       callerAccount,
 		SessionName:     "session-token",
 		AccessKeyID:     creds.AccessKeyID,
 		SecretAccessKey: creds.SecretAccessKey,
 		SessionToken:    creds.SessionToken,
-		AssumedRoleID:   MockUserID,
+		AssumedRoleID:   callerID,
 	}
 
 	b.storeSession(session)

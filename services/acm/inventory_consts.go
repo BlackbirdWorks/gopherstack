@@ -17,6 +17,7 @@ const (
 	predAcmCertificateArn = "AcmCertificateArn"
 	predDomain            = "Domain"
 	predPcaAuthorityArn   = "PcaCertificateAuthorityArn"
+	predPcaCertificateArn = "PcaCertificateArn"
 	predNotAfter          = "NotAfter"
 
 	filterKindNot  = "not"

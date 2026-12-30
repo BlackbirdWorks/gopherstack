@@ -161,11 +161,28 @@ type RoleGetter interface {
 
 // RoleTrustPolicyProvider serves a role's trust policy as its resource-based policy, so
 // cross-account sts:AssumeRole needs both the caller's identity policy and the trust policy.
-type RoleTrustPolicyProvider struct{ Roles RoleGetter }
+type RoleTrustPolicyProvider struct {
+	Roles RoleGetter
+	// Workloads, when set, also serves the resource policy of workload identity providers.
+	Workloads WorkloadPolicyGetter
+}
+
+// WorkloadPolicyGetter reads the resource policy of a workload identity provider.
+type WorkloadPolicyGetter interface {
+	GetWorkloadIdentityProviderResourcePolicy(providerArn string) (string, error)
+}
 
 // GetResourcePolicy returns the trust policy of the role resourceARN names, or "". Trust
 // statements carry no Resource element, so they are scoped to the role ("*") for evaluation.
 func (p RoleTrustPolicyProvider) GetResourcePolicy(_ context.Context, resourceARN string) (string, error) {
+	if p.Workloads != nil && strings.Contains(resourceARN, ":workload-identity-provider/") {
+		if doc, err := p.Workloads.GetWorkloadIdentityProviderResourcePolicy(resourceARN); err == nil {
+			return scopeTrustPolicy(doc), nil
+		}
+
+		return "", nil
+	}
+
 	if !strings.Contains(resourceARN, ":role/") {
 		return "", nil
 	}

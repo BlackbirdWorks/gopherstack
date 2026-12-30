@@ -8,14 +8,10 @@
 | Metric | Value |
 | --- | --- |
 | PARITY entries audited | 39 (37 ok, 2 partial) |
-| Known gaps | 1 |
+| Known gaps | none |
 | Structural gaps (can't be emulated) | 7 |
 | Deferred items | 1 |
 | Resource leaks | clean |
-
-### Known gaps
-
-- Inventory covers ACM certificates only: PCA_CERTIFICATE related resources, the PcaCertificateArn predicate and the CA_CERTIFICATE relationship of PcaCertificateAuthorityArn match nothing because AWS Private CA issued certificates are not enumerated into the inventory (the acmpca backend holds them; no reader exists yet).
 
 ### Structural gaps
 

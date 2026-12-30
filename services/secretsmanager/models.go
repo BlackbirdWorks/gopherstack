@@ -71,7 +71,51 @@ type Secret struct {
 	Type                           string                               `json:"-"`
 	ExternalSecretRotationRoleArn  string                               `json:"-"`
 	ExternalSecretRotationMetadata []ExternalSecretRotationMetadataItem `json:"-"`
+	CrossAccountPrimary            *CrossAccountPrimaryType             `json:"-"`
+	CrossAccountReplicas           []CrossAccountReplicaEntry           `json:"-"`
 	RotationEnabled                bool                                 `json:"-"`
+}
+
+// CrossAccountPrimaryType links a cross-account replica to its primary (types.CrossAccountPrimaryType).
+type CrossAccountPrimaryType struct {
+	PrimarySecretARN  string `json:"PrimarySecretARN,omitempty"`
+	ReplicationStatus string `json:"ReplicationStatus,omitempty"`
+	StatusMessage     string `json:"StatusMessage,omitempty"`
+}
+
+// CrossAccountReplicaEntry is one cross-account replica of a primary (types.CrossAccountReplicaEntry).
+type CrossAccountReplicaEntry struct {
+	ReplicaSecretARN   string `json:"ReplicaSecretARN,omitempty"`
+	ReplicationRoleARN string `json:"ReplicationRoleARN,omitempty"`
+	ReplicationStatus  string `json:"ReplicationStatus,omitempty"`
+	StatusMessage      string `json:"StatusMessage,omitempty"`
+}
+
+// AssociateCrossAccountReplicaInput is the request payload for AssociateCrossAccountReplica.
+type AssociateCrossAccountReplicaInput struct {
+	SecretID               string `json:"SecretId"`
+	CrossAccountReplicaARN string `json:"CrossAccountReplicaARN"`
+	ReplicaRestriction     string `json:"ReplicaRestriction,omitempty"`
+	ReplicationRoleARN     string `json:"ReplicationRoleARN,omitempty"`
+}
+
+// AssociateCrossAccountReplicaOutput is the response payload for AssociateCrossAccountReplica.
+type AssociateCrossAccountReplicaOutput struct {
+	ARN                    string `json:"ARN"`
+	CrossAccountReplicaARN string `json:"CrossAccountReplicaARN"`
+	ReplicationStatus      string `json:"ReplicationStatus"`
+}
+
+// DisassociateCrossAccountReplicaInput is the request payload for DisassociateCrossAccountReplica.
+type DisassociateCrossAccountReplicaInput struct {
+	SecretID               string `json:"SecretId"`
+	CrossAccountReplicaARN string `json:"CrossAccountReplicaARN"`
+}
+
+// DisassociateCrossAccountReplicaOutput is the response payload for DisassociateCrossAccountReplica.
+type DisassociateCrossAccountReplicaOutput struct {
+	ARN                    string `json:"ARN"`
+	CrossAccountReplicaARN string `json:"CrossAccountReplicaARN"`
 }
 
 // ExternalSecretRotationMetadataItem is a key/value pair of managed
@@ -102,6 +146,7 @@ type CreateSecretInput struct {
 	Region                      string          `json:"-"`
 	PinnedSuffix                string          `json:"-"`
 	Type                        string          `json:"Type,omitempty"`
+	CrossAccountPrimaryARN      string          `json:"CrossAccountPrimaryARN,omitempty"`
 	SecretBinary                []byte          `json:"SecretBinary,omitempty"`
 	Tags                        []Tag           `json:"Tags,omitempty"`
 	AddReplicaRegions           []ReplicaRegion `json:"AddReplicaRegions,omitempty"`
@@ -284,6 +329,8 @@ type DescribeSecretOutput struct {
 	ExternalSecretRotationRoleArn  string                               `json:"ExternalSecretRotationRoleArn,omitempty"`
 	Tags                           []Tag                                `json:"Tags,omitempty"`
 	ReplicationStatus              []ReplicationStatusType              `json:"ReplicationStatus,omitempty"`
+	CrossAccountPrimary            *CrossAccountPrimaryType             `json:"CrossAccountPrimary,omitempty"`
+	CrossAccountReplicas           []CrossAccountReplicaEntry           `json:"CrossAccountReplicas,omitempty"`
 	ExternalSecretRotationMetadata []ExternalSecretRotationMetadataItem `json:"ExternalSecretRotationMetadata,omitempty"`
 	RotationEnabled                bool                                 `json:"RotationEnabled"`
 }

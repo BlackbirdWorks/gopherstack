@@ -126,20 +126,10 @@ func generateSelfSignedCert(
 
 	certPEM := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certDER}))
 
-	keyDER, err := x509.MarshalPKCS8PrivateKey(priv)
+	keyPEM, err := encodePrivateKeyPEM(priv)
 	if err != nil {
-		return "", "", certMetadata{}, time.Time{}, time.Time{}, fmt.Errorf("marshal key: %w", err)
+		return "", "", certMetadata{}, time.Time{}, time.Time{}, err
 	}
-
-	var keyType string
-	switch priv.(type) {
-	case *rsa.PrivateKey:
-		keyType = "RSA PRIVATE KEY"
-	case *ecdsa.PrivateKey:
-		keyType = "EC PRIVATE KEY"
-	}
-
-	keyPEM := string(pem.EncodeToMemory(&pem.Block{Type: keyType, Bytes: keyDER}))
 
 	meta := certMetadata{
 		serial:             formatSerialHex(serial),
@@ -351,4 +341,22 @@ func generateKey(keyAlgorithm string) (any, any, string, error) {
 	default:
 		return nil, nil, "", fmt.Errorf("%w: unsupported key algorithm %s", ErrInvalidParameter, keyAlgorithm)
 	}
+}
+
+func encodePrivateKeyPEM(priv any) (string, error) {
+	keyDER, err := x509.MarshalPKCS8PrivateKey(priv)
+	if err != nil {
+		return "", fmt.Errorf("marshal key: %w", err)
+	}
+
+	var keyType string
+
+	switch priv.(type) {
+	case *rsa.PrivateKey:
+		keyType = "RSA PRIVATE KEY"
+	case *ecdsa.PrivateKey:
+		keyType = "EC PRIVATE KEY"
+	}
+
+	return string(pem.EncodeToMemory(&pem.Block{Type: keyType, Bytes: keyDER})), nil
 }

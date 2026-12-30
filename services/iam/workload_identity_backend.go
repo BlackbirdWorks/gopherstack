@@ -23,8 +23,9 @@ type WorkloadIdentityBackend interface {
 	CreateWorkloadIdentityProviderOutboundSigner(
 		ctx context.Context, providerArn string, k WorkloadIdentitySignerKey, delayHours *int32) error
 	UpdateWorkloadIdentityProviderOutboundSigner(
-		providerArn string, k WorkloadIdentitySignerKey, delayHours *int32) error
-	DeleteWorkloadIdentityProviderOutboundSigner(providerArn string, k WorkloadIdentitySignerKey) error
+		ctx context.Context, providerArn string, k WorkloadIdentitySignerKey, delayHours *int32) error
+	DeleteWorkloadIdentityProviderOutboundSigner(
+		ctx context.Context, providerArn string, k WorkloadIdentitySignerKey) error
 	DisableWorkloadIdentityProviderOutboundSigner(providerArn, signerType string) error
 	EnableWorkloadIdentityProviderOutboundSigner(providerArn, signerType string, delayHours *int32) error
 	ListWorkloadIdentityProviderOutboundSigners(

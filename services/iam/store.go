@@ -384,6 +384,7 @@ type InMemoryBackend struct {
 	wiDeletions                *store.Table[WorkloadIdentityDeletion]
 	wiDefinitions              *store.Table[WorkloadIdentityTemplateDefinition]
 	orgDirectory               atomic.Pointer[OrganizationDirectory]
+	caResolver                 atomic.Pointer[WorkloadCAResolver]
 	orgMu                      *lockmetrics.RWMutex
 	clock                      func() time.Time
 	globalEndpointTokenVersion string
