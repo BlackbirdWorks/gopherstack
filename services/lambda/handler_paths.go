@@ -15,6 +15,9 @@ const (
 	opPutFunctionCodeSigningConfig    = "PutFunctionCodeSigningConfig"
 	opDeleteFunctionCodeSigningConfig = "DeleteFunctionCodeSigningConfig"
 	opInvoke                          = "Invoke"
+	opCreateFunction                  = "CreateFunction"
+	opUpdateFunctionCode              = "UpdateFunctionCode"
+	opPublishLayerVersion             = "PublishLayerVersion"
 )
 
 // lambda2017PathPrefix is the API date prefix used by the AWS SDK v2 for

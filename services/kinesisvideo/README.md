@@ -9,14 +9,10 @@
 | --- | --- |
 | PARITY entries audited | 32 (31 ok, 1 deferred) |
 | Feature families | 5 (5 ok) |
-| Known gaps | 1 |
+| Known gaps | none |
 | Structural gaps (can't be emulated) | 3 |
 | Deferred items | 0 |
 | Resource leaks | clean |
-
-### Known gaps
-
-- DescribeMappedResourceConfiguration is not implemented: the value space of MappedResourceConfigurationListItem.Type is unpublished and no operation creates a mapping, so every answer would be invented.
 
 ### Structural gaps
 

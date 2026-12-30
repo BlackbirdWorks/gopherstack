@@ -30,7 +30,7 @@ func (b *InMemoryBackend) prepareInstancePort(id string, port int) (*portSwitch,
 	var lb *liveDB
 
 	if b.engine != nil {
-		if inst, ok := b.instances.Get(normalizeID(id)); ok {
+		if inst, ok := b.instanceLocked(normalizeID(id)); ok {
 			lb = b.standaloneUnitLocked(inst)
 		}
 	}

@@ -178,7 +178,7 @@ func (l *endpointListener) serve(client net.Conn) {
 
 // endpointMembersLocked lists the available member instances the endpoint currently routes to.
 func (b *InMemoryBackend) endpointMembersLocked(ep *DBClusterEndpoint) []string {
-	c, ok := b.clusters.Get(normalizeID(ep.DBClusterIdentifier))
+	c, ok := b.clusterUnscopedLocked(normalizeID(ep.DBClusterIdentifier))
 	if !ok {
 		return nil
 	}
@@ -190,7 +190,7 @@ func (b *InMemoryBackend) endpointMembersLocked(ep *DBClusterEndpoint) []string 
 			continue
 		}
 
-		if inst, found := b.instances.Get(normalizeID(m.DBInstanceIdentifier)); found &&
+		if inst, found := b.instanceUnscopedLocked(normalizeID(m.DBInstanceIdentifier)); found &&
 			inst.DBInstanceStatus == instanceStatusAvailable {
 			out = append(out, m.DBInstanceIdentifier)
 		}

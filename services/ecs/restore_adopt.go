@@ -115,6 +115,10 @@ func (b *InMemoryBackend) resumeRestoredLaunches() {
 		}
 
 		td, _ := b.taskDefByArn.Get(t.TaskDefinitionArn)
+		if td != nil {
+			td = effectiveTaskDefinition(td, t.Overrides)
+		}
+
 		work = append(work, taskWork{task: t, td: td, restored: true})
 	}
 

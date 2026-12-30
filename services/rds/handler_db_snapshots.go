@@ -157,7 +157,6 @@ func (h *Handler) handleRestoreDBInstanceFromDBSnapshot(vals url.Values) (any, e
 	id := vals.Get("DBInstanceIdentifier")
 	snapshotID := vals.Get("DBSnapshotIdentifier")
 	opts := parseRestoreDBInstanceOptions(vals)
-	opts.CallerAccount = vals.Get(callerAccountParam)
 
 	inst, err := h.Backend.RestoreDBInstanceFromDBSnapshot(id, snapshotID, opts)
 	if err != nil {

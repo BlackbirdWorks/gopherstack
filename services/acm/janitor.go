@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 	"github.com/blackbirdworks/gopherstack/pkgs/telemetry"
 	"github.com/blackbirdworks/gopherstack/pkgs/worker"
@@ -98,8 +99,16 @@ func sweepExpiredTokens[T any](m map[string]map[string]T, cutoff time.Time, crea
 // staleCertRef identifies a certificate eligible for a janitor-driven status
 // transition.
 type staleCertRef struct {
-	region string
-	arn    string
+	region  string
+	arn     string
+	account string
+}
+
+// ctx runs a transition as the certificate's owner in its region.
+func (r staleCertRef) ctx(ctx context.Context) context.Context {
+	ctx = awsmeta.Set(ctx, &awsmeta.Metadata{Account: r.account, Region: r.region})
+
+	return context.WithValue(ctx, regionContextKey{}, r.region)
 }
 
 // collectStaleCerts finds certs eligible for TimeoutPendingValidation
@@ -114,7 +123,7 @@ func (b *InMemoryBackend) collectStaleCerts(now time.Time) ([]staleCertRef, []st
 	cutoffPending := now.Add(-72 * time.Hour)
 
 	for _, cert := range b.certs.All() {
-		ref := staleCertRef{region: cert.region, arn: cert.ARN}
+		ref := staleCertRef{region: cert.region, arn: cert.ARN, account: arnAccount(cert.ARN)}
 
 		switch {
 		case cert.Status == statusPendingValidation && cert.CreatedAt.Before(cutoffPending):
@@ -135,14 +144,14 @@ func (b *InMemoryBackend) applyStaleCertTransitions(ctx context.Context, timeout
 	applied := 0
 
 	for _, ref := range timeouts {
-		regionCtx := context.WithValue(ctx, regionContextKey{}, ref.region)
+		regionCtx := ref.ctx(ctx)
 		if err := b.TimeoutPendingValidation(regionCtx, ref.arn); err == nil {
 			applied++
 		}
 	}
 
 	for _, ref := range expirations {
-		regionCtx := context.WithValue(ctx, regionContextKey{}, ref.region)
+		regionCtx := ref.ctx(ctx)
 		if err := b.ExpireCertificate(regionCtx, ref.arn); err == nil {
 			applied++
 		}

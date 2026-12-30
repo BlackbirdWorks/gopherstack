@@ -37,6 +37,7 @@ import (
 	ssmsdk "github.com/blackbirdworks/gopherstack/internal/awswire/ssm"
 	"github.com/blackbirdworks/gopherstack/internal/routegates"
 	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
+	wiringstepfunctions "github.com/blackbirdworks/gopherstack/internal/wiring/stepfunctions"
 	"github.com/blackbirdworks/gopherstack/pkgs/apptrace"
 	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/chaos"
@@ -616,6 +617,18 @@ func wireDNSRegistrars(cli *CLI, dnsSrv *gopherDNS.Server) {
 	wireRoute53ResolverQueryLogs(cli.route53resolverHandler, cli.s3Handler, cli.firehoseHandler)
 }
 
+func bodyLimiters(services []service.Registerable) []httputils.BodyLimiter {
+	var out []httputils.BodyLimiter
+
+	for _, svc := range services {
+		if l, ok := svc.(httputils.BodyLimiter); ok {
+			out = append(out, l)
+		}
+	}
+
+	return out
+}
+
 // buildEchoServer creates and configures the Echo HTTP server.
 func buildEchoServer(
 	ctx context.Context,
@@ -638,7 +651,8 @@ func buildEchoServer(
 	// clients (which sign with dummy creds) are not rejected.
 	if cli.ValidateSigV4 {
 		log.InfoContext(ctx, "SigV4 request-signature validation ENABLED")
-		e.Use(httputils.NewSigV4Validator(cli.SigV4Secret).EchoMiddleware())
+		e.Use(httputils.NewSigV4Validator(cli.SigV4Secret).
+			WithBodyLimiters(bodyLimiters(services)...).EchoMiddleware())
 	}
 
 	e.HTTPErrorHandler = buildHTTPErrorHandler()
@@ -1358,7 +1372,7 @@ func setupChaosAndRegistry(
 	}
 
 	chaos.RegisterRoutes(chaosGroup, faultStore, registry)
-	wireStepFunctionsSDKIntegration(e, services, cli.GetGlobalConfig().GetRegion(), cli.EnforceIAM)
+	wiringstepfunctions.WireSDKIntegration(e, services, cli.GetGlobalConfig().GetRegion(), cli.EnforceIAM)
 	wireAPIGatewayAWSServiceInvoker(e, services)
 	wireSchedulerUniversalTargets(e, services, cli.GetGlobalConfig().GetRegion(), cli.EnforceIAM)
 	wireCloudControlHandlers(e, services)

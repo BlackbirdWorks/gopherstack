@@ -131,27 +131,24 @@ func (b *InMemoryBackend) beginClusterOpLocked(c *DBCluster, op unitOp, status s
 	return true
 }
 
-// applyMasterPassword changes the master password inside the running engine for unit key; a no-op when no
-// engine backs it.
-func (b *InMemoryBackend) applyMasterPassword(key, newPassword string, stateErr error) error {
-	if newPassword == "" {
+// applyMasterPassword changes the master password inside the engine unit lb that the caller validated; a no-op when
+// lb is nil or has since been replaced.
+func (b *InMemoryBackend) applyMasterPassword(lb *liveDB, newPassword string, stateErr error) error {
+	if newPassword == "" || lb == nil {
 		return nil
 	}
 
 	b.mu.RLock("rdsEnginePassword")
 
 	var (
-		lb    *liveDB
 		login EngineLogin
 		set   func(context.Context, EngineLogin, string) error
 	)
 
-	if b.engine != nil {
-		lb = b.engine.units[key]
-	}
-
-	if lb != nil {
+	if b.attachedLocked(lb) {
 		login, set = b.engine.login(lb), b.engine.cfg.SetPassword
+	} else {
+		lb = nil
 	}
 
 	ready := lb != nil && lb.ready
@@ -272,7 +269,7 @@ func (b *InMemoryBackend) restoredReplicaSourceLocked(inst *DBInstance) *liveDB 
 		return b.clusterUnitLocked(inst.ReplicaSourceDBClusterIdentifier)
 	}
 
-	src, ok := b.instances.Get(normalizeID(inst.ReplicaSourceDBInstanceIdentifier))
+	src, ok := b.instanceUnscopedLocked(normalizeID(inst.ReplicaSourceDBInstanceIdentifier))
 	if !ok {
 		return nil
 	}
@@ -292,11 +289,10 @@ func (b *InMemoryBackend) engineManaged(engine string) bool {
 func (b *InMemoryBackend) guardEngineModify(id, password string) error {
 	b.mu.RLock("guardEngineModify")
 
-	var key string
+	var lb *liveDB
 
-	if inst, ok := b.instances.Get(normalizeID(id)); ok {
-		if lb := b.instanceUnitLocked(inst); lb != nil {
-			key = lb.key
+	if inst, ok := b.instanceLocked(normalizeID(id)); ok {
+		if lb = b.instanceUnitLocked(inst); lb != nil {
 			if !lb.ready {
 				b.mu.RUnlock()
 
@@ -307,11 +303,7 @@ func (b *InMemoryBackend) guardEngineModify(id, password string) error {
 
 	b.mu.RUnlock()
 
-	if key == "" {
-		return nil
-	}
-
-	return b.applyMasterPassword(key, password,
+	return b.applyMasterPassword(lb, password,
 		fmt.Errorf("%w: the master password could not be applied to instance %s", ErrInvalidDBInstanceState, id))
 }
 
@@ -321,6 +313,16 @@ func (b *InMemoryBackend) guardClusterModify(id, password string) error {
 		return nil
 	}
 
-	return b.applyMasterPassword(unitKeyForCluster(id), password,
+	b.mu.RLock("guardClusterModify")
+
+	var lb *liveDB
+
+	if _, visible := b.clusterLocked(normalizeID(id)); visible && b.engine != nil {
+		lb = b.engine.units[unitKeyForCluster(id)]
+	}
+
+	b.mu.RUnlock()
+
+	return b.applyMasterPassword(lb, password,
 		fmt.Errorf("%w: the master password could not be applied to cluster %s", ErrInvalidDBClusterStateFault, id))
 }

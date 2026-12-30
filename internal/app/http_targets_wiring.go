@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/blackbirdworks/gopherstack/internal/wiring/common"
+	wiringstepfunctions "github.com/blackbirdworks/gopherstack/internal/wiring/stepfunctions"
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	schedulerbackend "github.com/blackbirdworks/gopherstack/services/scheduler"
@@ -48,9 +49,7 @@ func wireSchedulerUniversalTargets(e http.Handler, services []service.Registerab
 
 	if stsH, stsOk := byName["STS"].(*stsbackend.Handler); stsOk && enforceIAM {
 		if stsBk, bkOk := stsH.Backend.(*stsbackend.InMemoryBackend); bkOk {
-			roles = &serviceRoleAssumer{
-				sts: stsBk, principal: "scheduler.amazonaws.com", session: "scheduler-execution",
-			}
+			roles = wiringstepfunctions.NewRoleAssumer(stsBk, "scheduler.amazonaws.com", "scheduler-execution")
 		}
 	}
 

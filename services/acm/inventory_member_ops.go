@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 
+	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/regionpeers"
 )
 
@@ -121,7 +122,7 @@ func (b *InMemoryBackend) DeleteMemberCertificate(ctx context.Context, certARN s
 		return err
 	}
 
-	return mapMemberError(b.DeleteCertificate(WithRegion(ctx, t.Region), certARN))
+	return mapMemberError(b.DeleteCertificate(asCertOwner(ctx, t.Region, certARN), certARN))
 }
 
 // RenewMemberCertificate renews a certificate in a member account.
@@ -131,7 +132,7 @@ func (b *InMemoryBackend) RenewMemberCertificate(ctx context.Context, certARN st
 		return err
 	}
 
-	return mapMemberError(b.RenewCertificate(WithRegion(ctx, t.Region), certARN))
+	return mapMemberError(b.RenewCertificate(asCertOwner(ctx, t.Region, certARN), certARN))
 }
 
 // RevokeMemberCertificate revokes a certificate in a member account and returns its ARN.
@@ -141,7 +142,7 @@ func (b *InMemoryBackend) RevokeMemberCertificate(ctx context.Context, certARN, 
 		return "", err
 	}
 
-	if err = b.RevokeCertificate(WithRegion(ctx, t.Region), certARN, reason); err != nil {
+	if err = b.RevokeCertificate(asCertOwner(ctx, t.Region, certARN), certARN, reason); err != nil {
 		return "", mapMemberError(err)
 	}
 
@@ -269,4 +270,16 @@ func (b *InMemoryBackend) RevokeMemberIssuedCertificate(ctx context.Context, caA
 	}
 
 	return mapMemberError(admin.RevokeIssuedCertificate(ctx, caARN, serial, reason))
+}
+
+// asCertOwner runs an authorized member operation as the account that owns the certificate.
+func asCertOwner(ctx context.Context, region, certARN string) context.Context {
+	meta := awsmeta.Metadata{}
+	if m, ok := awsmeta.Key.Get(ctx); ok && m != nil {
+		meta = *m
+	}
+
+	meta.Account = arnAccount(certARN)
+
+	return WithRegion(awsmeta.Set(ctx, &meta), region)
 }

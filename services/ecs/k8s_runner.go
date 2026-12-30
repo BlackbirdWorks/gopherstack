@@ -2,6 +2,8 @@ package ecs
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -11,8 +13,10 @@ import (
 	corev1 "k8s.io/api/core/v1"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/container"
+	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 	"github.com/blackbirdworks/gopherstack/pkgs/lockmetrics"
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
+	"github.com/blackbirdworks/gopherstack/pkgs/registryauth"
 )
 
 const (
@@ -28,7 +32,7 @@ const (
 // k8sCluster is the Pod API the runner needs; *container.KubernetesRuntime implements it.
 type k8sCluster interface {
 	LaunchPod(ctx context.Context, l container.PodLaunch) (*corev1.Pod, error)
-	DeletePod(ctx context.Context, name string, withSecret bool) error
+	DeletePod(ctx context.Context, name string, secrets ...string) error
 	FollowPod(ctx context.Context, name string, fn func(pod *corev1.Pod, gone bool) bool) error
 	StreamPodLogs(ctx context.Context, pod, containerName string, w io.Writer) error
 }
@@ -39,9 +43,9 @@ type k8sTask struct {
 	logs       context.CancelFunc
 	pod        string
 	ip         string
+	secrets    []string
 	containers []k8sContainer
 	logWG      sync.WaitGroup
-	hasSecret  bool
 }
 
 // k8sRunner is a TaskRunner that runs each task as one Pod: containers share its network namespace, as under
@@ -57,6 +61,7 @@ type k8sRunner struct {
 	healthHandler     func(taskArn, containerName, status string)
 	reasonHandler     func(taskArn, containerName, reason string)
 	secretLookup      func(ctx context.Context, valueFrom string) (string, error)
+	registryAuth      func(ctx context.Context, cd ContainerDefinition) (string, error)
 	envFileLookup     func(ctx context.Context, cd ContainerDefinition) ([]string, error)
 	taskEnv           func(task *Task, containerName string) []string
 }
@@ -148,6 +153,14 @@ func (r *k8sRunner) SetSecretResolver(fn func(ctx context.Context, valueFrom str
 	r.secretLookup = fn
 }
 
+// SetRegistryAuthResolver wires the lookup that turns a container's repositoryCredentials into pull auth.
+func (r *k8sRunner) SetRegistryAuthResolver(fn func(ctx context.Context, cd ContainerDefinition) (string, error)) {
+	r.mu.Lock("SetRegistryAuthResolver")
+	defer r.mu.Unlock()
+
+	r.registryAuth = fn
+}
+
 // SetEnvFileResolver wires the lookup that reads a container's environmentFiles.
 func (r *k8sRunner) SetEnvFileResolver(fn func(ctx context.Context, cd ContainerDefinition) ([]string, error)) {
 	r.mu.Lock("SetEnvFileResolver")
@@ -200,10 +213,11 @@ func (r *k8sRunner) RunTaskContext(parent context.Context, task *Task, td *TaskD
 	}()
 
 	pod, err := r.cluster.LaunchPod(ctx, container.PodLaunch{
-		Name:   podName,
-		Labels: container.ManagedLabels("ecs", ecsResourceKey(task.TaskArn, "")),
-		Spec:   plan.spec,
-		Secret: plan.secret,
+		Name:       podName,
+		Labels:     container.ManagedLabels("ecs", ecsResourceKey(task.TaskArn, "")),
+		Spec:       plan.spec,
+		Secret:     plan.secret,
+		PullSecret: plan.pullSecret,
 	})
 	if err != nil {
 		if ctx.Err() != nil {
@@ -215,11 +229,11 @@ func (r *k8sRunner) RunTaskContext(parent context.Context, task *Task, td *TaskD
 
 	select {
 	case <-ls.abort:
-		r.deletePodQuietly(podName, plan.secret != nil)
+		r.deletePodQuietly(podName, plan.secretNames(podName)...)
 
 		return errTaskStoppedDuringLaunch
 	case <-ctx.Done():
-		r.deletePodQuietly(podName, plan.secret != nil)
+		r.deletePodQuietly(podName, plan.secretNames(podName)...)
 
 		return fmt.Errorf("%w: %w", errTaskStoppedDuringLaunch, ctx.Err())
 	default:
@@ -230,8 +244,8 @@ func (r *k8sRunner) RunTaskContext(parent context.Context, task *Task, td *TaskD
 	return nil
 }
 
-func (r *k8sRunner) deletePodQuietly(pod string, withSecret bool) {
-	if err := r.cluster.DeletePod(context.WithoutCancel(r.svcCtx), pod, withSecret); err != nil {
+func (r *k8sRunner) deletePodQuietly(pod string, secrets ...string) {
+	if err := r.cluster.DeletePod(context.WithoutCancel(r.svcCtx), pod, secrets...); err != nil {
 		logger.Load(r.svcCtx).WarnContext(r.svcCtx, "failed to delete pod", "pod", pod, "error", err)
 	}
 }
@@ -281,8 +295,13 @@ func (r *k8sRunner) planTask(ctx context.Context, task *Task, td *TaskDefinition
 
 	podName := k8sPodName(taskIDFromARN(task.TaskArn))
 
+	pullAuth, err := r.pullAuthFor(ctx, order)
+	if err != nil {
+		return nil, "", err
+	}
+
 	plan, err := planK8sPod(k8sPlanInput{
-		td: td, order: order, plain: plain, sensitive: sensitive, podName: podName,
+		td: td, order: order, plain: plain, sensitive: sensitive, podName: podName, pullAuth: pullAuth,
 	})
 	if err != nil {
 		return nil, "", &taskLaunchError{Reason: "Task failed to start: " + err.Error(), Err: err}
@@ -318,7 +337,7 @@ func (r *k8sRunner) adopt(task *Task, plan *k8sPlan, podName string, pod *corev1
 	logCtx, logCancel := context.WithCancel(r.svcCtx)
 
 	st := &k8sTask{
-		pod: podName, hasSecret: plan.secret != nil, containers: plan.containers,
+		pod: podName, secrets: plan.secretNames(podName), containers: plan.containers,
 		follow: followCancel, logs: logCancel, ip: pod.Status.PodIP,
 	}
 
@@ -508,7 +527,7 @@ func (r *k8sRunner) StopTask(task *Task) error {
 
 	st.follow()
 
-	if err := r.cluster.DeletePod(r.svcCtx, st.pod, st.hasSecret); err != nil {
+	if err := r.cluster.DeletePod(r.svcCtx, st.pod, st.secrets...); err != nil {
 		return fmt.Errorf("stop task %s: %w", task.TaskArn, err)
 	}
 
@@ -522,4 +541,93 @@ func (r *k8sRunner) StopTask(task *Task) error {
 	r.mu.Unlock()
 
 	return nil
+}
+
+// pullAuthFor builds the dockerconfigjson holding every container's repositoryCredentials, nil when none apply.
+func (r *k8sRunner) pullAuthFor(ctx context.Context, defs []ContainerDefinition) ([]byte, error) {
+	r.mu.RLock("pullAuthFor")
+	lookup := r.registryAuth
+	r.mu.RUnlock()
+
+	auths := map[string]k8sRegistryAuth{}
+	hostAuth := map[string]k8sRegistryAuth{}
+	conflicted := map[string]bool{}
+
+	for _, cd := range defs {
+		if cd.RepositoryCredentials == nil {
+			continue
+		}
+
+		if lookup == nil {
+			return nil, secretLaunchError(
+				sourceASM,
+				cd.RepositoryCredentials.CredentialsParameter,
+				errSecretsUnavailable,
+			)
+		}
+
+		enc, err := lookup(ctx, cd)
+		if err != nil {
+			return nil, err
+		}
+
+		host, entry, err := decodeRegistryAuth(enc)
+		if err != nil {
+			return nil, secretLaunchError(sourceASM, cd.RepositoryCredentials.CredentialsParameter, err)
+		}
+
+		auths[registryauth.RepositoryOf(cd.Image)] = entry
+
+		if prev, seen := hostAuth[host]; seen && prev != entry {
+			conflicted[host] = true
+		}
+
+		hostAuth[host] = entry
+	}
+
+	for host, entry := range hostAuth {
+		if !conflicted[host] {
+			auths[host] = entry
+		}
+	}
+
+	if len(auths) == 0 {
+		return nil, nil
+	}
+
+	out, err := json.Marshal(map[string]any{"auths": auths}, jsonx.V1())
+	if err != nil {
+		return nil, fmt.Errorf("marshal pull secret: %w", err)
+	}
+
+	return out, nil
+}
+
+type k8sRegistryAuth struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+	Auth     string `json:"auth"`
+}
+
+// decodeRegistryAuth reads the base64url registry auth the Docker API takes into a dockerconfig entry.
+func decodeRegistryAuth(enc string) (string, k8sRegistryAuth, error) {
+	raw, err := base64.URLEncoding.DecodeString(enc)
+	if err != nil {
+		return "", k8sRegistryAuth{}, fmt.Errorf("decode registry auth: %w", err)
+	}
+
+	var ac struct {
+		Username      string `json:"username"`
+		Password      string `json:"password"`
+		ServerAddress string `json:"serveraddress"`
+	}
+
+	if err = json.Unmarshal(raw, &ac, jsonx.V1()); err != nil || ac.ServerAddress == "" {
+		return "", k8sRegistryAuth{}, errRegistryCredentials
+	}
+
+	return ac.ServerAddress, k8sRegistryAuth{
+		Username: ac.Username, Password: ac.Password,
+		Auth: base64.StdEncoding.EncodeToString([]byte(ac.Username + ":" + ac.Password)),
+	}, nil
 }

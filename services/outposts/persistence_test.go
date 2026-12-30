@@ -20,7 +20,7 @@ import (
 func TestPersistence_SnapshotRestoreRoundTrip(t *testing.T) {
 	t.Parallel()
 
-	h, client := newTestHandlerAndClient(t)
+	h, client := newPinnedHandlerAndClient(t)
 
 	siteID := createTestSite(t, client)
 	created := createTestOutpost(t, client, siteID)

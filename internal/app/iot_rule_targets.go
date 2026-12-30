@@ -17,6 +17,7 @@ import (
 
 	"github.com/blackbirdworks/gopherstack/internal/wiring/messaging"
 	"github.com/blackbirdworks/gopherstack/pkgs/arn"
+	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/regionpeers"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	acmbackend "github.com/blackbirdworks/gopherstack/services/acm"
@@ -66,7 +67,10 @@ func wireIoTActionTargets(byName map[string]service.Registerable) {
 type iotServerCertChecker struct{ acm *acmbackend.InMemoryBackend }
 
 func (c *iotServerCertChecker) ServerCertificateStatus(certARN string) (string, string) {
-	ctx := acmbackend.WithRegion(context.Background(), certificateRegion(certARN))
+	ctx := acmbackend.WithRegion(
+		awsmeta.Set(context.Background(), &awsmeta.Metadata{Account: certificateAccount(certARN)}),
+		certificateRegion(certARN),
+	)
 
 	cert, err := c.acm.DescribeCertificate(ctx, certARN)
 	if err != nil {
@@ -433,6 +437,15 @@ func (a *iotRoleCredentials) IssueRoleCredentials(roleARN string) (aws.Credentia
 	return aws.Credentials{
 		AccessKeyID: c.AccessKeyID, SecretAccessKey: c.SecretAccessKey, SessionToken: c.SessionToken,
 	}, nil
+}
+
+func certificateAccount(certARN string) string {
+	parts := strings.SplitN(certARN, ":", arnRegionParts)
+	if len(parts) < arnRegionParts {
+		return ""
+	}
+
+	return parts[4]
 }
 
 func certificateRegion(certARN string) string {

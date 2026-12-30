@@ -10,6 +10,7 @@ import (
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	acmpcabackend "github.com/blackbirdworks/gopherstack/services/acmpca"
 	iambackend "github.com/blackbirdworks/gopherstack/services/iam"
+	organizationsbackend "github.com/blackbirdworks/gopherstack/services/organizations"
 	stsbackend "github.com/blackbirdworks/gopherstack/services/sts"
 )
 
@@ -35,14 +36,49 @@ func wireWorkloadIdentity(byName map[string]service.Registerable) {
 		return
 	}
 
-	stsBk.SetWorkloadIdentityLookup(stsWorkloadLookup{iam: iamBk})
+	lookup := stsWorkloadLookup{iam: iamBk}
+	if orgH, ok := byName["Organizations"].(*organizationsbackend.Handler); ok {
+		if orgBk, bkOK := orgH.Backend.(*organizationsbackend.InMemoryBackend); bkOK {
+			lookup.org = orgBk
+		}
+	}
+
+	stsBk.SetWorkloadIdentityLookup(lookup)
 
 	if pcaH, ok := byName["ACMPCA"].(*acmpcabackend.Handler); ok && pcaH.Backend != nil {
 		stsBk.SetCertificateIssuer(stsCertificateIssuer{pca: pcaH.Backend})
 	}
 }
 
-type stsWorkloadLookup struct{ iam *iambackend.InMemoryBackend }
+type stsWorkloadLookup struct {
+	iam *iambackend.InMemoryBackend
+	org *organizationsbackend.InMemoryBackend
+}
+
+// SameOrganization implements sts.OrganizationMembership over the Organizations account list.
+func (l stsWorkloadLookup) SameOrganization(accountA, accountB string) bool {
+	if l.org == nil {
+		return false
+	}
+
+	accounts, err := l.org.ListAccounts()
+	if err != nil {
+		return false
+	}
+
+	var foundA, foundB bool
+
+	for _, a := range accounts {
+		if a.Status != "ACTIVE" {
+			continue
+		}
+
+		foundA = foundA || a.ID == accountA
+		foundB = foundB || a.ID == accountB
+	}
+
+	return foundA && foundB
+}
 
 func ownerAccount(resourceArn string) string {
 	parts := strings.SplitN(resourceArn, ":", arnAccountPart+arnTrailingParts)

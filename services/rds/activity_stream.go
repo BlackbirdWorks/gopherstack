@@ -9,7 +9,7 @@ func (b *InMemoryBackend) StartActivityStream(
 	b.mu.Lock("StartActivityStream")
 	defer b.mu.Unlock()
 
-	cluster, exists := b.clusters.Get(normalizeID(clusterID))
+	cluster, exists := b.clusterLocked(normalizeID(clusterID))
 	if !exists {
 		return nil, fmt.Errorf("%w: cluster %s not found", ErrClusterNotFound, clusterID)
 	}
@@ -39,7 +39,7 @@ func (b *InMemoryBackend) StopActivityStream(clusterID string) (*DBCluster, erro
 	b.mu.Lock("StopActivityStream")
 	defer b.mu.Unlock()
 
-	cluster, exists := b.clusters.Get(normalizeID(clusterID))
+	cluster, exists := b.clusterLocked(normalizeID(clusterID))
 	if !exists {
 		return nil, fmt.Errorf("%w: cluster %s not found", ErrClusterNotFound, clusterID)
 	}
@@ -77,7 +77,7 @@ func (b *InMemoryBackend) ModifyActivityStream(clusterID string, auditPolicy str
 	b.mu.Lock("ModifyActivityStream")
 	defer b.mu.Unlock()
 
-	cluster, exists := b.clusters.Get(normalizeID(clusterID))
+	cluster, exists := b.clusterLocked(normalizeID(clusterID))
 	if !exists {
 		return nil, fmt.Errorf("%w: resource %s not found", ErrInstanceNotFound, clusterID)
 	}

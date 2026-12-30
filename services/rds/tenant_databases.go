@@ -120,7 +120,7 @@ func (b *InMemoryBackend) finalTenantSnapshotLocked(snapshotID, instanceID, tena
 	if _, dup := b.snapshots.Get(normalizeID(snapshotID)); dup {
 		return fmt.Errorf("%w: snapshot %s already exists", ErrSnapshotAlreadyExists, snapshotID)
 	}
-	inst, ok := b.instances.Get(normalizeID(instanceID))
+	inst, ok := b.instanceUnscopedLocked(normalizeID(instanceID))
 	if !ok {
 		return fmt.Errorf("%w: instance %s not found", ErrInstanceNotFound, instanceID)
 	}

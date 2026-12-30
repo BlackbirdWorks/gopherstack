@@ -117,7 +117,7 @@ func (b *InMemoryBackend) createListener(input CreateListenerInput) (*Listener, 
 		return nil, err
 	}
 
-	if err := b.validateCertificates(input.Certificates); err != nil {
+	if err := b.validateCertificates(input.LoadBalancerArn, input.Certificates); err != nil {
 		return nil, err
 	}
 
@@ -326,6 +326,27 @@ func (b *InMemoryBackend) deleteListener(listenerArn string) error {
 	return nil
 }
 
+// validateListenerChange rejects a modification before any listener state changes.
+func (b *InMemoryBackend) validateListenerChange(l *Listener, input ModifyListenerInput) error {
+	if input.Port != nil && *input.Port != l.Port {
+		if err := checkDuplicateListenerPort(b.listenersByLB.Get(l.LoadBalancerArn), *input.Port); err != nil {
+			return err
+		}
+	}
+
+	if len(input.DefaultActions) > 0 {
+		if err := b.validateForwardTargetGroupsExist(input.DefaultActions); err != nil {
+			return err
+		}
+	}
+
+	if len(input.Certificates) > 0 {
+		return b.validateCertificates(input.ListenerArn, input.Certificates)
+	}
+
+	return nil
+}
+
 // ModifyListener updates the properties of an existing listener.
 func (b *InMemoryBackend) modifyListener(input ModifyListenerInput) (*Listener, error) {
 	b.mu.Lock("ModifyListener")
@@ -336,32 +357,24 @@ func (b *InMemoryBackend) modifyListener(input ModifyListenerInput) (*Listener, 
 		return nil, ErrListenerNotFound
 	}
 
+	if err := b.validateListenerChange(l, input); err != nil {
+		return nil, err
+	}
+
 	if err := b.applyListenerProtocol(l, input); err != nil {
 		return nil, err
 	}
 
 	if input.Port != nil && *input.Port != l.Port {
-		if err := checkDuplicateListenerPort(b.listenersByLB.Get(l.LoadBalancerArn), *input.Port); err != nil {
-			return nil, err
-		}
-
 		l.Port = *input.Port
 	}
 
 	if len(input.DefaultActions) > 0 {
-		if err := b.validateForwardTargetGroupsExist(input.DefaultActions); err != nil {
-			return nil, err
-		}
-
 		l.DefaultActions = input.DefaultActions
 		b.syncDefaultRuleActions(input.ListenerArn, input.DefaultActions)
 	}
 
 	if len(input.Certificates) > 0 {
-		if err := b.validateCertificates(input.Certificates); err != nil {
-			return nil, err
-		}
-
 		oldCerts := l.Certificates
 		l.Certificates = input.Certificates
 		b.unmarkCertificatesInUse(input.ListenerArn, oldCerts)

@@ -107,6 +107,10 @@ With `CONTAINER_RUNTIME=kubernetes` and ECS containers enabled (`config.engines=
 | `dependsOn` `START` | Accepted, but a Pod starts containers together: no ordering guarantee |
 | `volumesFrom`, `mountPoints`, `linuxParameters.tmpfs`, `sharedMemorySize` | Source container's mounts; `emptyDir` volumes (memory-backed for tmpfs and `/dev/shm`) |
 | Task volumes without a host path; task-scoped `dockerVolumeConfiguration` | `emptyDir`, gone with the Pod |
+| Host-path volumes | `hostPath` on the node |
+| `networkMode` `host`, `pidMode` `host`, `ipcMode` `host` | `hostNetwork` (with `ClusterFirstWithHostNet`), `hostPID`, `hostIPC` |
+| `privileged` | `securityContext.privileged` (the cluster must allow privileged Pods) |
+| `repositoryCredentials` | A `kubernetes.io/dockerconfigjson` Secret named `<pod>-pull`, referenced by `imagePullSecrets`; the Pod owns it |
 | `portMappings` | `containerPort` entries. Reach it at `<Pod IP>:<containerPort>`; `hostPort` is ignored. The Pod IP becomes the task's `privateIPv4Address`, used for ELBv2 and Cloud Map registration |
 | `logConfiguration` `awslogs` | Pod log streams forwarded to CloudWatch Logs |
 | ECS Exec | `pods/exec` with a TTY via the SSM session data channel (needs `container.kubernetes.ecs.exec`) |
@@ -115,10 +119,10 @@ Task state follows the Pod: RUNNING once the Pod runs; STOPPED with `stopCode`, 
 
 Refused with `TaskFailedToStart` and a `stoppedReason` instead of being approximated:
 
-- host-path volumes, EFS, `configuredAtLaunch`, shared `dockerVolumeConfiguration`
-- `networkMode` `host`/`none`, `pidMode` `host`, `ipcMode` `host`
-- `privileged`, `disableNetworking`, `devices`, container `restartPolicy`, `repositoryCredentials`, FireLens
-- `dependsOn` `COMPLETE` and `HEALTHY`
+- EFS (the EFS emulator exposes a host directory, not an NFS endpoint a node can mount), `configuredAtLaunch` (needs an EBS CSI driver), shared `dockerVolumeConfiguration` (needs a PersistentVolume the cluster owns)
+- `networkMode` `none` (a Pod always has a network), `disableNetworking`
+- `devices` (a Pod spec cannot pass host devices; that needs a device plugin), container `restartPolicy` (Kubernetes restart policy is per Pod), FireLens
+- `dependsOn` `COMPLETE` and `HEALTHY` (a Pod has no equivalent for regular containers)
 
 `ulimits` and `ephemeralStorage` are ignored. Security-group enforcement, task adoption after a Gopherstack restart and task networking policies are not implemented for Pods.
 

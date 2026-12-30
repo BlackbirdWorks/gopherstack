@@ -8594,11 +8594,12 @@ RAM.Backend.appConfig.localstackInit	ptr	nil *localstackInitState
 RAM.Backend.appConfig.iamClient	ptr	nil *Client
 RDS	root	*rds.Handler
 RDS.Backend	ptr	set *rds.InMemoryBackend
-RDS.Backend.dnsRegistrar	iface	nil
-RDS.Backend.secrets	iface	set *secretsmanager.InMemoryBackend
-RDS.Backend.keys	iface	set kms.keyChecker
-RDS.Backend.engine	ptr	nil *rds.dbEngine
-RDS.Backend.iamAuth	func	set
+RDS.Backend.backendCore	ptr	set *rds.backendCore
+RDS.Backend.backendCore.dnsRegistrar	iface	nil
+RDS.Backend.backendCore.secrets	iface	set *secretsmanager.InMemoryBackend
+RDS.Backend.backendCore.keys	iface	set kms.keyChecker
+RDS.Backend.backendCore.engine	ptr	nil *rds.dbEngine
+RDS.Backend.backendCore.iamAuth	func	set
 RDS.backends	map	nonempty
 RDS.handlers	map	nonempty
 RDS.secretsStore	iface	set *secretsmanager.InMemoryBackend
@@ -10515,6 +10516,8 @@ S3.Backend.compressor	iface	set *s3.ZstdCompressor
 S3.Backend.compressor.encErr	iface	nil
 S3.Backend.compressor.decErr	iface	nil
 S3.Backend.serviceCtx	iface	set *cancelCtx
+S3.Backend.metadataTables	iface	set *s3MetadataTableProvisioner
+S3.Backend.metadataTables.tables	ptr	set *s3tables.Handler
 S3.Backend.serviceCancel	func	set
 S3.observer.v	unsafe	set
 S3.notifier	iface	set *s3.inMemoryNotificationDispatcher
@@ -10645,6 +10648,7 @@ STS.Backend.issuerKeys	iface	set *eks.Handler
 STS.Backend.accountSettingsLookup	iface	set *iam.InMemoryBackend
 STS.Backend.workloadLookup	iface	set stsWorkloadLookup
 STS.Backend.workloadLookup.iam	ptr	set *iam.InMemoryBackend
+STS.Backend.workloadLookup.org	ptr	set *organizations.InMemoryBackend
 STS.Backend.certIssuer	iface	set stsCertificateIssuer
 STS.Backend.certIssuer.pca	ptr	set *acmpca.InMemoryBackend
 STS.janitor	ptr	set *sts.Janitor
