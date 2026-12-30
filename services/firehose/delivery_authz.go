@@ -95,3 +95,26 @@ func (b *InMemoryBackend) failDenied(
 	b.logDeliveryIssue(ctx, cwLog, snap.streamName, code, cause)
 	b.recordFailedRecords(snap.region, snap.streamName, n)
 }
+
+// authorizeKinesisRead returns an error code when roleARN may not read the Kinesis source stream, or "".
+func (b *InMemoryBackend) authorizeKinesisRead(roleARN, streamARN string) string {
+	if roleARN == "" {
+		return ""
+	}
+
+	for _, action := range []string{
+		"kinesis:DescribeStream", "kinesis:ListShards", "kinesis:GetShardIterator", "kinesis:GetRecords",
+	} {
+		code := b.authorizeDelivery(roleARN, action, streamARN, codeKinesisAssumeDenied, codeKinesisReadDenied)
+		if code != "" {
+			return code
+		}
+	}
+
+	return ""
+}
+
+const (
+	codeKinesisAssumeDenied = "KinesisSource.AssumeRoleAccessDenied"
+	codeKinesisReadDenied   = "KinesisSource.AccessDenied"
+)

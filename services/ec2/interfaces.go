@@ -13,6 +13,15 @@ type Backend interface {
 	RunInstances(imageID, instanceType, subnetID string, count int) ([]*Instance, error)
 	// RunInstancesWithID is RunInstances with an optional pinned instance ID (count must be 1).
 	RunInstancesWithID(pinnedID, imageID, instanceType, subnetID string, count int) ([]*Instance, error)
+	// RunInstancesOwnedBy is RunInstancesWithID recording the launching account.
+	RunInstancesOwnedBy(owner, pinnedID, imageID, instanceType, subnetID string, count int) ([]*Instance, error)
+	// CreateVolumeOwnedBy is CreateVolume recording the creating account.
+	CreateVolumeOwnedBy(
+		owner, az, volType string,
+		size int,
+		snapshotID string,
+		volumeInitializationRate ...int32,
+	) (*Volume, error)
 
 	// SetInstanceAttribute persists a modifiable attribute on an instance.
 	// Attribute names match EC2 ModifyInstanceAttribute keys (e.g. "userData", "instanceType").
@@ -2526,6 +2535,12 @@ type Backend interface {
 	CancelImageLaunchPermission(imageID string) error
 	DescribeImageReferences(imageIDs []string) []*ImageReferenceEntry
 	GetImageAncestry(imageID string) ([]*ImageAncestryEntry, error)
+	// AcceptTransitGatewaySseConnectAttachment accepts a pendingAcceptance SSE Connect attachment.
+	AcceptTransitGatewaySseConnectAttachment(id string) (*TransitGatewaySseConnectAttachment, error)
+	// RejectTransitGatewaySseConnectAttachment rejects a pendingAcceptance SSE Connect attachment.
+	RejectTransitGatewaySseConnectAttachment(id string) (*TransitGatewaySseConnectAttachment, error)
+	// SupportabilityScores scores instance type and zone pairs against a requested amount.
+	SupportabilityScores(zoneIDs, instanceTypes []string, amount int, unit, market string) (string, []SupportabilityRow)
 	ReplaceImageInstanceTypeSpecification(imageID string, supported, unsupported []string) error
 	GetImageInstanceTypeSpecification(imageID string) *InstanceTypeSpecification
 	GetFlowLogsIntegrationTemplate(

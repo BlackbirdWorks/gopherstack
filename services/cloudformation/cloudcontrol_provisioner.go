@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
+	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 	"github.com/blackbirdworks/gopherstack/services/cloudcontrol"
 )
 
@@ -164,4 +166,16 @@ func changedKeys(current, desired map[string]any) []string {
 	sort.Strings(out)
 
 	return out
+}
+
+// logUnprovisionedType records that a real CloudFormation type has no provisioner here, so the stack
+// reports it created under a generated physical id without any backing resource.
+func (rc *ResourceCreator) logUnprovisionedType(ctx context.Context, logicalID, resourceType string) {
+	if !strings.HasPrefix(resourceType, "AWS::") || strings.HasPrefix(resourceType, "AWS::CloudFormation::") ||
+		slices.Contains(ProvisionableTypes(), resourceType) {
+		return
+	}
+
+	logger.Load(ctx).InfoContext(ctx, "cloudformation: would create resource; no provisioner for this type",
+		"logicalId", logicalID, "type", resourceType)
 }

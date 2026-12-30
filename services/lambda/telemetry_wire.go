@@ -358,6 +358,24 @@ type recInitReport struct {
 	Metrics            recInitMetrics `json:"metrics"`
 }
 
+type recRestoreStart struct {
+	FunctionName      string `json:"functionName"`
+	FunctionVersion   string `json:"functionVersion"`
+	InstanceID        string `json:"instanceId,omitempty"`
+	InstanceMaxMemory int    `json:"instanceMaxMemory,omitempty"`
+}
+
+type recRestoreRuntimeDone struct {
+	Status    string `json:"status"`
+	ErrorType string `json:"errorType,omitempty"`
+}
+
+type recRestoreReport struct {
+	Status    string         `json:"status"`
+	ErrorType string         `json:"errorType,omitempty"`
+	Metrics   recInitMetrics `json:"metrics"`
+}
+
 type recStart struct {
 	Tracing   *telTracing `json:"tracing,omitempty"`
 	RequestID string      `json:"requestId"`
@@ -379,11 +397,12 @@ type recRuntimeDone struct {
 }
 
 type recReportMetrics struct {
-	InitDurationMs  *float64 `json:"initDurationMs,omitempty"`
-	DurationMs      float64  `json:"durationMs"`
-	BilledDuration  int64    `json:"billedDurationMs"`
-	MaxMemoryUsedMB int      `json:"maxMemoryUsedMB,omitempty"`
-	MemorySizeMB    int      `json:"memorySizeMB"`
+	InitDurationMs    *float64 `json:"initDurationMs,omitempty"`
+	RestoreDurationMs *float64 `json:"restoreDurationMs,omitempty"`
+	DurationMs        float64  `json:"durationMs"`
+	BilledDuration    int64    `json:"billedDurationMs"`
+	MaxMemoryUsedMB   int      `json:"maxMemoryUsedMB,omitempty"`
+	MemorySizeMB      int      `json:"memorySizeMB"`
 }
 
 type recReport struct {

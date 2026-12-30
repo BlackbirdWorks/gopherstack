@@ -305,7 +305,7 @@ func (h *Handler) runInstancesWithMetadata(
 
 	pinnedID := tagspkg.PinnedIDFromTagSpecs(vals, "instance")
 
-	instances, err := h.Backend.RunInstancesWithID(pinnedID, imageID, instanceType, subnetID, count)
+	instances, err := h.Backend.RunInstancesOwnedBy(callerOf(vals), pinnedID, imageID, instanceType, subnetID, count)
 	if err != nil {
 		return nil, err
 	}
@@ -318,7 +318,7 @@ func (h *Handler) runInstancesWithMetadata(
 }
 
 func (h *Handler) handleRunInstances(vals url.Values, reqID string) (any, error) {
-	if err := h.overlayLaunchTemplate(vals); err != nil {
+	if err := h.applyLaunchTemplate(vals); err != nil {
 		return nil, err
 	}
 
@@ -427,6 +427,9 @@ func (h *Handler) handleDescribeInstances(vals url.Values, reqID string) (any, e
 	filters := parseEC2Filters(vals)
 
 	instances, tagsByID := h.describeInstancesFiltered(ids, filters)
+	if sc := h.accountScope(); sc != nil {
+		instances = sc.VisibleInstances(callerOf(vals), instances)
+	}
 
 	// Pagination: MaxResults / NextToken.
 	maxResults := 0
@@ -1025,6 +1028,19 @@ func rootDeviceTypeFor(inst *Instance) string {
 	return "ebs"
 }
 
+// applyLaunchTemplate merges the launch template and re-runs the owner checks on what it contributed.
+func (h *Handler) applyLaunchTemplate(vals url.Values) error {
+	if err := h.overlayLaunchTemplate(vals); err != nil {
+		return err
+	}
+
+	if err := h.checkAccountScope(vals); err != nil {
+		return err
+	}
+
+	return h.checkResourceScope("RunInstances", vals)
+}
+
 // overlayLaunchTemplate fills RunInstances parameters the request leaves unset from the
 // referenced launch template version.
 func (h *Handler) overlayLaunchTemplate(vals url.Values) error {
@@ -1150,4 +1166,27 @@ func (h *Handler) tagLaunchedInstances(instances []*Instance, vals url.Values) e
 	}
 
 	return h.Backend.CreateTags(ids, tags)
+}
+
+func (h *Handler) hasRegisteredImage(imageID string) bool {
+	return slices.ContainsFunc(h.Backend.DescribeImages(), func(img AMIStub) bool { return img.ImageID == imageID })
+}
+
+// requireRegisteredImage enforces the opt-in strict mode: the ImageId must be a registered AMI.
+func (h *Handler) requireRegisteredImage(imageID string) error {
+	if !h.strictImageIDs() || imageID == "" {
+		return nil
+	}
+
+	if h.hasRegisteredImage(imageID) {
+		return nil
+	}
+
+	h.refreshDockerImages(h.svcCtx)
+
+	if h.hasRegisteredImage(imageID) {
+		return nil
+	}
+
+	return fmt.Errorf("%w: The image id '[%s]' does not exist", ErrImageNotFound, imageID)
 }

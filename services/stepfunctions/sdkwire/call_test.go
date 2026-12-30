@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"testing"
 
@@ -418,6 +419,47 @@ func TestCall_VoidOutputIgnoresBody(t *testing.T) {
 				"ModifyVpcAttribute", map[string]any{"VpcId": "vpc-1"})
 			require.NoError(t, err)
 			assert.Empty(t, got)
+		})
+	}
+}
+
+func TestCall_StreamingPayloadMembersAreSent(t *testing.T) {
+	t.Parallel()
+
+	base := map[string]any{
+		"domain": "d", "repository": "r", "format": "generic", "namespace": "n", "package": "p",
+		"packageVersion": "1", "assetName": "a", "assetSHA256": "x",
+	}
+
+	with := func(key string) map[string]any {
+		m := maps.Clone(base)
+
+		m[key] = "payload-bytes"
+
+		return m
+	}
+
+	tests := []struct {
+		params map[string]any
+		name   string
+	}{
+		{with("assetContent"), "lowercase"},
+		{with("AssetContent"), "pascal case"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			svc, ok := sdkwire.Lookup("codeartifact")
+			require.True(t, ok)
+
+			var seen []byte
+
+			_, _ = svc.Call(t.Context(), testTarget(replying(http.StatusOK, "application/json", `{}`, &seen)),
+				"PublishPackageVersion", tt.params)
+
+			assert.NotEmpty(t, seen, "the streaming asset body reaches the wire")
 		})
 	}
 }

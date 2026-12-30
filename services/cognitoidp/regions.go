@@ -68,6 +68,8 @@ func (b *InMemoryBackend) inheritTriggerInvoker(src *InMemoryBackend) {
 	defer src.mu.RUnlock()
 
 	b.lambdaInvoker = src.lambdaInvoker
+	b.keyState = src.keyState
+	b.dataKeys = src.dataKeys
 }
 
 // BackendFor returns the backend serving region: the home backend, or the sibling

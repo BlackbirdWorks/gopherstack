@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
+
 	dockercontainer "github.com/blackbirdworks/gopherstack/internal/dockercompat/api/types/container"
 	"github.com/blackbirdworks/gopherstack/internal/dockercompat/api/types/filters"
 	"github.com/blackbirdworks/gopherstack/internal/dockercompat/api/types/image"
@@ -112,6 +114,11 @@ type NetworkAPIClient interface {
 // CopyAPIClient is implemented by clients that can extract a tar stream into a container's filesystem.
 type CopyAPIClient interface {
 	ContainerCopyTo(ctx context.Context, containerID, dest string, tarStream io.Reader) error
+}
+
+// CopyFromAPIClient is implemented by clients that can read a path out of a container as a tar stream.
+type CopyFromAPIClient interface {
+	ContainerCopyFrom(ctx context.Context, containerID, src string) (io.ReadCloser, error)
 }
 
 // ListAPIClient is implemented by clients that can list containers by label.
@@ -284,6 +291,15 @@ func (r *realDockerClient) ContainerExecStdin(
 
 func (r *realDockerClient) ContainerCopyTo(ctx context.Context, containerID, dest string, tarStream io.Reader) error {
 	return r.c.ContainerCopyTo(ctx, containerID, dest, tarStream)
+}
+
+func (r *realDockerClient) ContainerCopyFrom(ctx context.Context, containerID, src string) (io.ReadCloser, error) {
+	rc, err := r.c.ContainerCopyFrom(ctx, containerID, src)
+	if cerrdefs.IsNotFound(err) {
+		return nil, fmt.Errorf("%w: %s", ErrPathNotFound, src)
+	}
+
+	return rc, err
 }
 
 func (r *realDockerClient) ContainerListByLabel(ctx context.Context, label string) ([]ManagedContainer, error) {

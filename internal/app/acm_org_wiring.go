@@ -253,6 +253,37 @@ func (a acmPrivateCAAdapter) DescribeCertificateAuthority(
 	}, nil
 }
 
+// IssueCertificate implements acm.PrivateCAAdmin.
+func (a acmPrivateCAAdapter) IssueCertificate(
+	ctx context.Context, caARN, csrPEM string, validityDays int,
+) (acmbackend.PrivateCertificate, error) {
+	ctx = caContext(ctx, caARN)
+
+	cert, err := a.pca.IssueCertificate(ctx, caARN, csrPEM, validityDays)
+	if err != nil {
+		return acmbackend.PrivateCertificate{}, mapPCAError(err)
+	}
+
+	body, chain, err := a.pca.GetCertificateAuthorityCertificate(ctx, caARN)
+	if err != nil {
+		return acmbackend.PrivateCertificate{}, mapPCAError(err)
+	}
+
+	return acmbackend.PrivateCertificate{
+		ARN: cert.ARN, Body: cert.CertBody, Chain: strings.TrimSpace(body) + "\n" + chain,
+	}, nil
+}
+
+// CertificateAuthorityPEM implements acm.PrivateCAAdmin.
+func (a acmPrivateCAAdapter) CertificateAuthorityPEM(ctx context.Context, caARN string) (string, error) {
+	pem, err := a.pca.CertificatePEMForARN(caContext(ctx, caARN), caARN)
+	if err != nil {
+		return "", mapPCAError(err)
+	}
+
+	return string(pem), nil
+}
+
 // wireACMOrganizations connects ACM's organization inventory to Organizations and AWS Private CA.
 func wireACMOrganizations(byName map[string]service.Registerable) {
 	acmH, ok := byName["ACM"].(*acmbackend.Handler)

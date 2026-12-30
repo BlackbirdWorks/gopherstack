@@ -122,3 +122,28 @@ func BenchmarkDescribeInstancesFiltered_100(b *testing.B) {
 func BenchmarkDescribeInstancesFiltered_1000(b *testing.B) {
 	benchmarkDescribeInstances(b, 1000, describeInstancesFilteredBody)
 }
+
+func BenchmarkRunInstances(b *testing.B) {
+	h := seedDescribeInstancesBenchBackend(b, 1)
+	e := echo.New()
+
+	imgs := h.Backend.DescribeImages()
+	body := "Action=RunInstances&Version=2016-11-15&MinCount=1&MaxCount=1&InstanceType=t3.micro&ImageId=" + imgs[0].ImageID
+
+	b.ReportAllocs()
+
+	for b.Loop() {
+		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+		rec := httptest.NewRecorder()
+
+		if err := h.Handler()(e.NewContext(req, rec)); err != nil {
+			b.Fatal(err)
+		}
+
+		if rec.Code != http.StatusOK {
+			b.Fatalf("status = %d", rec.Code)
+		}
+	}
+}

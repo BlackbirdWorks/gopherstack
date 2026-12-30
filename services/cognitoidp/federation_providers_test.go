@@ -8,9 +8,11 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"encoding/pem"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync/atomic"
 	"testing"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -26,6 +28,7 @@ import (
 type oauth2OnlyIDP struct {
 	srv     *httptest.Server
 	profile map[string]any
+	fields  atomic.Value
 }
 
 func newOAuth2OnlyIDP(t *testing.T, profile map[string]any) *oauth2OnlyIDP {
@@ -55,6 +58,8 @@ func newOAuth2OnlyIDP(t *testing.T, profile map[string]any) *oauth2OnlyIDP {
 				map[string]string{"access_token": "opaque-token", "token_type": "bearer"},
 			)
 		case "/me":
+			idp.fields.Store(r.URL.Query().Get("fields"))
+
 			if r.Header.Get("Authorization") != "Bearer opaque-token" {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 
@@ -229,6 +234,44 @@ func TestFederationRejectsBadConfigurations(t *testing.T) {
 			appQ := locationQuery(t, resp)
 			assert.NotEmpty(t, appQ.Get("error"))
 			assert.Empty(t, appQ.Get("code"))
+		})
+	}
+}
+
+func TestFacebookFederationRequestsMappedFields(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		extra  map[string]string
+		fields string
+	}{
+		{name: "add_attributes_default", fields: "email,id,name"},
+		{name: "add_attributes_false", extra: map[string]string{"attributes_url_add_attributes": "false"}, fields: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			idp := newOAuth2OnlyIDP(t, map[string]any{"id": "fb-1", "name": "Fay", "email": "fay@fb.example"})
+			details := map[string]string{
+				"client_id": fedClientID, "client_secret": fedSecret, "authorize_scopes": "email",
+				"authorize_url": idp.srv.URL + "/authorize", "token_url": idp.srv.URL + "/token",
+				"attributes_url": idp.srv.URL + "/me",
+			}
+			maps.Copy(details, tt.extra)
+
+			env := newProviderEnv(t, "Facebook", details, map[string]string{"email": "email", "name": "name"})
+
+			q := authorizeQuery(env.clientID, "")
+			q.Set("identity_provider", fedProvider)
+
+			authResp, _ := env.get(t, "/oauth2/authorize?"+q.Encode(), nil)
+			resp, _ := env.get(t, env.viaIDP(t, authResp), nil)
+			require.NotEmpty(t, locationQuery(t, resp).Get("code"))
+
+			assert.Equal(t, tt.fields, idp.fields.Load())
 		})
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/awsid"
@@ -174,6 +175,8 @@ type Instance struct {
 	StateTransitionReason string `json:"stateTransitionReason,omitempty"`
 	MetadataTags          string `json:"metadataTags,omitempty"`
 	ImageID               string `json:"imageID,omitempty"`
+	// OwnerID is the launching caller account; empty means the backend account.
+	OwnerID string `json:"ownerId,omitempty"`
 	// OutpostArn is the real SDK's types.Instance.OutpostArn -- a top-level
 	// field, sibling to Placement (not nested under it; confirmed via
 	// deserializers.go's awsEc2query_deserializeDocumentInstance, which reads
@@ -369,12 +372,14 @@ type InMemoryBackend struct {
 	launchTemplates                     *store.Table[LaunchTemplate]
 	vpcEndpoints                        *store.Table[VpcEndpoint]
 	tags                                map[string]map[string]string
+	resourceOwners                      map[string]string
 	securityGroups                      *store.Table[SecurityGroup]
 	networkInterfaces                   *store.Table[NetworkInterface]
 	volumes                             *store.Table[Volume]
 	tgwMulticastDomainAssociations      *store.Table[TransitGatewayMulticastDomainAssociation]
 	tgwPeeringAttachments               *store.Table[TransitGatewayPeeringAttachment]
 	tgwVpcAttachments                   *store.Table[TransitGatewayVpcAttachment]
+	tgwSseAttachments                   *store.Table[TransitGatewaySseConnectAttachment]
 	vpcEndpointConnections              *store.Table[VpcEndpointConnection]
 	vpcPeeringConnections               *store.Table[VpcPeeringConnection]
 	byoipCidrs                          *store.Table[ByoipCidr]
@@ -656,6 +661,7 @@ type InMemoryBackend struct {
 	reachabilityAnalyzerOrgSharing bool
 	lifecycleOnce                  sync.Once
 	lifecycleStopOnce              sync.Once
+	ownerCount                     atomic.Int64
 }
 
 func newInMemoryBackendMaps() *InMemoryBackend {
@@ -817,6 +823,8 @@ func (b *InMemoryBackend) Reset() {
 
 	// Reset original resource maps.
 	b.tags = make(map[string]map[string]string)
+	b.resourceOwners = nil
+	b.ownerCount.Store(0)
 	b.addressTransfers = make(map[string]*AddressTransfer)
 	b.vpcCidrAssociations = make(map[string]*VpcCidrBlockAssociation)
 	b.vpcIpv6CidrAssociations = make(map[string]*VpcIpv6CidrBlockAssociation)
@@ -1097,6 +1105,14 @@ func (b *InMemoryBackend) RunInstancesWithID(
 	pinnedID, imageID, instanceType, subnetID string,
 	count int,
 ) ([]*Instance, error) {
+	return b.RunInstancesOwnedBy("", pinnedID, imageID, instanceType, subnetID, count)
+}
+
+// RunInstancesOwnedBy is RunInstancesWithID recording owner as the instances' account.
+func (b *InMemoryBackend) RunInstancesOwnedBy(
+	owner, pinnedID, imageID, instanceType, subnetID string,
+	count int,
+) ([]*Instance, error) {
 	if imageID == "" {
 		return nil, fmt.Errorf("%w: ImageId is required", ErrInvalidParameter)
 	}
@@ -1167,6 +1183,7 @@ func (b *InMemoryBackend) RunInstancesWithID(
 			ID:            id,
 			ReservationID: reservationID,
 			ImageID:       imageID,
+			OwnerID:       b.ownerFor(owner),
 			InstanceType:  instanceType,
 			// AWS state machine: pending → running via reconciler goroutine.
 			State:      StatePending,

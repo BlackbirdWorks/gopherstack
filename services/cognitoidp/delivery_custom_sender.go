@@ -50,6 +50,19 @@ func (b *InMemoryBackend) SetDataKeyGenerator(g DataKeyGenerator) {
 	b.dataKeys = g
 }
 
+// KeyStateChecker reports whether a KMS key is enabled and usable by Cognito.
+type KeyStateChecker interface {
+	KeyUsable(ctx context.Context, keyARN string) error
+}
+
+// SetKeyStateChecker wires the KMS-backed check a point-in-time recovery makes of a customer managed key.
+func (b *InMemoryBackend) SetKeyStateChecker(c KeyStateChecker) {
+	b.mu.Lock("SetKeyStateChecker")
+	defer b.mu.Unlock()
+
+	b.keyState = c
+}
+
 // customSender is a rendered CustomEmailSender/CustomSMSSender invocation, minus the encrypted code.
 type customSender struct {
 	inv         LambdaTriggerInvoker

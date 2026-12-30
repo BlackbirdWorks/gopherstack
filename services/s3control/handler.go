@@ -1,6 +1,7 @@
 package s3control
 
 import (
+	"cmp"
 	"encoding/xml"
 	"errors"
 	"io"
@@ -397,8 +398,8 @@ func handleBackendError(c *echo.Context, err error) error {
 		return nil
 	}
 
-	code := err.Error()
-	msg := errorMessageForCode(code)
+	code, detail := backendCodeAndDetail(err)
+	msg := cmp.Or(detail, errorMessageForCode(code))
 
 	switch {
 	case errors.Is(err, awserr.ErrNotFound):
@@ -410,6 +411,48 @@ func handleBackendError(c *echo.Context, err error) error {
 	default:
 		return writeXMLErrorCode(c, http.StatusInternalServerError, "InternalServiceException", code)
 	}
+}
+
+// backendCodeAndDetail takes the code from the innermost error that wraps an awserr sentinel and
+// the rest of the text, whether the code leads ("Code: detail") or trails ("detail: Code").
+func backendCodeAndDetail(err error) (string, string) {
+	code := err.Error()
+
+	for e := err; e != nil; e = errors.Unwrap(e) {
+		inner := errors.Unwrap(e)
+		if inner == nil {
+			break
+		}
+
+		if errors.Unwrap(inner) == nil && isSentinel(inner) {
+			code = e.Error()
+
+			break
+		}
+	}
+
+	rest := err.Error()
+	if rest == code {
+		return code, ""
+	}
+
+	if d, ok := strings.CutPrefix(rest, code+": "); ok {
+		return code, d
+	}
+
+	return code, strings.TrimSuffix(rest, ": "+code)
+}
+
+func isSentinel(err error) bool {
+	sentinels := []error{awserr.ErrNotFound, awserr.ErrInvalidParameter, awserr.ErrAlreadyExists, awserr.ErrConflict}
+
+	for _, s := range sentinels {
+		if errors.Is(err, s) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // writeXMLErrorCode writes the <ErrorResponse><Error><Code>/<Message>...
@@ -542,7 +585,7 @@ var errorMessages = map[string]string{
 	"NoSuchPublicAccessBlockConfiguration":  "The public access block configuration does not exist",
 	"NoSuchConfiguration":                   "The specified configuration does not exist",
 	"NoSuchStorageLensGroup":                "The specified storage lens group does not exist",
-	"NoSuchTagSetError":                     "The TagSet does not exist",
+	"NoSuchTagSet":                          "The TagSet does not exist",
 	"NoSuchAccessGrant":                     "The specified access grant does not exist",
 	"NoSuchAccessGrantsLocation":            "The specified access grants location does not exist",
 	"AccessGrantsInstanceNotExistsError":    "The access grants instance does not exist",

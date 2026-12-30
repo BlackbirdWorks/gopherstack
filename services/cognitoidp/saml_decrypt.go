@@ -41,18 +41,45 @@ var aesAlgorithms = map[string]struct { //nolint:gochecknoglobals // static look
 // decryptAssertion decrypts an EncryptedAssertion with the pool's private key. RSA 1.5 key transport
 // is refused (padding-oracle prone); only RSA-OAEP is accepted.
 func decryptAssertion(enc *xnode, key *rsa.PrivateKey) (*xnode, error) {
+	a, err := decryptElement(enc, key, "EncryptedAssertion")
+	if err != nil {
+		return nil, err
+	}
+
+	if !a.is(nsSAMLAssertion, "Assertion") {
+		return nil, samlErrorf("decrypted content is not an assertion")
+	}
+
+	return a, nil
+}
+
+// decryptNameID decrypts an EncryptedID into the NameID it wraps.
+func decryptNameID(enc *xnode, key *rsa.PrivateKey) (*xnode, error) {
+	n, err := decryptElement(enc, key, "EncryptedID")
+	if err != nil {
+		return nil, err
+	}
+
+	if !n.is(nsSAMLAssertion, "NameID") {
+		return nil, samlErrorf("decrypted content is not a NameID")
+	}
+
+	return n, nil
+}
+
+func decryptElement(enc *xnode, key *rsa.PrivateKey, name string) (*xnode, error) {
 	if key == nil {
 		return nil, samlErrorf("encrypted assertions are not supported")
 	}
 
 	data := enc.child(nsXEnc, "EncryptedData")
 	if data == nil {
-		return nil, samlErrorf("EncryptedAssertion has no EncryptedData")
+		return nil, samlErrorf("%s has no EncryptedData", name)
 	}
 
 	ek := findEncryptedKey(enc, data)
 	if ek == nil {
-		return nil, samlErrorf("EncryptedAssertion has no EncryptedKey")
+		return nil, samlErrorf("%s has no EncryptedKey", name)
 	}
 
 	sym, err := unwrapKey(ek, key)
@@ -65,16 +92,12 @@ func decryptAssertion(enc *xnode, key *rsa.PrivateKey) (*xnode, error) {
 		return nil, err
 	}
 
-	a, err := parseXML(plain)
+	el, err := parseXML(plain)
 	if err != nil {
-		return nil, samlErrorf("decrypted assertion: %v", err)
+		return nil, samlErrorf("decrypted %s: %v", name, err)
 	}
 
-	if !a.is(nsSAMLAssertion, "Assertion") {
-		return nil, samlErrorf("decrypted content is not an assertion")
-	}
-
-	return a, nil
+	return el, nil
 }
 
 func findEncryptedKey(enc, data *xnode) *xnode {

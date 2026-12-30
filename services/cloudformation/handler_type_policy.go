@@ -8,6 +8,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
+
+	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 )
 
 func (h *Handler) dispatchTypePolicyAndAliasOps(action string, form url.Values, c *echo.Context) (bool, error) {
@@ -31,6 +33,8 @@ func (h *Handler) typePolicyError(c *echo.Context, err error) error {
 	switch {
 	case errors.Is(err, ErrTypeNotFound):
 		return h.xmlError(c, "TypeNotFoundException", err.Error())
+	case errors.Is(err, ErrTypePolicyNotManagement):
+		return h.xmlErrorStatus(c, http.StatusForbidden, "AccessDenied", err.Error())
 	case errors.Is(err, ErrTypePolicyNotFound):
 		return h.xmlErrorStatus(c, http.StatusNotFound, "TypePolicyNotFoundException", err.Error())
 	default:
@@ -52,7 +56,7 @@ func (h *Handler) handlePutTypePolicy(form url.Values, c *echo.Context) error {
 		return h.xmlError(c, "ValidationError", "Type, TypeName and PolicyDocument are required")
 	}
 
-	if err := h.Backend.PutTypePolicy(kind, name, doc); err != nil {
+	if err := h.Backend.PutTypePolicy(awsmeta.Account(c.Request().Context()), kind, name, doc); err != nil {
 		return h.typePolicyError(c, err)
 	}
 
@@ -72,12 +76,13 @@ func (h *Handler) handleGetTypePolicy(form url.Values, c *echo.Context) error {
 		return h.xmlError(c, "ValidationError", "Type and TypeName are required")
 	}
 
-	policy, owner, err := h.Backend.GetTypePolicy(kind, name)
+	policy, owner, orgID, err := h.Backend.GetTypePolicy(kind, name)
 	if err != nil {
 		return h.typePolicyError(c, err)
 	}
 
 	type result struct {
+		OrganizationID string `xml:"OrganizationId,omitempty"`
 		OwnerAccountID string `xml:"OwnerAccountId"`
 		PolicyDocument string `xml:"PolicyDocument"`
 		UpdatedAt      string `xml:"UpdatedAt"`
@@ -92,7 +97,10 @@ func (h *Handler) handleGetTypePolicy(form url.Values, c *echo.Context) error {
 	return writeXML(c, response{
 		Xmlns:     cfnNS,
 		RequestID: uuid.New().String(),
-		Result:    result{OwnerAccountID: owner, PolicyDocument: policy.PolicyDocument, UpdatedAt: policy.UpdatedAt},
+		Result: result{
+			OrganizationID: orgID, OwnerAccountID: owner,
+			PolicyDocument: policy.PolicyDocument, UpdatedAt: policy.UpdatedAt,
+		},
 	})
 }
 

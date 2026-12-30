@@ -21,6 +21,7 @@ type SnapshotSharedListener func(ctx context.Context, evt SnapshotSharedEvent)
 // handlerHooks is shared by a home handler and its regional siblings.
 type handlerHooks struct {
 	snapshotShared atomic.Pointer[SnapshotSharedListener]
+	imageFindings  atomic.Pointer[ImageFindingsProvider]
 }
 
 // SetSnapshotSharedListener installs the listener for this handler and every regional sibling.

@@ -10,7 +10,11 @@ import (
 )
 
 func (b *InMemoryBackend) newRevisionLocked(f *Function, in *RevisionInput, now time.Time) *Revision {
-	id := newRevisionID()
+	id := in.id
+	if id == "" {
+		id = newRevisionID()
+	}
+
 	for _, ok := b.revisions.Get(revisionKey(f.Region, f.Name, id)); ok; _, ok = b.revisions.Get(
 		revisionKey(f.Region, f.Name, id)) {
 		id = newRevisionID()
@@ -28,12 +32,20 @@ func (b *InMemoryBackend) newRevisionLocked(f *Function, in *RevisionInput, now 
 		sc.Logging = &lc
 	}
 
-	return &Revision{
+	rev := &Revision{
 		ID: id, ARN: revisionARN(f.Region, f.AccountID, f.Name, id), Region: f.Region, AccountID: f.AccountID,
 		FunctionName: f.Name, Description: in.Description, KmsKeyArn: in.KmsKeyArn, Runtime: in.Runtime, S3: in.S3,
 		ServiceConfig: sc, State: statePending, StateReason: "The revision is being created.", CreatedAt: now,
 		PendingUntil: now.Add(b.dwell(revisionActivationDelay)),
 	}
+
+	if in.sealed != nil {
+		rev.EnvCiphertext, rev.EnvDataKey, rev.EnvKeyArn = in.sealed, in.dataKey, in.sealKey
+		rev.plainEnv = sc.EnvironmentVariables
+		rev.ServiceConfig.EnvironmentVariables = nil
+	}
+
+	return rev
 }
 
 // CreateWebFunctionRevision creates an immutable revision.
@@ -57,6 +69,10 @@ func (b *InMemoryBackend) CreateWebFunctionRevision(
 		return nil, err
 	}
 
+	if err = b.sealEnvironment(ctx, r, name, b.accountID, &in); err != nil {
+		return nil, err
+	}
+
 	b.mu.Lock("CreateWebFunctionRevision")
 	defer b.mu.Unlock()
 
@@ -68,9 +84,15 @@ func (b *InMemoryBackend) CreateWebFunctionRevision(
 	}
 
 	rev := b.newRevisionLocked(f, &in, b.now().UTC())
+
+	out, err := b.revealForRead(rev)
+	if err != nil {
+		return nil, err
+	}
+
 	b.revisions.Put(rev)
 
-	return rev.clone(), nil
+	return out, nil
 }
 
 func (b *InMemoryBackend) revisionLocked(region, fn, ref string) (*Revision, error) {
@@ -108,7 +130,7 @@ func (b *InMemoryBackend) GetWebFunctionRevision(region, fnRef, revRef string) (
 		return nil, err
 	}
 
-	return rev.clone(), nil
+	return b.revealForRead(rev)
 }
 
 // ListWebFunctionRevisions lists a function's revisions, newest first.
@@ -141,7 +163,9 @@ func (b *InMemoryBackend) ListWebFunctionRevisions(
 
 	for _, rev := range b.revisionsOfLocked(r, name) {
 		if matchesFilters(opts.Filters, map[string]string{filterState: rev.State}) {
-			all = append(all, rev.clone())
+			cp, _ := b.revealLocked(rev) // the list is metadata: an unavailable key only leaves the environment out
+
+			all = append(all, cp)
 		}
 	}
 

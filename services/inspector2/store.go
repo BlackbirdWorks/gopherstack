@@ -54,6 +54,7 @@ type InMemoryBackend struct {
 	cisScansByConfig               *store.Index[CisScan]
 	sbomExports                    *store.Table[SbomExport]
 	onDemandScans                  *store.Table[OnDemandScan]
+	amiFindings                    *store.Table[AMIFinding]
 	amiResolver                    AMIResolver
 	findingsReports                *store.Table[FindingsReport]
 	vulnerabilities                *store.Table[Vulnerability]

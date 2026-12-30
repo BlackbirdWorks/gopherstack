@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/services/cloudformation"
 	cognitoidentitybackend "github.com/blackbirdworks/gopherstack/services/cognitoidentity"
 	ec2backend "github.com/blackbirdworks/gopherstack/services/ec2"
@@ -317,4 +318,151 @@ func TestResourceCreator_KMSReplicaKey(t *testing.T) {
 	assert.NotEmpty(t, replicaPhys)
 
 	require.NoError(t, rc.Delete(ctx, "AWS::KMS::ReplicaKey", replicaPhys, nil, nil))
+}
+
+func TestResourceCreator_EC2OwnedByRequestingAccount(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		account     string
+		wantForeign bool
+	}{
+		{name: "explicit account owns the vpc", account: "111111111111", wantForeign: true},
+		{name: "default account leaves it unowned", account: awsmeta.DefaultAccount},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			backends := newNetworkAndKMSServiceBackends(t)
+			ec2b, ok := backends.EC2.Backend.(*ec2backend.InMemoryBackend)
+			require.True(t, ok)
+
+			ctx := awsmeta.Set(t.Context(), &awsmeta.Metadata{Account: tt.account})
+			rc := cloudformation.NewResourceCreator(backends)
+
+			vpcID, err := rc.Create(ctx, "Vpc", "AWS::EC2::VPC", map[string]any{"CidrBlock": "10.4.0.0/16"}, nil, nil)
+			require.NoError(t, err)
+
+			ids := []string{vpcID}
+
+			rts, rtErr := ec2b.DescribeRouteTables(nil)
+			require.NoError(t, rtErr)
+
+			for _, rt := range rts {
+				if rt.VPCID == vpcID {
+					ids = append(ids, rt.ID)
+				}
+			}
+
+			for _, sg := range ec2b.DescribeSecurityGroups(nil) {
+				if sg.VPCID == vpcID {
+					ids = append(ids, sg.ID)
+				}
+			}
+
+			for _, acl := range ec2b.DescribeNetworkAcls([]string{vpcID}) {
+				ids = append(ids, acl.ID)
+			}
+
+			require.Greater(t, len(ids), 3, "vpc must have a default route table, security group and network acl")
+
+			foreign := ec2b.ForeignResources("222222222222", ids)
+			for _, id := range ids {
+				assert.Equal(t, tt.wantForeign, foreign[id], id)
+			}
+		})
+	}
+}
+
+func TestResourceCreator_EC2NamedAndFieldOwnedResources(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		props map[string]any
+		name  string
+		typ   string
+		kind  string
+	}{
+		{name: "key pair", typ: "AWS::EC2::KeyPair", props: map[string]any{"KeyName": "stack-key"}, kind: "keyname/"},
+		{name: "placement group", typ: "AWS::EC2::PlacementGroup", props: map[string]any{"Strategy": "cluster"},
+			kind: "pgname/"},
+		{name: "volume", typ: "AWS::EC2::Volume", props: map[string]any{"AvailabilityZone": "us-east-1a", "Size": 1},
+			kind: "vol-"},
+		{name: "instance", typ: "AWS::EC2::Instance", props: map[string]any{"ImageId": "ami-12345678"}, kind: "i-"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			backends := newNetworkAndKMSServiceBackends(t)
+			ec2b, ok := backends.EC2.Backend.(*ec2backend.InMemoryBackend)
+			require.True(t, ok)
+
+			ctx := awsmeta.Set(t.Context(), &awsmeta.Metadata{Account: "111111111111"})
+			id, err := cloudformation.NewResourceCreator(backends).Create(ctx, "R", tt.typ, tt.props, nil, nil)
+			require.NoError(t, err)
+
+			switch tt.kind {
+			case "i-":
+				require.Error(t, ec2b.CheckAccountScope("222222222222", []string{id}, nil))
+				require.NoError(t, ec2b.CheckAccountScope("111111111111", []string{id}, nil))
+			case "vol-":
+				require.Error(t, ec2b.CheckAccountScope("222222222222", nil, []string{id}))
+				require.NoError(t, ec2b.CheckAccountScope("111111111111", nil, []string{id}))
+			default:
+				ref := tt.kind + id
+				assert.True(t, ec2b.ForeignResources("222222222222", []string{ref})[ref])
+				assert.False(t, ec2b.ForeignResources("111111111111", []string{ref})[ref])
+			}
+		})
+	}
+}
+
+func TestResourceCreator_EC2DeleteReleasesOwnership(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		props map[string]any
+		name  string
+		typ   string
+		alias string
+	}{
+		{name: "key pair", typ: "AWS::EC2::KeyPair", props: map[string]any{"KeyName": "stack-key"}, alias: "keyname/"},
+		{name: "placement group", typ: "AWS::EC2::PlacementGroup", props: map[string]any{"Strategy": "cluster"},
+			alias: "pgname/"},
+		{name: "launch template", typ: "AWS::EC2::LaunchTemplate", alias: "ltname/lt-stack",
+			props: map[string]any{
+				"LaunchTemplateName": "lt-stack",
+				"LaunchTemplateData": map[string]any{"ImageId": "ami-12345678", "InstanceType": "t3.micro"},
+			}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			backends := newNetworkAndKMSServiceBackends(t)
+			ec2b, ok := backends.EC2.Backend.(*ec2backend.InMemoryBackend)
+			require.True(t, ok)
+
+			rc := cloudformation.NewResourceCreator(backends)
+			ctx := awsmeta.Set(t.Context(), &awsmeta.Metadata{Account: "111111111111"})
+
+			id, err := rc.Create(ctx, "R", tt.typ, tt.props, nil, nil)
+			require.NoError(t, err)
+
+			ref := tt.alias + id
+			if tt.typ == "AWS::EC2::LaunchTemplate" {
+				ref = tt.alias
+			}
+
+			require.True(t, ec2b.ForeignResources("222222222222", []string{ref})[ref])
+			require.NoError(t, rc.Delete(ctx, tt.typ, id, tt.props, nil))
+			assert.False(t, ec2b.ForeignResources("222222222222", []string{ref})[ref])
+		})
+	}
 }

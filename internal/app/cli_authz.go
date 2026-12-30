@@ -16,6 +16,7 @@ import (
 	iambackend "github.com/blackbirdworks/gopherstack/services/iam"
 	kmsbackend "github.com/blackbirdworks/gopherstack/services/kms"
 	lambdabackend "github.com/blackbirdworks/gopherstack/services/lambda"
+	lambdawebbackend "github.com/blackbirdworks/gopherstack/services/lambdaweb"
 	s3backend "github.com/blackbirdworks/gopherstack/services/s3"
 	secretsmanagerbackend "github.com/blackbirdworks/gopherstack/services/secretsmanager"
 	signinbackend "github.com/blackbirdworks/gopherstack/services/signin"
@@ -80,8 +81,21 @@ func extractStorageResourcePolicyProvider(svc service.Registerable) iambackend.R
 		}
 	case *iambackend.Handler:
 		if b, ok := h.Backend.(iambackend.RoleGetter); ok {
-			return iambackend.RoleTrustPolicyProvider{Roles: b}
+			p := iambackend.RoleTrustPolicyProvider{Roles: b}
+			if w, wok := h.Backend.(iambackend.WorkloadPolicyGetter); wok {
+				p.Workloads = w
+			}
+
+			return p
 		}
+	}
+
+	return nil
+}
+
+// extractSecureComputeResourcePolicyProvider adapts key, secret and function services.
+func extractSecureComputeResourcePolicyProvider(svc service.Registerable) iambackend.ResourcePolicyProvider {
+	switch h := svc.(type) {
 	case *kmsbackend.Handler:
 		if b, ok := h.Backend.(kmsPolicyBackend); ok {
 			return &kmsPolicyAdapter{backend: b}
@@ -93,6 +107,10 @@ func extractStorageResourcePolicyProvider(svc service.Registerable) iambackend.R
 	case *lambdabackend.Handler:
 		if _, ok := h.Backend.(lambdaPolicyBackend); ok {
 			return &lambdaPolicyAdapter{handler: h}
+		}
+	case *lambdawebbackend.Handler:
+		if b, ok := h.Backend.(lambdaWebPolicyBackend); ok {
+			return lambdaWebPolicyAdapter{backend: b}
 		}
 	}
 
@@ -130,6 +148,10 @@ func extractExtendedResourcePolicyProvider(svc service.Registerable) iambackend.
 // extractResourcePolicyProvider extracts a ResourcePolicyProvider adapter for a service if supported.
 func extractResourcePolicyProvider(svc service.Registerable) iambackend.ResourcePolicyProvider {
 	if p := extractStorageResourcePolicyProvider(svc); p != nil {
+		return p
+	}
+
+	if p := extractSecureComputeResourcePolicyProvider(svc); p != nil {
 		return p
 	}
 

@@ -14,6 +14,7 @@ import (
 	"github.com/go-sql-driver/mysql"
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" database/sql driver
 
+	"github.com/blackbirdworks/gopherstack/pkgs/awsmeta"
 	"github.com/blackbirdworks/gopherstack/pkgs/strs"
 )
 
@@ -346,6 +347,10 @@ func (r *crawlRun) resolveSecretCredentials(ctx context.Context, secretID string
 	if r.secrets == nil {
 		return "", "", fmt.Errorf("%w %q: Secrets Manager is not available", errJDBCSecret, secretID)
 	}
+
+	ctx = awsmeta.Set(ctx, &awsmeta.Metadata{
+		Account: r.accountID, Region: r.region, Partition: awsmeta.DefaultPartition,
+	})
 
 	raw, err := r.secrets.SecretString(ctx, r.region, secretID)
 	if err != nil {

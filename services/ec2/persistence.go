@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
@@ -29,6 +30,7 @@ type backendSnapshot struct {
 	SnapshotAttributes             map[string]map[string]string                `json:"snapshotAttributes"`
 	ImageDeprecated                map[string]string                           `json:"imageDeprecated"`
 	Tags                           map[string]map[string]string                `json:"tags,omitempty"`
+	ResourceOwners                 map[string]string                           `json:"resourceOwners,omitempty"`
 	AddressTransfers               map[string]*AddressTransfer                 `json:"addressTransfers"`
 	IpamPoolCidrs                  map[string][]*IpamPoolCidr                  `json:"ipamPoolCidrs,omitempty"`
 	IpamPrefixListResolverVersions map[string][]int64                          `json:"ipamPLRVersions,omitempty"`
@@ -110,6 +112,7 @@ func (b *InMemoryBackend) Snapshot(ctx context.Context) []byte {
 		Version:                        ec2SnapshotVersion,
 		Tables:                         tables,
 		Tags:                           b.tags,
+		ResourceOwners:                 maps.Clone(b.resourceOwners),
 		AddressTransfers:               b.addressTransfers,
 		IpamPoolCidrs:                  b.ipamPoolCidrs,
 		IpamPrefixListResolverVersions: b.ipamPrefixListResolverVersions,
@@ -366,6 +369,8 @@ func (b *InMemoryBackend) restoreVpcConfigFields(snap *backendSnapshot) {
 // Must be called with b.mu held for writing.
 func (b *InMemoryBackend) restoreCoreFields(snap *backendSnapshot) {
 	b.tags = snap.Tags
+	b.resourceOwners = snap.ResourceOwners
+	b.ownerCount.Store(int64(len(snap.ResourceOwners)))
 }
 
 // restoreExtendedFields copies extended/appendix fields from snap into b.

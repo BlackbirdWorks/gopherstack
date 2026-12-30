@@ -34,10 +34,16 @@ type CWLogsBackend interface {
 type KinesisReader interface {
 	// ListShards returns all open shard IDs for the stream, named by ARN (its region) or bare name.
 	ListShards(streamRef string) ([]string, error)
-	// GetShardIterator returns a TRIM_HORIZON iterator token for the given stream/shard.
-	GetShardIterator(streamRef, shardID string) (string, error)
-	// GetRecords reads up to limit records. Returns raw data slices, next iterator token, and error.
-	GetRecords(shardIterator string, limit int) (records [][]byte, nextIterator string, err error)
+	// GetShardIterator returns an iterator at TRIM_HORIZON, or just after afterSeq when it is not empty.
+	GetShardIterator(streamRef, shardID, afterSeq string) (string, error)
+	// GetRecords reads up to limit records and returns them with the next iterator token.
+	GetRecords(shardIterator string, limit int) (records []KinesisRecord, nextIterator string, err error)
+}
+
+// KinesisRecord is one record read from a Kinesis source stream.
+type KinesisRecord struct {
+	SequenceNumber string
+	Data           []byte
 }
 
 // StorageBackend defines the interface for Firehose backend implementations.

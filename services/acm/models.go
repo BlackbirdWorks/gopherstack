@@ -130,6 +130,7 @@ type Certificate struct {
 	ValidationMethod                   string `json:"validationMethod,omitempty"`
 	RenewalEligibility                 string `json:"renewalEligibility,omitempty"`
 	CertificateChain                   string `json:"certificateChain,omitempty"`
+	PcaCertificateArn                  string `json:"pcaCertificateArn,omitempty"`
 	Serial                             string `json:"serial,omitempty"`
 	CertificateTransparencyLoggingPref string `json:"certTransparencyLoggingPref,omitempty"`
 	PrivateKey                         string `json:"privateKey,omitempty"`

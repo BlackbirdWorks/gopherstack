@@ -625,7 +625,7 @@ func (b *InMemoryBackend) updateStackLocked(
 	// needs stack.TemplateBody as it stood before this update, and a denied
 	// update must fail atomically rather than partially transitioning the
 	// stack to UPDATE_IN_PROGRESS.
-	if err = b.checkStackPolicy(stack, templateBody, opts); err != nil {
+	if err = b.checkStackPolicy(stack, templateBody, params, opts); err != nil {
 		return nil, err
 	}
 

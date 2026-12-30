@@ -221,6 +221,8 @@ func TestIdentityProvider_OIDC_WithScopes(t *testing.T) {
 			"client_secret":    "oidc-secret",
 			"authorize_scopes": "openid email profile",
 			"oidc_issuer":      "https://oidc.example.com",
+			"authorize_url":    "https://oidc.example.com/authorize", "token_url": "https://oidc.example.com/token",
+			"jwks_uri": "https://oidc.example.com/jwks", "attributes_url": "https://oidc.example.com/userInfo",
 		},
 		"AttributeMapping": map[string]string{
 			"email":    "email",
@@ -772,4 +774,48 @@ func TestListIdentityProviders_Pagination(t *testing.T) {
 	}
 
 	require.Len(t, seen, len(names))
+}
+
+func TestUpdateIdentityProviderKeepsAppleKey(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		update func(b *cognitoidp.InMemoryBackend, poolID string, details map[string]string) error
+		name   string
+	}{
+		{name: "update", update: func(b *cognitoidp.InMemoryBackend, poolID string, d map[string]string) error {
+			_, err := b.UpdateIdentityProvider(poolID, "apple", d)
+
+			return err
+		}},
+		{name: "update full", update: func(b *cognitoidp.InMemoryBackend, poolID string, d map[string]string) error {
+			_, err := b.UpdateIdentityProviderFull(poolID, "apple", d, nil, nil)
+
+			return err
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := cognitoidp.NewInMemoryBackend("000000000000", "us-east-1", "http://localhost")
+			pool, err := b.CreateUserPool("p")
+			require.NoError(t, err)
+
+			_, err = b.CreateIdentityProvider(pool.ID, "apple", "SignInWithApple",
+				map[string]string{"client_id": "c", "team_id": "t", "key_id": "k", "private_key": "PEM"})
+			require.NoError(t, err)
+
+			require.NoError(
+				t,
+				tt.update(b, pool.ID, map[string]string{"client_id": "c2", "team_id": "t", "key_id": "k"}),
+			)
+
+			idp, err := b.DescribeIdentityProvider(pool.ID, "apple")
+			require.NoError(t, err)
+			assert.Equal(t, "PEM", idp.ProviderDetails["private_key"])
+			assert.Equal(t, "c2", idp.ProviderDetails["client_id"])
+		})
+	}
 }

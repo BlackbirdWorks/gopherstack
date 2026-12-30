@@ -47,6 +47,7 @@ func wireWorkloadIdentity(byName map[string]service.Registerable) {
 
 	if pcaH, ok := byName["ACMPCA"].(*acmpcabackend.Handler); ok && pcaH.Backend != nil {
 		stsBk.SetCertificateIssuer(stsCertificateIssuer{pca: pcaH.Backend})
+		iamBk.SetWorkloadCAResolver(iamWorkloadCAs{pca: pcaH.Backend})
 	}
 }
 
@@ -184,6 +185,53 @@ func (c stsCertificateIssuer) WorkloadCAChain(
 func mapWorkloadPCAError(err error) error {
 	if errors.Is(err, acmpcabackend.ErrCANotFound) {
 		return errors.Join(stsbackend.ErrWorkloadCANotFound, err)
+	}
+
+	return err
+}
+
+type iamWorkloadCAs struct {
+	pca *acmpcabackend.InMemoryBackend
+}
+
+func workloadCAArn(region string, k iambackend.WorkloadIdentitySignerKey) string {
+	return arn.Build("acm-pca", region, k.AccountID, workloadCASuffix+k.CertificateAuthorityID)
+}
+
+func (c iamWorkloadCAs) DescribeWorkloadCA(
+	ctx context.Context, region string, k iambackend.WorkloadIdentitySignerKey,
+) (iambackend.WorkloadCA, error) {
+	ca, err := c.pca.DescribeCertificateAuthority(acmpcabackend.WithRegion(ctx, region), workloadCAArn(region, k))
+	if err != nil {
+		return iambackend.WorkloadCA{}, mapIAMWorkloadCAError(err)
+	}
+
+	return iambackend.WorkloadCA{
+		Status:             ca.Status,
+		Type:               ca.Type,
+		KeyAlgorithm:       ca.CertificateAuthorityConfiguration.KeyAlgorithm,
+		UsageMode:          ca.UsageMode,
+		ServiceAffiliation: ca.ServiceAffiliationCode,
+	}, nil
+}
+
+func (c iamWorkloadCAs) AssociateWorkloadCA(
+	ctx context.Context, region string, k iambackend.WorkloadIdentitySignerKey, providerArn string,
+) error {
+	return mapIAMWorkloadCAError(c.pca.CreateCertificateAuthorityAssociation(
+		acmpcabackend.WithRegion(ctx, region), workloadCAArn(region, k), providerArn))
+}
+
+func (c iamWorkloadCAs) DisassociateWorkloadCA(
+	ctx context.Context, region string, k iambackend.WorkloadIdentitySignerKey, providerArn string,
+) error {
+	return mapIAMWorkloadCAError(c.pca.DeleteCertificateAuthorityAssociation(
+		acmpcabackend.WithRegion(ctx, region), workloadCAArn(region, k), providerArn))
+}
+
+func mapIAMWorkloadCAError(err error) error {
+	if errors.Is(err, acmpcabackend.ErrCANotFound) {
+		return errors.Join(iambackend.ErrWorkloadCANotFound, err)
 	}
 
 	return err

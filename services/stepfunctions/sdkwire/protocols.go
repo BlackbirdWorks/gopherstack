@@ -4,10 +4,15 @@ import (
 	"github.com/aws/smithy-go"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"github.com/aws/smithy-go/transport/http/protocol/awsjson"
+	"github.com/aws/smithy-go/transport/http/protocol/awsquery"
 	"github.com/aws/smithy-go/transport/http/protocol/restjson1"
 	"github.com/aws/smithy-go/transport/http/protocol/restxml"
 	"github.com/aws/smithy-go/transport/http/protocol/rpcv2"
 )
+
+func awsjson10Protocol(s *smithy.ServiceSchema) smithyhttp.ClientProtocol { return awsjson.New10(s) }
+
+func awsqueryProtocol(s *smithy.ServiceSchema) smithyhttp.ClientProtocol { return awsquery.New(s) }
 
 func awsjson11Protocol(s *smithy.ServiceSchema) smithyhttp.ClientProtocol { return awsjson.New11(s) }
 

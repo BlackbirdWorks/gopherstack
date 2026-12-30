@@ -49,7 +49,7 @@ func (h *Handler) handleOAuthRevoke(c *echo.Context) error {
 		return oerr.write(c)
 	}
 
-	client, oerr := h.authenticateOAuthClient(c.Request(), form)
+	client, oerr := h.authenticateOAuthClient(c.Request(), form, h.hostPool(c))
 	if oerr != nil {
 		if oerr.code == errInvalidClient {
 			oerr.status = http.StatusUnauthorized

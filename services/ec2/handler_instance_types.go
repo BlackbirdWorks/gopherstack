@@ -610,17 +610,38 @@ func parseFloat64RangeForm(vals url.Values, prefix string) (float64, float64, bo
 }
 
 func parseInstanceRequirementsQuery(vals url.Values) (*instanceRequirementsQuery, error) {
+	return parseInstanceRequirementsQueryOpts(vals, true)
+}
+
+func (q *instanceRequirementsQuery) settleLists(requireLists bool) error {
+	switch {
+	case requireLists && len(q.archTypes) == 0:
+		return fmt.Errorf("%w: ArchitectureTypes is required", ErrInvalidParameter)
+	case requireLists && len(q.virtTypes) == 0:
+		return fmt.Errorf("%w: VirtualizationTypes is required", ErrInvalidParameter)
+	}
+
+	if len(q.archTypes) == 0 {
+		q.archTypes = []string{archX8664, archArm64, "i386", "x86_64_mac", "arm64_mac"}
+	}
+
+	if len(q.virtTypes) == 0 {
+		q.virtTypes = []string{"hvm", "paravirtual"}
+	}
+
+	return nil
+}
+
+// parseInstanceRequirementsQueryOpts treats omitted architecture and virtualization lists as unrestricted
+// when requireLists is false.
+func parseInstanceRequirementsQueryOpts(vals url.Values, requireLists bool) (*instanceRequirementsQuery, error) {
 	q := &instanceRequirementsQuery{
 		archTypes: parseMemberList(vals, "ArchitectureType"),
 		virtTypes: parseMemberList(vals, "VirtualizationType"),
 	}
 
-	if len(q.archTypes) == 0 {
-		return nil, fmt.Errorf("%w: ArchitectureTypes is required", ErrInvalidParameter)
-	}
-
-	if len(q.virtTypes) == 0 {
-		return nil, fmt.Errorf("%w: VirtualizationTypes is required", ErrInvalidParameter)
+	if err := q.settleLists(requireLists); err != nil {
+		return nil, err
 	}
 
 	const reqPrefix = "InstanceRequirements."

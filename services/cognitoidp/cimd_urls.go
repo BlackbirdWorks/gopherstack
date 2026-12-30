@@ -1,6 +1,7 @@
 package cognitoidp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -83,28 +84,53 @@ func (b *InMemoryBackend) fetcher() CIMDFetcher {
 	return defaultCIMDFetch
 }
 
+const cimdExactMatchRank = 1 << 20
+
 func cimdURLMatches(patterns []string, rawURL string) bool {
+	return cimdMatchRank(patterns, rawURL) >= 0
+}
+
+// cimdMatchRank scores how specifically patterns match rawURL: an exact URL beats a wildcard, and a
+// longer literal prefix beats a shorter one. It is -1 when nothing matches.
+func cimdMatchRank(patterns []string, rawURL string) int {
+	rank := -1
+
 	for _, p := range patterns {
-		if ok, _ := path.Match(
-			p,
-			rawURL,
-		); ok ||
-			strings.HasSuffix(p, "*") && strings.HasPrefix(rawURL, strings.TrimSuffix(p, "*")) {
-			return true
+		ok, _ := path.Match(p, rawURL)
+		if !ok && (!strings.HasSuffix(p, "*") || !strings.HasPrefix(rawURL, strings.TrimSuffix(p, "*"))) {
+			continue
 		}
+
+		r := cimdExactMatchRank
+		if p != rawURL {
+			r = strings.IndexAny(p, "*?[")
+			if r < 0 {
+				r = len(p)
+			}
+		}
+
+		rank = max(rank, r)
 	}
 
-	return false
+	return rank
 }
 
 func validateCIMDDocument(rawURL string, doc []byte) error {
-	var m map[string]any
-	if err := json.Unmarshal(doc, &m, jsonx.V1()); err != nil {
-		return fmt.Errorf("%w: the client metadata document is not a JSON object", ErrInvalidParameter)
+	var m struct {
+		ClientID     string   `json:"client_id"`
+		RedirectURIs []string `json:"redirect_uris"`
 	}
 
-	if id, _ := m["client_id"].(string); id != rawURL {
+	if err := json.Unmarshal(doc, &m, jsonx.V1()); err != nil {
+		return fmt.Errorf("%w: the client metadata document is not a valid JSON object", ErrInvalidParameter)
+	}
+
+	if m.ClientID != rawURL {
 		return fmt.Errorf("%w: the client_id of the client metadata document must equal its URL", ErrInvalidParameter)
+	}
+
+	if len(m.RedirectURIs) == 0 {
+		return fmt.Errorf("%w: the client metadata document needs redirect_uris", ErrInvalidParameter)
 	}
 
 	return nil
@@ -233,4 +259,82 @@ func (b *InMemoryBackend) ListClientMetadataURLs(
 	pg := page.New(all, nextToken, limit, cognitoMaxResultsCap)
 
 	return pg.Data, pg.Next, nil
+}
+
+// cimdPolicyForURL returns the policy whose patterns match rawURL, with its cached document when still fresh.
+func (b *InMemoryBackend) cimdPolicyForURL(rawURL, poolID string) (*CIMDPolicy, *UserPoolClient, []byte) {
+	b.mu.RLock("CIMDPolicyForURL")
+	defer b.mu.RUnlock()
+
+	policies := b.cimdPolicies.All()
+	rank := func(p *CIMDPolicy) int { return cimdMatchRank(p.URLPatterns, rawURL) }
+
+	slices.SortFunc(policies, func(a, c *CIMDPolicy) int {
+		return cmp.Or(
+			cmp.Compare(rank(c), rank(a)),
+			strings.Compare(a.UserPoolID+":"+a.PolicyID, c.UserPoolID+":"+c.PolicyID),
+		)
+	})
+
+	for _, p := range policies {
+		if rank(p) < 0 || (poolID != "" && p.UserPoolID != poolID) {
+			continue
+		}
+
+		base, ok := b.clients.Get(p.ClientID)
+		if !ok || len(clientSecrets(base)) > 0 {
+			continue
+		}
+
+		cp := *base
+
+		var doc []byte
+
+		if c, hit := b.clientMetadataURLs.Get(cimdPolicyKey(p.UserPoolID, p.PolicyID) + ":" + rawURL); hit &&
+			c.ExpiresAt.After(time.Now()) {
+			doc = []byte(c.Document)
+		}
+
+		return p.clone(), &cp, doc
+	}
+
+	return nil, nil, nil
+}
+
+// cimdClient resolves a URL client_id through a CIMD policy: the cache is filled on a miss and the
+// document's redirect_uris replace the app client's callback URLs.
+func (b *InMemoryBackend) cimdClient(rawURL, poolID string) (*UserPoolClient, bool) {
+	policy, client, doc := b.cimdPolicyForURL(rawURL, poolID)
+	if policy == nil {
+		return nil, false
+	}
+
+	if doc == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), cimdFetchTimeout)
+		defer cancel()
+
+		fetched, err := b.fetcher()(ctx, rawURL)
+		if err != nil || validateCIMDDocument(rawURL, fetched) != nil {
+			return nil, false
+		}
+
+		if b.storeClientMetadataURL(policy.UserPoolID, policy.PolicyID, rawURL, fetched, cimdTTL(policy)) != nil {
+			return nil, false
+		}
+
+		doc = fetched
+	}
+
+	var meta struct {
+		RedirectURIs []string `json:"redirect_uris"`
+	}
+
+	if json.Unmarshal(doc, &meta, jsonx.V1()) != nil {
+		return nil, false
+	}
+
+	client.CallbackURLs = meta.RedirectURIs
+	client.ClientSecret, client.ExtraClientSecrets = "", nil
+
+	return client, true
 }

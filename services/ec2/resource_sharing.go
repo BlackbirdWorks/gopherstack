@@ -315,6 +315,10 @@ func firstMissingSnapshot(ids []string, visible []*Snapshot) error {
 }
 
 func (h *Handler) requireLaunchableImageFor(vals url.Values, imageID string) error {
+	if err := h.requireRegisteredImage(imageID); err != nil {
+		return err
+	}
+
 	if err := h.requireImageUsable(vals, imageID); err != nil {
 		return err
 	}

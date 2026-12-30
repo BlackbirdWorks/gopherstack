@@ -75,23 +75,14 @@ func isValidFindingStatus(s string) bool {
 	}
 }
 
-// SeedFinding injects a finding into the backend so ListFindings/aggregations
-// return realistic data. Unset fields are defaulted to AWS-plausible values. It
-// returns the stored finding (with a generated ARN when none was supplied).
-//
-// This is the additive capability that lets gopherstack exceed LocalStack, whose
-// Inspector2 ListFindings is hardwired to return an empty set.
-func (b *InMemoryBackend) SeedFinding(f Finding) (*Finding, error) {
-	b.mu.Lock("SeedFinding")
-	defer b.mu.Unlock()
-
+func (b *InMemoryBackend) normalizeFindingLocked(f Finding) (Finding, error) {
 	stored := f
 	if stored.Severity.Label == "" {
 		stored.Severity = FindingSeverity{Label: severityMedium, Score: severityScore(severityMedium)}
 	}
 
 	if !isValidFindingSeverity(stored.Severity.Label) {
-		return nil, fmt.Errorf("%w: invalid finding severity %q", ErrValidation, stored.Severity.Label)
+		return Finding{}, fmt.Errorf("%w: invalid finding severity %q", ErrValidation, stored.Severity.Label)
 	}
 
 	if stored.Status == "" {
@@ -99,7 +90,7 @@ func (b *InMemoryBackend) SeedFinding(f Finding) (*Finding, error) {
 	}
 
 	if !isValidFindingStatus(stored.Status) {
-		return nil, fmt.Errorf("%w: invalid finding status %q", ErrValidation, stored.Status)
+		return Finding{}, fmt.Errorf("%w: invalid finding status %q", ErrValidation, stored.Status)
 	}
 
 	if stored.AccountID == "" {
@@ -123,6 +114,24 @@ func (b *InMemoryBackend) SeedFinding(f Finding) (*Finding, error) {
 
 	if stored.FindingArn == "" {
 		stored.FindingArn = arn.Build(inspector2Service, b.region, stored.AccountID, "finding/"+uuid.NewString())
+	}
+
+	return stored, nil
+}
+
+// SeedFinding injects a finding into the backend so ListFindings/aggregations
+// return realistic data. Unset fields are defaulted to AWS-plausible values. It
+// returns the stored finding (with a generated ARN when none was supplied).
+//
+// This is the additive capability that lets gopherstack exceed LocalStack, whose
+// Inspector2 ListFindings is hardwired to return an empty set.
+func (b *InMemoryBackend) SeedFinding(f Finding) (*Finding, error) {
+	b.mu.Lock("SeedFinding")
+	defer b.mu.Unlock()
+
+	stored, err := b.normalizeFindingLocked(f)
+	if err != nil {
+		return nil, err
 	}
 
 	if stored.Status == findingStatusActive && b.matchesSuppressFilter(&stored) {

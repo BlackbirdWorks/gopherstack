@@ -1,7 +1,6 @@
 package azurefile_test
 
 import (
-	"net"
 	"strings"
 	"testing"
 	"time"
@@ -147,15 +146,11 @@ func TestSDK_SMBTimestamps(t *testing.T) {
 func TestSDK_ThroughListener(t *testing.T) {
 	t.Parallel()
 
-	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-
-	port := l.Addr().(*net.TCPAddr).Port
-	require.NoError(t, l.Close())
-
 	h := azurefile.NewHandler(azurefile.NewInMemoryBackend())
-	h.Port = port
+	h.Port = 0
 	require.NoError(t, h.StartWorker(t.Context()))
+
+	port := h.Port
 	t.Cleanup(func() { h.Shutdown(t.Context()) })
 
 	cred, err := service.NewSharedKeyCredential(azureauth.DefaultAccountName, azureauth.DefaultAccountKey)

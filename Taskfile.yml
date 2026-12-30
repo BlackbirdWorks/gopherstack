@@ -536,7 +536,7 @@ tasks:
   cfn-attrs-gen:
     desc: Regenerate services/cloudformation/cfn_attributes.json
     cmds:
-      - go run ./cmd/cfnattrgen -spec cmd/cfnattrgen/testdata/cfn_resource_spec.json -src services/cloudformation -out services/cloudformation/cfn_attributes.json -services-out services/cloudformation/cfn_resource_services.json -types-out services/cloudformation/cfn_provisionable_types.json
+      - go run ./cmd/cfnattrgen -spec cmd/cfnattrgen/testdata/cfn_resource_spec.json -src services/cloudformation -out services/cloudformation/cfn_attributes.json -types-out services/cloudformation/cfn_provisionable_types.json -known-types cmd/cfnattrgen/testdata/cfn_known_types.json -resource-types-out services/cloudformation/cfn_resource_types.json
 
   cfn-props-gen:
     desc: Regenerate cfn_property_schemas.json from the full CFN spec (SPEC=/path/to/CloudFormationResourceSpecification.json)
@@ -548,6 +548,9 @@ tasks:
     cmds:
       - curl -sL https://d1uauaxba7bl26.cloudfront.net/latest/gzip/CloudFormationResourceSpecification.json | gunzip > /tmp/cfn_full_spec.json
       - go run ./cmd/cfnattrgen -spec /tmp/cfn_full_spec.json -trimspec-out cmd/cfnattrgen/testdata/cfn_resource_spec.json
+      - mkdir -p /tmp/cfn_registry && curl -sL https://schema.cloudformation.us-east-1.amazonaws.com/CloudformationSchema.zip -o /tmp/cfn_registry.zip && unzip -qo /tmp/cfn_registry.zip -d /tmp/cfn_registry
+      - go run ./cmd/cfnattrgen -spec /tmp/cfn_full_spec.json -registry-dir /tmp/cfn_registry -knowntypes-out cmd/cfnattrgen/testdata/cfn_known_types.json
+      - rm -rf /tmp/cfn_registry /tmp/cfn_registry.zip
       - rm -f /tmp/cfn_full_spec.json
 
   demo:

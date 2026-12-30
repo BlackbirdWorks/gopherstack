@@ -241,6 +241,7 @@ func (b *InMemoryBackend) CopyVolumes(
 
 	newVol := &Volume{
 		ID:         newVolumeID(),
+		OwnerID:    src.OwnerID,
 		AZ:         src.AZ,
 		VolumeType: volumeType,
 		Size:       newSize,
@@ -469,6 +470,7 @@ const (
 type Volume struct {
 	CreateTime time.Time         `json:"createTime"`
 	Attachment *VolumeAttachment `json:"attachment,omitempty"`
+	OwnerID    string            `json:"ownerId,omitempty"`
 	ID         string            `json:"id,omitempty"`
 	AZ         string            `json:"az,omitempty"`
 	VolumeType string            `json:"volumeType,omitempty"`
@@ -512,6 +514,13 @@ type VolumeAttachment struct {
 // a volume created from an encrypted snapshot is always encrypted in AWS.
 func (b *InMemoryBackend) CreateVolume(
 	az, volType string, size int, snapshotID string, volumeInitializationRate ...int32,
+) (*Volume, error) {
+	return b.CreateVolumeOwnedBy("", az, volType, size, snapshotID, volumeInitializationRate...)
+}
+
+// CreateVolumeOwnedBy is CreateVolume recording owner as the volume's account.
+func (b *InMemoryBackend) CreateVolumeOwnedBy(
+	owner, az, volType string, size int, snapshotID string, volumeInitializationRate ...int32,
 ) (*Volume, error) {
 	if az == "" {
 		az = b.Region + "a"
@@ -565,6 +574,7 @@ func (b *InMemoryBackend) CreateVolume(
 
 	vol := &Volume{
 		ID:          id,
+		OwnerID:     b.ownerFor(owner),
 		AZ:          az,
 		VolumeType:  volType,
 		Size:        size,

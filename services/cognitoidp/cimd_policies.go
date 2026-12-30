@@ -81,6 +81,28 @@ func (b *InMemoryBackend) cimdClientLocked(userPoolID, clientID string) error {
 	return b.sessionClientLocked(userPoolID, clientID)
 }
 
+func (b *InMemoryBackend) cimdPublicClientLocked(userPoolID, clientID string) error {
+	if err := b.cimdClientLocked(userPoolID, clientID); err != nil {
+		return err
+	}
+
+	if base, _ := b.clients.Get(clientID); base != nil && len(clientSecrets(base)) > 0 {
+		return fmt.Errorf("%w: a CIMD policy needs a public app client", ErrInvalidParameter)
+	}
+
+	return nil
+}
+
+func (b *InMemoryBackend) cimdPolicyUsesClientLocked(userPoolID, clientID string) bool {
+	for _, p := range b.cimdPolicies.All() {
+		if p.UserPoolID == userPoolID && p.ClientID == clientID {
+			return true
+		}
+	}
+
+	return false
+}
+
 // CreateCIMDPolicy creates a CIMD policy for an app client.
 func (b *InMemoryBackend) CreateCIMDPolicy(
 	userPoolID, clientID, name string, patterns []string, cacheDuration *int32,
@@ -100,7 +122,7 @@ func (b *InMemoryBackend) CreateCIMDPolicy(
 	b.mu.Lock("CreateCIMDPolicy")
 	defer b.mu.Unlock()
 
-	if err := b.cimdClientLocked(userPoolID, clientID); err != nil {
+	if err := b.cimdPublicClientLocked(userPoolID, clientID); err != nil {
 		return CIMDPolicyView{}, err
 	}
 
@@ -173,7 +195,7 @@ func (b *InMemoryBackend) UpdateCIMDPolicy(
 		return CIMDPolicyView{}, err
 	}
 
-	if cErr := b.cimdClientLocked(userPoolID, clientID); cErr != nil {
+	if cErr := b.cimdPublicClientLocked(userPoolID, clientID); cErr != nil {
 		return CIMDPolicyView{}, cErr
 	}
 

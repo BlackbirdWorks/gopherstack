@@ -393,6 +393,17 @@ func (c *Client) ContainerCopyTo(ctx context.Context, containerID, dest string, 
 	return err
 }
 
+// ContainerCopyFrom returns the tar archive of src inside the container; the caller closes it. A missing path
+// yields an error for which cerrdefs.IsNotFound is true.
+func (c *Client) ContainerCopyFrom(ctx context.Context, containerID, src string) (io.ReadCloser, error) {
+	res, err := c.inner.CopyFromContainer(ctx, containerID, mobyclient.CopyFromContainerOptions{SourcePath: src})
+	if err != nil {
+		return nil, err
+	}
+
+	return res.Content, nil
+}
+
 // Close releases the underlying client.
 func (c *Client) Close() error {
 	return c.inner.Close()
@@ -492,6 +503,9 @@ func (c *Client) execRun(ctx context.Context, run execRun) (int, error) {
 	}
 
 	defer attached.Close()
+
+	stop := context.AfterFunc(ctx, attached.Close)
+	defer stop()
 
 	if run.stdin != nil {
 		go relayStdin(run.stdin, &attached.HijackedResponse)

@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 	"github.com/blackbirdworks/gopherstack/pkgs/page"
 )
 
@@ -106,21 +105,27 @@ func (b *InMemoryBackend) CreateWorkloadIdentityProviderOutboundSigner(
 		return err
 	}
 
+	ca, err := b.verifyWorkloadCA(ctx, k)
+	if err != nil {
+		return err
+	}
+
 	return b.mutateWIProvider(providerArn, "CreateWorkloadIdentityProviderOutboundSigner",
 		func(p *WorkloadIdentityProvider) error {
-			if len(p.X509Signers) > 0 {
-				return fmt.Errorf("%w: the X.509 signer slot of provider %q already holds a signer",
-					ErrWorkloadIdentityAlreadyExists, providerArn)
+			if len(slotIndexes(p.X509Signers, ca.KeyAlgorithm)) > 0 {
+				return fmt.Errorf(
+					"%w: the X.509 signer slot of provider %q for key algorithm %q already holds a signer",
+					ErrWorkloadIdentityAlreadyExists,
+					providerArn,
+					ca.KeyAlgorithm,
+				)
 			}
 
-			logger.Load(ctx).InfoContext(ctx,
-				"iam: would verify the Private CA with AWS Private CA", "certificateAuthorityId", k.CertificateAuthorityID)
+			if aErr := b.associateWorkloadCA(ctx, k, providerArn); aErr != nil {
+				return aErr
+			}
 
-			p.X509Signers = append(p.X509Signers, WorkloadIdentitySigner{
-				AccountID:              k.AccountID,
-				CertificateAuthorityID: k.CertificateAuthorityID,
-				StartSigningTime:       b.wiNow().Add(delay),
-			})
+			p.X509Signers = append(p.X509Signers, newSigner(k, ca, b.wiNow().Add(delay)))
 
 			return nil
 		})
@@ -156,15 +161,20 @@ func stopSigner(s *WorkloadIdentitySigner, end time.Time, stoppedBy string) {
 	s.StoppedBy = stoppedBy
 }
 
-// UpdateWorkloadIdentityProviderOutboundSigner rotates the X.509 slot to the given Private CA.
+// UpdateWorkloadIdentityProviderOutboundSigner rotates the key algorithm's X.509 slot to the given Private CA.
 func (b *InMemoryBackend) UpdateWorkloadIdentityProviderOutboundSigner(
-	providerArn string, k WorkloadIdentitySignerKey, delayHours *int32,
+	ctx context.Context, providerArn string, k WorkloadIdentitySignerKey, delayHours *int32,
 ) error {
 	if err := validateSignerKey(k); err != nil {
 		return err
 	}
 
 	delay, err := signingDelay(delayHours, wiDefaultUpdateHrs)
+	if err != nil {
+		return err
+	}
+
+	ca, err := b.verifyWorkloadCA(ctx, k)
 	if err != nil {
 		return err
 	}
@@ -176,18 +186,77 @@ func (b *InMemoryBackend) UpdateWorkloadIdentityProviderOutboundSigner(
 					ErrWorkloadIdentityNotFound, providerArn)
 			}
 
-			now := b.wiNow()
+			if len(slotIndexes(p.X509Signers, ca.KeyAlgorithm)) == 0 {
+				return fmt.Errorf("%w: provider %q has no X.509 signer for key algorithm %q; use "+
+					"CreateWorkloadIdentityProviderOutboundSigner to fill that slot",
+					ErrInvalidInput, providerArn, ca.KeyAlgorithm)
+			}
 
-			return rotateSigners(p, k, now, delay)
+			return b.rotateSlot(ctx, p, providerArn, k, ca, b.wiNow(), delay)
 		})
 }
 
-func rotateSigners(p *WorkloadIdentityProvider, k WorkloadIdentitySignerKey, now time.Time, delay time.Duration) error {
-	start := now.Add(delay)
-	cur := currentIndex(p.X509Signers, now)
-	idx := findSigner(p.X509Signers, k)
+func (b *InMemoryBackend) rotateSlot(
+	ctx context.Context, p *WorkloadIdentityProvider, providerArn string, k WorkloadIdentitySignerKey,
+	ca WorkloadCA, now time.Time, delay time.Duration,
+) error {
+	slot := &WorkloadIdentityProvider{}
+	rest := make([]WorkloadIdentitySigner, 0, len(p.X509Signers))
 
-	if idx >= 0 && idx == cur {
+	for i := range p.X509Signers {
+		if p.X509Signers[i].KeyAlgorithm == ca.KeyAlgorithm {
+			slot.X509Signers = append(slot.X509Signers, p.X509Signers[i])
+		} else {
+			rest = append(rest, p.X509Signers[i])
+		}
+	}
+
+	fail := func(err error) error {
+		p.X509Signers = slices.Concat(rest, slot.X509Signers)
+
+		return err
+	}
+
+	isNew := findSigner(slot.X509Signers, k) < 0
+	if isNew {
+		removed, err := makeRoomForSigner(slot, now)
+		for i := range removed {
+			b.disassociateWorkloadCA(ctx, WorkloadIdentitySignerKey{
+				AccountID: removed[i].AccountID, CertificateAuthorityID: removed[i].CertificateAuthorityID,
+			}, providerArn)
+		}
+
+		if err != nil {
+			return fail(err)
+		}
+
+		if aErr := b.associateWorkloadCA(ctx, k, providerArn); aErr != nil {
+			return fail(aErr)
+		}
+
+		slot.X509Signers = append(slot.X509Signers, newSigner(k, ca, time.Time{}))
+	}
+
+	rotateSigners(slot, k, now, delay, isNew)
+	p.X509Signers = slices.Concat(rest, slot.X509Signers)
+
+	return nil
+}
+
+func rotateSigners(
+	p *WorkloadIdentityProvider, k WorkloadIdentitySignerKey, now time.Time, delay time.Duration, isNew bool,
+) {
+	start := now.Add(delay)
+	idx := findSigner(p.X509Signers, k)
+	var cur int
+
+	if isNew {
+		cur = currentIndex(p.X509Signers[:idx], now)
+	} else {
+		cur = currentIndex(p.X509Signers, now)
+	}
+
+	if !isNew && idx == cur {
 		for _, pi := range pendingIndexes(p.X509Signers, now) {
 			stopSigner(&p.X509Signers[pi], now, stoppedByCancel)
 		}
@@ -196,20 +265,7 @@ func rotateSigners(p *WorkloadIdentityProvider, k WorkloadIdentitySignerKey, now
 		p.X509Signers[cur].DiscoveryExpirationTime = nil
 		p.X509Signers[cur].StoppedBy = ""
 
-		return nil
-	}
-
-	if idx < 0 {
-		if err := makeRoomForSigner(p, now); err != nil {
-			return err
-		}
-
-		p.X509Signers = append(p.X509Signers, WorkloadIdentitySigner{
-			AccountID:              k.AccountID,
-			CertificateAuthorityID: k.CertificateAuthorityID,
-		})
-		idx = len(p.X509Signers) - 1
-		cur = currentIndex(p.X509Signers[:idx], now)
+		return
 	}
 
 	for _, pi := range pendingIndexes(p.X509Signers, now) {
@@ -227,11 +283,12 @@ func rotateSigners(p *WorkloadIdentityProvider, k WorkloadIdentitySignerKey, now
 	if cur >= 0 && cur != idx {
 		stopSigner(&p.X509Signers[cur], start, stoppedByRotate)
 	}
-
-	return nil
 }
 
-func makeRoomForSigner(p *WorkloadIdentityProvider, now time.Time) error {
+// makeRoomForSigner drops the oldest INACTIVE entries until the slot has room, returning what it dropped.
+func makeRoomForSigner(p *WorkloadIdentityProvider, now time.Time) ([]WorkloadIdentitySigner, error) {
+	var removed []WorkloadIdentitySigner
+
 	for len(p.X509Signers) >= wiMaxSignersPerSlot {
 		oldest := -1
 
@@ -246,19 +303,20 @@ func makeRoomForSigner(p *WorkloadIdentityProvider, now time.Time) error {
 		}
 
 		if oldest < 0 {
-			return fmt.Errorf("%w: the X.509 signer slot already holds %d entries and none is inactive",
+			return removed, fmt.Errorf("%w: the X.509 signer slot already holds %d entries and none is inactive",
 				ErrLimitExceeded, wiMaxSignersPerSlot)
 		}
 
+		removed = append(removed, p.X509Signers[oldest])
 		p.X509Signers = slices.Delete(p.X509Signers, oldest, oldest+1)
 	}
 
-	return nil
+	return removed, nil
 }
 
 // DeleteWorkloadIdentityProviderOutboundSigner removes a retiring or retired X.509 signer.
 func (b *InMemoryBackend) DeleteWorkloadIdentityProviderOutboundSigner(
-	providerArn string, k WorkloadIdentitySignerKey,
+	ctx context.Context, providerArn string, k WorkloadIdentitySignerKey,
 ) error {
 	if err := validateSignerKey(k); err != nil {
 		return err
@@ -275,6 +333,10 @@ func (b *InMemoryBackend) DeleteWorkloadIdentityProviderOutboundSigner(
 			status := signerStatus(&p.X509Signers[idx], b.wiNow())
 			if status == wiStatusActive || status == wiStatusInTransition {
 				return fmt.Errorf("%w: disable the %s signer before deleting it", ErrInvalidInput, status)
+			}
+
+			if dErr := b.releaseWorkloadCA(ctx, k, providerArn); dErr != nil {
+				return dErr
 			}
 
 			p.X509Signers = slices.Delete(p.X509Signers, idx, idx+1)
@@ -318,7 +380,7 @@ func (b *InMemoryBackend) EnableWorkloadIdentityProviderOutboundSigner(
 
 	return b.mutateWIProvider(providerArn, "EnableWorkloadIdentityProviderOutboundSigner",
 		func(p *WorkloadIdentityProvider) error {
-			resume := -1
+			resume := map[string]int{}
 
 			for i := range p.X509Signers {
 				s := &p.X509Signers[i]
@@ -326,20 +388,18 @@ func (b *InMemoryBackend) EnableWorkloadIdentityProviderOutboundSigner(
 					continue
 				}
 
-				if resume < 0 || s.EndSigningTime.After(*p.X509Signers[resume].EndSigningTime) {
-					resume = i
+				if r, ok := resume[s.KeyAlgorithm]; !ok || s.EndSigningTime.After(*p.X509Signers[r].EndSigningTime) {
+					resume[s.KeyAlgorithm] = i
 				}
 			}
 
-			if resume < 0 {
-				return nil
+			for _, i := range resume {
+				s := &p.X509Signers[i]
+				s.StartSigningTime = b.wiNow().Add(delay)
+				s.EndSigningTime = nil
+				s.DiscoveryExpirationTime = nil
+				s.StoppedBy = ""
 			}
-
-			s := &p.X509Signers[resume]
-			s.StartSigningTime = b.wiNow().Add(delay)
-			s.EndSigningTime = nil
-			s.DiscoveryExpirationTime = nil
-			s.StoppedBy = ""
 
 			return nil
 		})

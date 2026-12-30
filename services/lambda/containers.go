@@ -717,7 +717,7 @@ func (b *InMemoryBackend) startContainer(
 	srv *runtimeServer,
 ) (string, []string, string, error) {
 	if b.deliversArchives() {
-		containerID, err := b.startArchiveContainer(ctx, fn, env)
+		containerID, err := b.startArchiveContainer(ctx, fn, env, srv)
 
 		return "", nil, containerID, err
 	}
@@ -1086,6 +1086,23 @@ func (b *InMemoryBackend) fetchS3Code(ctx context.Context, fn *FunctionConfigura
 	}
 
 	return versioned.GetObjectVersionBytes(ctx, fn.S3BucketCode, fn.S3KeyCode, fn.S3ObjectVersionCode)
+}
+
+// applyArchiveDockerFlags is applyDockerFlags for runtimes without host paths or engine networks: bind mounts
+// and a network are dropped with a warning.
+func (b *InMemoryBackend) applyArchiveDockerFlags(ctx context.Context, spec *container.Spec) {
+	flags, warnings := parseDockerFlags(b.settings.DockerFlags)
+	for _, w := range warnings {
+		logger.Load(ctx).WarnContext(ctx, "lambda: LAMBDA_DOCKER_FLAGS", "detail", w)
+	}
+
+	if len(flags.Mounts) > 0 || flags.Network != "" {
+		logger.Load(ctx).WarnContext(ctx, "lambda: LAMBDA_DOCKER_FLAGS volume and network flags are not applied here",
+			"mounts", len(flags.Mounts), "network", flags.Network)
+	}
+
+	flags.Mounts, flags.Network = nil, ""
+	flags.apply(spec)
 }
 
 // applyDockerFlags overlays the allow-listed LAMBDA_DOCKER_FLAGS on spec, logging each dropped flag.

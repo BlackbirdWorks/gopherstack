@@ -3718,6 +3718,8 @@ CognitoIDP.Backend.messageSender.ses	ptr	set *ses.InMemoryBackend
 CognitoIDP.Backend.messageSender.sns	ptr	set *sns.InMemoryBackend
 CognitoIDP.Backend.dataKeys	iface	set cognitoKMSDataKeys
 CognitoIDP.Backend.dataKeys.kms	iface	set *kms.InMemoryBackend
+CognitoIDP.Backend.keyState	iface	set cognitoKMSKeyState
+CognitoIDP.Backend.keyState.kms	iface	set *kms.InMemoryBackend
 CognitoIDP.Backend.smsRoleAssumer	iface	set cognitoSMSRoleAssumer
 CognitoIDP.Backend.smsRoleAssumer.sts	ptr	set *sts.InMemoryBackend
 CognitoIDP.Backend.clock	func	nil
@@ -4506,6 +4508,7 @@ EC2.imds.linkLocal	ptr	set *ec2.linkLocalState
 EC2.imds.linkLocal.l	iface	nil
 EC2.hooks	ptr	set *ec2.handlerHooks
 EC2.hooks.snapshotShared.v	unsafe	set
+EC2.hooks.imageFindings.v	unsafe	set
 EC2.stop	func	nil
 ECR	root	*ecr.Handler
 ECR.Backend	iface	set *ecr.InMemoryBackend
@@ -5156,8 +5159,8 @@ Firehose.Backend.s3	iface	set *s3.InMemoryBackend
 Firehose.Backend.glue	iface	set *firehoseGlueSchema
 Firehose.Backend.glue.backend	ptr	set *glue.InMemoryBackend
 Firehose.Backend.lambda	iface	set *lambda.InMemoryBackend
-Firehose.Backend.kinesisBackend	iface	set *kinesisStreamReaderAdapter
-Firehose.Backend.kinesisBackend.backend	ptr	set *kinesis.InMemoryBackend
+Firehose.Backend.kinesisBackend	iface	set *firehoseKinesisReader
+Firehose.Backend.kinesisBackend.kinesisStreamReaderAdapter.backend	ptr	set *kinesis.InMemoryBackend
 Firehose.Backend.redshiftData	iface	set *firehoseRedshiftDataExecutorAdapter
 Firehose.Backend.redshiftData.backend	ptr	set *redshiftdata.InMemoryBackend
 Firehose.Backend.cwLogs	iface	set *cwLogsAdapter
@@ -5914,6 +5917,7 @@ IAM.Backend.parent	ptr	nil *iam.InMemoryBackend
 IAM.Backend.passwordPolicy	ptr	nil *iam.PasswordPolicy
 IAM.Backend.comprehensive	ptr	set *iam.comprehensiveBackend
 IAM.Backend.orgDirectory.v	unsafe	set
+IAM.Backend.caResolver.v	unsafe	set
 IAM.Backend.clock	func	nil
 IAM.actions	map	nonempty
 IAM.callerActions	map	nonempty
@@ -6795,6 +6799,8 @@ LambdaWeb.Backend.creds.inner.byName	map	nonempty
 LambdaWeb.Backend.metrics	iface	set *Async
 LambdaWeb.Backend.keys	iface	set lambdaWebKeys
 LambdaWeb.Backend.keys.backend	ptr	set *kms.InMemoryBackend
+LambdaWeb.Backend.crypter	iface	set lambdaWebKeys
+LambdaWeb.Backend.crypter.backend	ptr	set *kms.InMemoryBackend
 LambdaWeb.Backend.roleTrust	iface	set *sts.InMemoryBackend
 LambdaWeb.Backend.roleAuth	iface	nil
 LambdaWeb.Backend.orgs	iface	set *organizations.InMemoryBackend
@@ -10935,6 +10941,9 @@ Scheduler.cancel	func	nil
 SecretsManager	root	*secretsmanager.Handler
 SecretsManager.Backend	iface	set *secretsmanager.InMemoryBackend
 SecretsManager.Backend.lambdaInvoker	iface	set *lambda.InMemoryBackend
+SecretsManager.Backend.orgMembership	iface	set stsWorkloadLookup
+SecretsManager.Backend.orgMembership.iam	ptr	nil *iam.InMemoryBackend
+SecretsManager.Backend.orgMembership.org	ptr	set *organizations.InMemoryBackend
 SecretsManager.Backend.kms	iface	set *secretsManagerKMSAdapter
 SecretsManager.Backend.kms.backend	ptr	set *kms.InMemoryBackend
 SecretsManager.Backend.now	func	set

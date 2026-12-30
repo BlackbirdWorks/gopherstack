@@ -7,16 +7,12 @@
 
 | Metric | Value |
 | --- | --- |
-| PARITY entries audited | 25 (25 ok) |
+| PARITY entries audited | 27 (27 ok) |
 | Feature families | 7 (7 ok) |
-| Known gaps | 1 |
+| Known gaps | none |
 | Structural gaps (can't be emulated) | 1 |
 | Deferred items | 2 |
 | Resource leaks | fixed |
-
-### Known gaps
-
-- AssociateCrossAccountReplica and DisassociateCrossAccountReplica not implemented: the backend is single-account (one accountID, every ARN minted with it), so a replica secret in another account (created with CreateSecret CrossAccountPrimaryARN, reported by DescribeSecret CrossAccountPrimary/CrossAccountReplicas) cannot exist to associate with.
 
 ### Structural gaps
 

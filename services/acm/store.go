@@ -42,6 +42,8 @@ type InMemoryBackend struct {
 	certsByRegion *store.Index[Certificate]
 	// idempotencyMap maps RequestCertificate idempotency tokens to cert info (per region).
 	idempotencyMap map[string]map[string]certIdempotencyEntry
+	// pendingTokens holds a channel per RequestCertificate token being issued, guarded by mu.
+	pendingTokens map[string]chan struct{}
 	// accountIdempotency maps PutAccountConfiguration tokens to their applied settings (per region).
 	accountIdempotency map[string]map[string]accountIdempotencyEntry
 	// accountConfig holds the account-level configuration per region.

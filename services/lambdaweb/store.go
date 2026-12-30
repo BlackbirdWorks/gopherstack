@@ -63,6 +63,7 @@ type InMemoryBackend struct {
 	creds          CredentialIssuer
 	metrics        cwmetric.Emitter
 	keys           KeyChecker
+	crypter        KeyCrypter
 	roleTrust      RoleTrust
 	roleAuth       roleauth.Authorizer
 	orgs           OrgResolver

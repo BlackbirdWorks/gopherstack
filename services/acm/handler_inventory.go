@@ -434,7 +434,7 @@ func (p *invPredicateWire) toPredicate() (*InvPredicate, error) {
 	str(p.IssuerWords, "IssuerWords")
 	str(p.KeyAlgorithm, "KeyAlgorithm")
 	str(p.MaterialType, "MaterialType")
-	str(p.PcaCertificateArn, "PcaCertificateArn")
+	str(p.PcaCertificateArn, predPcaCertificateArn)
 	str(p.Region, "Region")
 	str(p.RelatedResourceType, "RelatedResourceType")
 	str(p.SignatureAlgorithm, "SignatureAlgorithm")

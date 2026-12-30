@@ -33,11 +33,13 @@ func (b *InMemoryBackend) deliversArchives() bool {
 }
 
 // startArchiveContainer starts the function through a runtime that unpacks code and layers itself.
-// Hot reload, EFS mounts, extensions and LAMBDA_DOCKER_FLAGS need host paths and are refused or skipped.
+// Hot reload and EFS mounts need host paths and are refused; LAMBDA_DOCKER_FLAGS that name host paths or
+// engine networks are dropped.
 func (b *InMemoryBackend) startArchiveContainer(
 	ctx context.Context,
 	fn *FunctionConfiguration,
 	env []string,
+	srv *runtimeServer,
 ) (string, error) {
 	if len(fn.FileSystemConfigs) > 0 {
 		return "", fmt.Errorf(
@@ -63,14 +65,44 @@ func (b *InMemoryBackend) startArchiveContainer(
 		return "", err
 	}
 
+	var layerZips [][]byte
+
 	for _, l := range b.collectLayerEntries(fn) {
 		spec.Archives = append(spec.Archives, container.Archive{Dest: optArchiveAt, Zip: l.zipData})
+		layerZips = append(layerZips, l.zipData)
+	}
+
+	extensions := effectiveExtensions(layerZips)
+
+	if srv != nil && fn.PackageType == PackageTypeZip {
+		srv.exts.setExternal(extensions)
+	}
+
+	if len(extensions) > 0 && fn.PackageType == PackageTypeZip {
+		wrapWithInlineLauncher(&spec)
 	}
 
 	spec.Platform = platformForArchitectures(fn.Architectures)
 	spec.OCIRuntime = b.ociRuntime
 
-	return b.docker.CreateAndStart(ctx, spec)
+	b.applyArchiveDockerFlags(ctx, &spec)
+
+	if srv == nil || fn.PackageType == PackageTypeZip {
+		return b.docker.CreateAndStart(ctx, spec)
+	}
+
+	srv.exts.holdInit()
+
+	containerID, err := b.docker.CreateAndStart(ctx, spec)
+	if err != nil {
+		srv.exts.releaseInit()
+
+		return containerID, err
+	}
+
+	b.startImageExtensions(ctx, srv, containerID)
+
+	return containerID, nil
 }
 
 // fillCode sets the image and code archive for fn's package type.

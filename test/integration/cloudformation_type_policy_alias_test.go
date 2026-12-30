@@ -7,6 +7,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	cloudformationsdk "github.com/aws/aws-sdk-go-v2/service/cloudformation"
 	cfntypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
+	organizationssdk "github.com/aws/aws-sdk-go-v2/service/organizations"
+	organizationstypes "github.com/aws/aws-sdk-go-v2/service/organizations/types"
 	smithy "github.com/aws/smithy-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -45,6 +47,13 @@ func TestIntegration_CloudFormation_TypePolicyAndStackAlias(t *testing.T) {
 	}, jsonx.V1())
 	require.NoError(t, err)
 
+	orgClient := createOrganizationsClient(t)
+	_, _ = orgClient.CreateOrganization(ctx, &organizationssdk.CreateOrganizationInput{
+		FeatureSet: organizationstypes.OrganizationFeatureSetAll,
+	})
+	org, err := orgClient.DescribeOrganization(ctx, &organizationssdk.DescribeOrganizationInput{})
+	require.NoError(t, err)
+
 	_, err = client.PutTypePolicy(ctx, &cloudformationsdk.PutTypePolicyInput{
 		Type: cfntypes.RegistryTypeResource, TypeName: aws.String(typeName), PolicyDocument: aws.String(string(doc)),
 	})
@@ -55,6 +64,7 @@ func TestIntegration_CloudFormation_TypePolicyAndStackAlias(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.JSONEq(t, string(doc), aws.ToString(got.PolicyDocument))
+	assert.Equal(t, aws.ToString(org.Organization.Id), aws.ToString(got.OrganizationId))
 
 	_, err = client.DeleteTypePolicy(ctx, &cloudformationsdk.DeleteTypePolicyInput{
 		Type: cfntypes.RegistryTypeResource, TypeName: aws.String(typeName),

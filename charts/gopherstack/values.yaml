@@ -75,6 +75,8 @@ container:
     namespace: ""
     # Pod-side initContainer image that downloads and unpacks function code (needs sh, wget, unzip).
     fetchImage: busybox:1.37.0
+    # DNS domain of the cluster, used for the search paths of function Pods that get injected DNS servers.
+    clusterDomain: cluster.local
     # Port Gopherstack serves function code on, reachable from function Pods by Pod IP.
     codePort: 4599
     # ECS tasks as Pods (set config.engines=docker or GOPHERSTACK_ECS_RUNTIME=docker; one Pod per task).
@@ -82,6 +84,10 @@ container:
       # Grants secrets create/patch/delete: container secrets are injected from a Secret the task's Pod owns.
       enabled: false
       # Grants pods/exec create so ECS Exec (ExecuteCommand) can open sessions. Needs ecs.enabled.
+      exec: false
+    # Lambda functions as Pods.
+    lambda:
+      # Grants pods/exec create so image-function extensions can be started inside the function Pod.
       exec: false
 
 # Docker-in-Docker sidecar so docker-backed engines work in a cluster. Runs privileged.

@@ -121,7 +121,7 @@ func (r *buildRunner) secretSourceCredentials(
 		return "", "", fmt.Errorf("%w: %w", errAuthSecret, err)
 	}
 
-	raw, err := r.svc.Values.SecretValue(ctx, r.region, resource, "", "")
+	raw, err := r.svc.Values.SecretValue(r.accountCtx(ctx), r.region, resource, "", "")
 	if err != nil {
 		return "", "", fmt.Errorf("%w: cannot read secret %s: %w", errAuthSecret, resource, err)
 	}

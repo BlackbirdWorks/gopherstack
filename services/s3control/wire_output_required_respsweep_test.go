@@ -56,7 +56,7 @@ func TestGetBucketTagging_NoSuchTagSet(t *testing.T) {
 
 				var apiErr smithy.APIError
 				require.ErrorAs(t, err, &apiErr)
-				assert.Contains(t, apiErr.ErrorCode(), "NoSuchTagSetError")
+				assert.Equal(t, "NoSuchTagSet", apiErr.ErrorCode())
 
 				return
 			}

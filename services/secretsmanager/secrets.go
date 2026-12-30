@@ -59,9 +59,11 @@ func generateRandomSuffix() (string, error) {
 }
 
 // buildARNWithRegion constructs a Secrets Manager ARN using the given region.
-func (b *InMemoryBackend) buildARNWithRegion(region, name, suffix string) string {
-	return arn.Build("secretsmanager", region, b.accountID, "secret:"+name+"-"+suffix)
+func (b *InMemoryBackend) buildARNWithRegion(scope, name, suffix string) string {
+	return arn.Build("secretsmanager", regionOfScope(scope), b.scopeAccount(scope), "secret:"+name+"-"+suffix)
 }
+
+func (s *Secret) primaryRegionName() string { return regionOfScope(s.primaryRegionOrSelf()) }
 
 // primaryRegionOrSelf returns s's origin region: its own region for a
 // primary/standalone secret, or the linked primary's region for a replica.
@@ -73,10 +75,23 @@ func (s *Secret) primaryRegionOrSelf() string {
 	return s.region
 }
 
+// replicaOrigin names where a replica is replicated from: the primary's Region or ARN.
+func (s *Secret) replicaOrigin() string {
+	if s.PrimaryRegion != "" {
+		return regionOfScope(s.PrimaryRegion)
+	}
+
+	if s.CrossAccountPrimary != nil {
+		return s.CrossAccountPrimary.PrimarySecretARN
+	}
+
+	return ""
+}
+
 // isReplica reports whether s is a replica secret rather than a primary or
 // standalone one -- see PrimaryRegion's doc comment.
 func (s *Secret) isReplica() bool {
-	return s.PrimaryRegion != ""
+	return s.PrimaryRegion != "" || s.isCrossAccountReplica()
 }
 
 // resolvePrimaryOnlySecretLocked looks up name in region for an operation
@@ -98,7 +113,7 @@ func (b *InMemoryBackend) resolvePrimaryOnlySecretLocked(region, secretID, name 
 	if secret.isReplica() {
 		return nil, fmt.Errorf(
 			"%w: %s is a replica secret; this operation must be called against the primary secret in %s",
-			ErrReplicaNotWritable, secretID, secret.PrimaryRegion,
+			ErrReplicaNotWritable, secretID, secret.replicaOrigin(),
 		)
 	}
 
@@ -178,24 +193,13 @@ func (b *InMemoryBackend) DeleteManagedSecret(region, secretARN string) error {
 }
 
 func (b *InMemoryBackend) createSecret(ctx context.Context, input *CreateSecretInput) (*CreateSecretOutput, error) {
-	if input.SecretString != "" && len(input.SecretBinary) > 0 {
-		return nil, fmt.Errorf(
-			"%w: you must provide either SecretString or SecretBinary, but not both",
-			ErrInvalidParameter,
-		)
-	}
-
-	if err := validateSecretSize(input.SecretString, input.SecretBinary); err != nil {
+	if err := validateCreateSecretInput(input); err != nil {
 		return nil, err
 	}
 
-	if err := validateTagCount(0, len(input.Tags)); err != nil {
-		return nil, err
-	}
-
-	region := getRegion(ctx, b.region)
+	region := b.scopeFor(ctx)
 	if input.Region != "" {
-		region = input.Region
+		region = siblingScope(region, input.Region)
 	}
 
 	b.mu.Lock("CreateSecret")
@@ -207,6 +211,12 @@ func (b *InMemoryBackend) createSecret(ctx context.Context, input *CreateSecretI
 
 	if err := validateReplicaRegions(region, input.AddReplicaRegions); err != nil {
 		return nil, err
+	}
+
+	if input.CrossAccountPrimaryARN != "" {
+		if err := b.validateCrossAccountReplicaInput(region, input); err != nil {
+			return nil, err
+		}
 	}
 
 	suffix, err := resolveARNSuffix(input.PinnedSuffix)
@@ -228,6 +238,8 @@ func (b *InMemoryBackend) createSecret(ctx context.Context, input *CreateSecretI
 
 	createdNow := UnixTimeFloat(b.now())
 	secret.CreatedDate = &createdNow
+
+	secret.CrossAccountPrimary = pendingCrossAccountPrimary(input.CrossAccountPrimaryARN)
 
 	if len(input.Tags) > 0 {
 		secret.Tags = tags.New(secret.Name + ".tags")
@@ -353,7 +365,7 @@ func (b *InMemoryBackend) seedInitialVersion(
 
 // DeleteSecret marks a secret as deleted, or permanently removes it when ForceDeleteWithoutRecovery is set.
 func (b *InMemoryBackend) DeleteSecret(ctx context.Context, input *DeleteSecretInput) (*DeleteSecretOutput, error) {
-	region := getRegion(ctx, b.region)
+	region := b.scopeForID(ctx, input.SecretID)
 
 	b.mu.Lock("DeleteSecret")
 	defer b.mu.Unlock()
@@ -381,6 +393,14 @@ func (b *InMemoryBackend) DeleteSecret(ctx context.Context, input *DeleteSecretI
 	// other Regions. You must first delete the replicas using
 	// RemoveRegionsFromReplication, and then delete the primary secret."
 	// (api_op_DeleteSecret.go doc comment, aws-sdk-go-v2/service/secretsmanager@v1.44.4).
+	if len(secret.CrossAccountReplicas) > 0 {
+		return nil, fmt.Errorf(
+			"%w: you can't delete a primary secret that has a cross-account replica;"+
+				" call DisassociateCrossAccountReplica first",
+			ErrInvalidParameter,
+		)
+	}
+
 	if secret.PrimaryRegion == "" && len(b.replicationConfigsStore(region)[name]) > 0 {
 		return nil, fmt.Errorf(
 			"%w: you can't delete a primary secret that is replicated to other Regions;"+
@@ -468,7 +488,7 @@ func (b *InMemoryBackend) deleteReplicaImmediatelyLocked(replicaRegion string, s
 	remaining := make([]ReplicationStatusType, 0, len(statuses))
 
 	for _, st := range statuses {
-		if st.Region != replicaRegion {
+		if st.Region != regionOfScope(replicaRegion) {
 			remaining = append(remaining, st)
 		}
 	}
@@ -486,7 +506,7 @@ func (b *InMemoryBackend) ListSecrets(ctx context.Context, input *ListSecretsInp
 		return nil, err
 	}
 
-	region := getRegion(ctx, b.region)
+	region := b.scopeFor(ctx)
 
 	b.mu.RLock(opListSecrets)
 	defer b.mu.RUnlock()
@@ -623,7 +643,7 @@ func secretMatchesFilter(s *Secret, f SecretFilter) bool {
 	case "all":
 		return secretMatchesAllFilter(s, f.Values)
 	case "primary-region":
-		return anyMatchPrefix(f.Values, s.primaryRegionOrSelf())
+		return anyMatchPrefix(f.Values, s.primaryRegionName())
 	case "owning-service":
 		return anyMatchPrefix(f.Values, owningService(s.Name))
 	default:
@@ -705,7 +725,7 @@ func (b *InMemoryBackend) DescribeSecret(
 	ctx context.Context,
 	input *DescribeSecretInput,
 ) (*DescribeSecretOutput, error) {
-	region := getRegion(ctx, b.region)
+	region := b.scopeForID(ctx, input.SecretID)
 
 	b.mu.RLock(opDescribeSecret)
 	defer b.mu.RUnlock()
@@ -741,7 +761,9 @@ func (b *InMemoryBackend) DescribeSecret(
 		VersionIDsToStages:             versionIDsToStages,
 		RotationEnabled:                secret.RotationEnabled,
 		ReplicationStatus:              b.replicationConfigsStoreRO(region)[name],
-		PrimaryRegion:                  secret.primaryRegionOrSelf(),
+		CrossAccountPrimary:            cloneCrossAccountPrimary(secret.CrossAccountPrimary),
+		CrossAccountReplicas:           slices.Clone(secret.CrossAccountReplicas),
+		PrimaryRegion:                  secret.primaryRegionName(),
 		Type:                           secret.Type,
 		OwningService:                  owningService(secret.Name),
 		ExternalSecretRotationRoleArn:  secret.ExternalSecretRotationRoleArn,
@@ -760,7 +782,7 @@ func (b *InMemoryBackend) UpdateSecret(ctx context.Context, input *UpdateSecretI
 		return nil, err
 	}
 
-	region := getRegion(ctx, b.region)
+	region := b.scopeForID(ctx, input.SecretID)
 
 	b.mu.Lock("UpdateSecret")
 	defer b.mu.Unlock()
@@ -785,7 +807,7 @@ func (b *InMemoryBackend) UpdateSecret(ctx context.Context, input *UpdateSecretI
 		return nil, fmt.Errorf(
 			"%w: %s is a replica secret; only its encryption key can be updated"+
 				" independently of the primary secret in %s",
-			ErrReplicaNotWritable, input.SecretID, secret.PrimaryRegion,
+			ErrReplicaNotWritable, input.SecretID, secret.replicaOrigin(),
 		)
 	}
 
@@ -876,7 +898,7 @@ func (b *InMemoryBackend) updateSecretVersion(
 
 // RestoreSecret clears the deletion mark from a secret.
 func (b *InMemoryBackend) RestoreSecret(ctx context.Context, input *RestoreSecretInput) (*RestoreSecretOutput, error) {
-	region := getRegion(ctx, b.region)
+	region := b.scopeForID(ctx, input.SecretID)
 
 	b.mu.Lock("RestoreSecret")
 	defer b.mu.Unlock()
@@ -947,7 +969,7 @@ func secretToListEntry(s *Secret) SecretListEntry {
 		Description:                    s.Description,
 		KmsKeyID:                       s.KmsKeyID,
 		RotationLambdaARN:              s.RotationLambdaARN,
-		PrimaryRegion:                  s.primaryRegionOrSelf(),
+		PrimaryRegion:                  s.primaryRegionName(),
 		RotationRules:                  cloneRotationRules(s.RotationRules),
 		RotationEnabled:                s.RotationEnabled,
 		DeletedDate:                    s.DeletedDate,
@@ -1061,4 +1083,19 @@ func resolveARNSuffix(pinned string) (string, error) {
 	}
 
 	return pinned, nil
+}
+
+func validateCreateSecretInput(input *CreateSecretInput) error {
+	if input.SecretString != "" && len(input.SecretBinary) > 0 {
+		return fmt.Errorf(
+			"%w: you must provide either SecretString or SecretBinary, but not both",
+			ErrInvalidParameter,
+		)
+	}
+
+	if err := validateSecretSize(input.SecretString, input.SecretBinary); err != nil {
+		return err
+	}
+
+	return validateTagCount(0, len(input.Tags))
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
@@ -27,6 +28,8 @@ var (
 	ErrTypePolicyInvalid = errors.New("invalid type policy")
 	// ErrTypePolicyUnsupportedType is a type policy request for a type that cannot be shared.
 	ErrTypePolicyUnsupportedType = errors.New("only private resource types can have a type policy")
+	// ErrTypePolicyNotManagement is a PutTypePolicy from an account other than the organization's management account.
+	ErrTypePolicyNotManagement = errors.New("only the organization's management account can set a type policy")
 )
 
 var (
@@ -77,7 +80,12 @@ func (b *InMemoryBackend) privateResourceTypeARNLocked(typeKind, typeName string
 }
 
 // PutTypePolicy replaces the type's sharing policy after checking it against the documented rules.
-func (b *InMemoryBackend) PutTypePolicy(typeKind, typeName, document string) error {
+func (b *InMemoryBackend) PutTypePolicy(caller, typeKind, typeName, document string) error {
+	orgID, err := b.requireManagement(caller)
+	if err != nil {
+		return err
+	}
+
 	b.mu.Lock("PutTypePolicy")
 	defer b.mu.Unlock()
 
@@ -86,7 +94,7 @@ func (b *InMemoryBackend) PutTypePolicy(typeKind, typeName, document string) err
 		return err
 	}
 
-	if err = validateTypePolicy(document, key); err != nil {
+	if err = validateTypePolicy(document, key, orgID); err != nil {
 		return err
 	}
 
@@ -95,22 +103,66 @@ func (b *InMemoryBackend) PutTypePolicy(typeKind, typeName, document string) err
 	return nil
 }
 
-// GetTypePolicy returns the type's sharing policy and the account that owns it.
-func (b *InMemoryBackend) GetTypePolicy(typeKind, typeName string) (TypePolicy, string, error) {
-	b.mu.RLock("GetTypePolicy")
-	defer b.mu.RUnlock()
+// requireManagement returns the organization ID when an Organizations directory is wired, after checking
+// that caller is the management account. Without a directory there is no organization to check against.
+func (b *InMemoryBackend) requireManagement(caller string) (string, error) {
+	b.mu.RLock("requireManagement")
+	dir := b.orgDirectory
+	b.mu.RUnlock()
 
-	key, err := b.privateResourceTypeARNLocked(typeKind, typeName)
+	if dir == nil {
+		return "", nil
+	}
+
+	orgID, mgmt, err := dir.OrganizationIdentity()
 	if err != nil {
-		return TypePolicy{}, "", err
+		return "", fmt.Errorf("%w: the account is not in an organization", ErrTypePolicyNotManagement)
 	}
 
-	p, ok := b.typePolicies[key]
-	if !ok {
-		return TypePolicy{}, "", fmt.Errorf("%w: %s", ErrTypePolicyNotFound, typeName)
+	if caller != mgmt {
+		return "", ErrTypePolicyNotManagement
 	}
 
-	return p, b.accountID, nil
+	return orgID, nil
+}
+
+// GetTypePolicy returns the type's sharing policy, the account that owns it and the organization it applies to.
+// The organization is read before and after the policy and the read retried until both agree, so the pair is
+// consistent without holding the backend lock across the Organizations call.
+func (b *InMemoryBackend) GetTypePolicy(typeKind, typeName string) (TypePolicy, string, string, error) {
+	for {
+		b.mu.RLock("GetTypePolicy")
+		dir := b.orgDirectory
+		b.mu.RUnlock()
+
+		var before string
+		if dir != nil {
+			before, _, _ = dir.OrganizationIdentity()
+		}
+
+		b.mu.RLock("GetTypePolicy")
+		key, err := b.privateResourceTypeARNLocked(typeKind, typeName)
+		p, ok := b.typePolicies[key]
+		owner := b.accountID
+		b.mu.RUnlock()
+
+		if err != nil {
+			return TypePolicy{}, "", "", err
+		}
+
+		if !ok {
+			return TypePolicy{}, "", "", fmt.Errorf("%w: %s", ErrTypePolicyNotFound, typeName)
+		}
+
+		var after string
+		if dir != nil {
+			after, _, _ = dir.OrganizationIdentity()
+		}
+
+		if before == after {
+			return p, owner, after, nil
+		}
+	}
 }
 
 // DeleteTypePolicy drops the type's sharing policy; a type with none is left unchanged.
@@ -128,7 +180,7 @@ func (b *InMemoryBackend) DeleteTypePolicy(typeKind, typeName string) error {
 	return nil
 }
 
-func validateTypePolicy(document, typeARN string) error {
+func validateTypePolicy(document, typeARN, orgID string) error {
 	if len(document) > typePolicyMaxLen {
 		return fmt.Errorf("%w: document exceeds %d characters", ErrTypePolicyInvalid, typePolicyMaxLen)
 	}
@@ -148,7 +200,7 @@ func validateTypePolicy(document, typeARN string) error {
 	}
 
 	for _, st := range stmts {
-		if err = validateTypePolicyStatement(st, typeARN); err != nil {
+		if err = validateTypePolicyStatement(st, typeARN, orgID); err != nil {
 			return err
 		}
 	}
@@ -187,7 +239,7 @@ func typePolicyStatements(raw any) ([]typePolicyStatement, error) {
 	return stmts, nil
 }
 
-func validateTypePolicyStatement(st typePolicyStatement, typeARN string) error {
+func validateTypePolicyStatement(st typePolicyStatement, typeARN, orgID string) error {
 	if st.NotAction != nil || st.NotResource != nil || st.NotPrincipal != nil {
 		return fmt.Errorf("%w: NotAction, NotResource and NotPrincipal are not supported", ErrTypePolicyInvalid)
 	}
@@ -208,7 +260,7 @@ func validateTypePolicyStatement(st typePolicyStatement, typeARN string) error {
 		return fmt.Errorf("%w: Resource must be the unversioned type ARN %s", ErrTypePolicyInvalid, typeARN)
 	}
 
-	return validatePolicyPrincipal(st.Principal, st.Condition)
+	return validatePolicyPrincipal(st.Principal, st.Condition, orgID)
 }
 
 func singleValue(raw any, want string) bool {
@@ -222,9 +274,9 @@ func singleValue(raw any, want string) bool {
 	return false
 }
 
-func validatePolicyPrincipal(principal any, cond map[string]any) error {
+func validatePolicyPrincipal(principal any, cond map[string]any, orgID string) error {
 	if s, ok := principal.(string); ok && s == "*" {
-		return validateOrgCondition(cond)
+		return validateOrgCondition(cond, orgID)
 	}
 
 	m, ok := principal.(map[string]any)
@@ -254,10 +306,14 @@ func validatePolicyPrincipal(principal any, cond map[string]any) error {
 			ErrTypePolicyInvalid, typePolicyMaxPrincipals)
 	}
 
+	if len(cond) > 0 {
+		return validateOrgCondition(cond, orgID)
+	}
+
 	return nil
 }
 
-func validateOrgCondition(cond map[string]any) error {
+func validateOrgCondition(cond map[string]any, orgID string) error {
 	if len(cond) == 0 {
 		return fmt.Errorf("%w: a \"*\" principal needs an aws:PrincipalOrgID or aws:PrincipalOrgPaths condition",
 			ErrTypePolicyInvalid)
@@ -266,16 +322,51 @@ func validateOrgCondition(cond map[string]any) error {
 	for op, raw := range cond {
 		keys, _ := raw.(map[string]any)
 
-		for key := range keys {
+		for key, vals := range keys {
 			valid := (op == "StringEquals" && key == "aws:PrincipalOrgID") ||
 				((op == "ForAnyValue:StringEquals" || op == "ForAnyValue:StringLike") && key == "aws:PrincipalOrgPaths")
 			if !valid {
 				return fmt.Errorf("%w: unsupported condition %s on %s", ErrTypePolicyInvalid, op, key)
 			}
+
+			if err := checkOrgConditionValues(key, vals, orgID); err != nil {
+				return err
+			}
 		}
 
 		if len(keys) == 0 {
 			return fmt.Errorf("%w: empty condition operator %s", ErrTypePolicyInvalid, op)
+		}
+	}
+
+	return nil
+}
+
+// checkOrgConditionValues keeps condition values inside the caller's own organization.
+func checkOrgConditionValues(key string, raw any, orgID string) error {
+	if orgID == "" {
+		return nil
+	}
+
+	var vals []any
+
+	switch v := raw.(type) {
+	case []any:
+		vals = v
+	default:
+		vals = []any{v}
+	}
+
+	for _, e := range vals {
+		s, _ := e.(string)
+
+		inOrg := s == orgID
+		if key == "aws:PrincipalOrgPaths" {
+			inOrg = strings.HasPrefix(s, orgID+"/")
+		}
+
+		if !inOrg {
+			return fmt.Errorf("%w: %s value %q is outside organization %s", ErrTypePolicyInvalid, key, s, orgID)
 		}
 	}
 

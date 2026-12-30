@@ -4765,7 +4765,388 @@ func init() {
 	register("translate", func() *Service {
 		return modeledService("translate", "translate", "api/translate#1.44.0", rpcv2CBORProtocol)
 	})
+	register("accessanalyzer", func() *Service {
+		return modeledService("accessanalyzer", "access-analyzer", "api/accessanalyzer#1.58.1", restjson1Protocol)
+	})
+	register("account", func() *Service {
+		return modeledService("account", "account", "api/account#1.43.0", restjson1Protocol)
+	})
+	register("acmpca", func() *Service {
+		return modeledService("acmpca", "acm-pca", "api/acmpca#1.59.1", rpcv2CBORProtocol)
+	})
+	register("amp", func() *Service {
+		return modeledService("amp", "aps", "api/amp#1.56.0", restjson1Protocol)
+	})
+	register("apigatewaymanagementapi", func() *Service {
+		return modeledService("apigatewaymanagementapi", "execute-api", "api/apigatewaymanagementapi#1.42.0", restjson1Protocol)
+	})
+	register("appconfigdata", func() *Service {
+		return modeledService("appconfigdata", "appconfig", "api/appconfigdata#1.33.1", restjson1Protocol)
+	})
+	register("appintegrations", func() *Service {
+		return modeledService("appintegrations", "app-integrations", "api/appintegrations#1.54.0", restjson1Protocol)
+	})
+	register("applicationautoscaling", func() *Service {
+		return modeledService("applicationautoscaling", "application-autoscaling", "api/applicationautoscaling#1.52.1", awsjson11Protocol)
+	})
+	register("appmesh", func() *Service {
+		return modeledService("appmesh", "appmesh", "api/appmesh#1.45.0", restjson1Protocol)
+	})
+	register("apprunner", func() *Service {
+		return modeledService("apprunner", "apprunner", "api/apprunner#1.49.0", awsjson10Protocol)
+	})
+	register("appstream", func() *Service {
+		return modeledService("appstream", "appstream", "api/appstream#1.77.0", rpcv2CBORProtocol)
+	})
+	register("arczonalshift", func() *Service {
+		return modeledService("arczonalshift", "arc-zonal-shift", "api/arczonalshift#1.35.1", restjson1Protocol)
+	})
+	register("backup", func() *Service {
+		return modeledService("backup", "backup", "api/backup#1.73.1", restjson1Protocol)
+	})
+	register("bcmdataexports", func() *Service {
+		return modeledService("bcmdataexports", "bcm-data-exports", "api/bcmdataexports#1.26.0", awsjson11Protocol)
+	})
+	register("bedrockagent", func() *Service {
+		return modeledService("bedrockagent", "bedrock", "api/bedrockagent#1.72.0", restjson1Protocol)
+	})
+	register("bedrockagentcorecontrol", func() *Service {
+		return modeledService("bedrockagentcorecontrol", "bedrock-agentcore", "api/bedrockagentcorecontrol#1.87.0", restjson1Protocol)
+	})
+	register("budgets", func() *Service {
+		return modeledService("budgets", "budgets", "api/budgets#1.55.0", awsjson11Protocol)
+	})
+	register("cleanrooms", func() *Service {
+		return modeledService("cleanrooms", "cleanrooms", "api/cleanrooms#1.62.0", restjson1Protocol)
+	})
+	register("cloudcontrol", func() *Service {
+		return modeledService("cloudcontrol", "cloudcontrolapi", "api/cloudcontrol#1.39.1", awsjson10Protocol)
+	})
+	register("cloudhsmv2", func() *Service {
+		return modeledService("cloudhsmv2", "cloudhsm", "api/cloudhsmv2#1.46.0", rpcv2CBORProtocol)
+	})
+	register("cloudtrail", func() *Service {
+		return modeledService("cloudtrail", "cloudtrail", "api/cloudtrail#1.66.1", awsjson11Protocol)
+	})
+	register("codeartifact", func() *Service {
+		return modeledService("codeartifact", "codeartifact", "api/codeartifact#1.49.0", restjson1Protocol)
+	})
+	register("codecommit", func() *Service {
+		return modeledService("codecommit", "codecommit", "api/codecommit#1.45.0", awsjson11Protocol)
+	})
+	register("codeconnections", func() *Service {
+		return modeledService("codeconnections", "codeconnections", "api/codeconnections#1.23.0", rpcv2CBORProtocol)
+	})
+	register("codegurureviewer", func() *Service {
+		return modeledService("codegurureviewer", "codeguru-reviewer", "api/codegurureviewer#1.44.0", restjson1Protocol)
+	})
+	register("codestarconnections", func() *Service {
+		return modeledService("codestarconnections", "codestar-connections", "api/codestarconnections#1.45.0", awsjson10Protocol)
+	})
+	register("cognitoidentity", func() *Service {
+		return modeledService("cognitoidentity", "cognito-identity", "api/cognitoidentity#1.43.0", awsjson11Protocol)
+	})
+	register("configservice", func() *Service {
+		return modeledService("configservice", "config", "api/configservice#1.77.1", awsjson11Protocol)
+	})
+	register("connect", func() *Service {
+		return modeledService("connect", "connect", "api/connect#1.222.0", restjson1Protocol)
+	})
+	register("costandusagereportservice", func() *Service {
+		return modeledService("costandusagereportservice", "cur", "api/costandusagereportservice#1.44.0", awsjson11Protocol)
+	})
+	register("costexplorer", func() *Service {
+		return modeledService("costexplorer", "ce", "api/costexplorer#1.77.0", awsjson11Protocol)
+	})
+	register("databasemigrationservice", func() *Service {
+		return modeledService("databasemigrationservice", "dms", "api/databasemigrationservice#1.76.1", awsjson11Protocol)
+	})
+	register("databrew", func() *Service {
+		return modeledService("databrew", "databrew", "api/databrew#1.51.0", restjson1Protocol)
+	})
+	register("datasync", func() *Service {
+		return modeledService("datasync", "datasync", "api/datasync#1.71.1", rpcv2CBORProtocol)
+	})
+	register("dax", func() *Service {
+		return modeledService("dax", "dax", "api/dax#1.39.0", awsjson11Protocol)
+	})
+	register("detective", func() *Service {
+		return modeledService("detective", "detective", "api/detective#1.48.0", restjson1Protocol)
+	})
+	register("directconnect", func() *Service {
+		return modeledService("directconnect", "directconnect", "api/directconnect#1.57.1", rpcv2CBORProtocol)
+	})
+	register("directoryservice", func() *Service {
+		return modeledService("directoryservice", "ds", "api/directoryservice#1.49.0", rpcv2CBORProtocol)
+	})
+	register("dlm", func() *Service {
+		return modeledService("dlm", "dlm", "api/dlm#1.47.1", restjson1Protocol)
+	})
+	register("docdb", func() *Service {
+		return modeledService("docdb", "rds", "api/docdb#1.60.1", awsqueryProtocol, modeledExtra{skip: map[string][]string{"CopyDBClusterSnapshot": []string{"SourceRegion"}, "CreateDBCluster": []string{"SourceRegion"}}})
+	})
+	register("dsql", func() *Service {
+		return modeledService("dsql", "dsql", "api/dsql#1.25.0", restjson1Protocol)
+	})
+	register("dynamodbstreams", func() *Service {
+		return modeledService("dynamodbstreams", "dynamodb", "api/dynamodbstreams#1.49.1", awsjson10Protocol)
+	})
+	register("ecrpublic", func() *Service {
+		return modeledService("ecrpublic", "ecr-public", "api/ecrpublic#1.49.0", awsjson11Protocol)
+	})
+	register("elasticbeanstalk", func() *Service {
+		return modeledService("elasticbeanstalk", "elasticbeanstalk", "api/elasticbeanstalk#1.46.0", awsqueryProtocol)
+	})
+	register("elasticloadbalancing", func() *Service {
+		return modeledService("elasticloadbalancing", "elasticloadbalancing", "api/elasticloadbalancing#1.43.1", awsqueryProtocol)
+	})
+	register("elasticsearchservice", func() *Service {
+		return modeledService("elasticsearchservice", "es", "api/elasticsearchservice#1.54.1", restjson1Protocol)
+	})
+	register("emrserverless", func() *Service {
+		return modeledService("emrserverless", "emr-serverless", "api/emrserverless#1.54.0", restjson1Protocol)
+	})
+	register("fis", func() *Service {
+		return modeledService("fis", "fis", "api/fis#1.47.0", restjson1Protocol)
+	})
+	register("forecast", func() *Service {
+		return modeledService("forecast", "forecast", "api/forecast#1.51.0", awsjson11Protocol)
+	})
+	register("fsx", func() *Service {
+		return modeledService("fsx", "fsx", "api/fsx#1.77.0", awsjson11Protocol)
+	})
+	register("globalaccelerator", func() *Service {
+		return modeledService("globalaccelerator", "globalaccelerator", "api/globalaccelerator#1.46.0", awsjson11Protocol)
+	})
+	register("grafana", func() *Service {
+		return modeledService("grafana", "grafana", "api/grafana#1.46.0", restjson1Protocol)
+	})
+	register("guardduty", func() *Service {
+		return modeledService("guardduty", "guardduty", "api/guardduty#1.103.0", restjson1Protocol)
+	})
+	register("identitystore", func() *Service {
+		return modeledService("identitystore", "identitystore", "api/identitystore#1.51.1", awsjson11Protocol)
+	})
+	register("inspector2", func() *Service {
+		return modeledService("inspector2", "inspector2", "api/inspector2#1.67.0", restjson1Protocol)
+	})
+	register("iotdataplane", func() *Service {
+		return modeledService("iotdataplane", "iotdata", "api/iotdataplane#1.43.0", restjson1Protocol)
+	})
+	register("iotwireless", func() *Service {
+		return modeledService("iotwireless", "iotwireless", "api/iotwireless#1.68.0", restjson1Protocol)
+	})
+	register("kafkaconnect", func() *Service {
+		return modeledService("kafkaconnect", "kafkaconnect", "api/kafkaconnect#1.43.0", restjson1Protocol)
+	})
+	register("kinesisanalytics", func() *Service {
+		return modeledService("kinesisanalytics", "kinesisanalytics", "api/kinesisanalytics#1.40.0", awsjson11Protocol)
+	})
+	register("kinesisanalyticsv2", func() *Service {
+		return modeledService("kinesisanalyticsv2", "kinesisanalytics", "api/kinesisanalyticsv2#1.49.0", awsjson11Protocol)
+	})
+	register("kinesisvideo", func() *Service {
+		return modeledService("kinesisvideo", "kinesisvideo", "api/kinesisvideo#1.44.0", restjson1Protocol)
+	})
+	register("lakeformation", func() *Service {
+		return modeledService("lakeformation", "lakeformation", "api/lakeformation#1.61.0", restjson1Protocol)
+	})
+	register("lambdaweb", func() *Service {
+		return modeledService("lambdaweb", "lambda", "api/lambdaweb#1.3.1", restjson1Protocol)
+	})
+	register("lightsail", func() *Service {
+		return modeledService("lightsail", "lightsail", "api/lightsail#1.73.0", awsjson11Protocol)
+	})
+	register("macie2", func() *Service {
+		return modeledService("macie2", "macie2", "api/macie2#1.61.0", restjson1Protocol)
+	})
+	register("managedblockchain", func() *Service {
+		return modeledService("managedblockchain", "managedblockchain", "api/managedblockchain#1.41.0", restjson1Protocol)
+	})
+	register("marketplaceentitlementservice", func() *Service {
+		return modeledService("marketplaceentitlementservice", "aws-marketplace", "api/marketplaceentitlementservice#1.47.0", rpcv2CBORProtocol)
+	})
+	register("marketplacemetering", func() *Service {
+		return modeledService("marketplacemetering", "aws-marketplace", "api/marketplacemetering#1.48.0", awsjson11Protocol)
+	})
+	register("mediaconvert", func() *Service {
+		return modeledService("mediaconvert", "mediaconvert", "api/mediaconvert#1.110.0", restjson1Protocol)
+	})
+	register("medialive", func() *Service {
+		return modeledService("medialive", "medialive", "api/medialive#1.120.0", restjson1Protocol)
+	})
+	register("mediapackage", func() *Service {
+		return modeledService("mediapackage", "mediapackage", "api/mediapackage#1.49.0", restjson1Protocol)
+	})
+	register("mediastore", func() *Service {
+		return modeledService("mediastore", "mediastore", "api/mediastore#1.39.0", awsjson11Protocol)
+	})
+	register("mediatailor", func() *Service {
+		return modeledService("mediatailor", "mediatailor", "api/mediatailor#1.75.0", restjson1Protocol)
+	})
+	register("memorydb", func() *Service {
+		return modeledService("memorydb", "memorydb", "api/memorydb#1.44.0", rpcv2CBORProtocol)
+	})
+	register("mgn", func() *Service {
+		return modeledService("mgn", "mgn", "api/mgn#1.60.0", restjson1Protocol)
+	})
+	register("mwaa", func() *Service {
+		return modeledService("mwaa", "airflow", "api/mwaa#1.51.0", restjson1Protocol)
+	})
+	register("neptune", func() *Service {
+		return modeledService("neptune", "rds", "api/neptune#1.56.1", awsqueryProtocol, modeledExtra{skip: map[string][]string{"CopyDBClusterSnapshot": []string{"SourceRegion"}, "CreateDBCluster": []string{"SourceRegion"}}})
+	})
+	register("networkfirewall", func() *Service {
+		return modeledService("networkfirewall", "network-firewall", "api/networkfirewall#1.83.0", rpcv2CBORProtocol)
+	})
+	register("networkmanager", func() *Service {
+		return modeledService("networkmanager", "networkmanager", "api/networkmanager#1.56.0", restjson1Protocol)
+	})
+	register("networkmonitor", func() *Service {
+		return modeledService("networkmonitor", "networkmonitor", "api/networkmonitor#1.23.0", restjson1Protocol)
+	})
+	register("oam", func() *Service {
+		return modeledService("oam", "oam", "api/oam#1.33.1", restjson1Protocol)
+	})
+	register("omics", func() *Service {
+		return modeledService("omics", "omics", "api/omics#1.62.0", restjson1Protocol)
+	})
+	register("outposts", func() *Service {
+		return modeledService("outposts", "outposts", "api/outposts#1.75.0", restjson1Protocol)
+	})
+	register("personalize", func() *Service {
+		return modeledService("personalize", "personalize", "api/personalize#1.57.0", awsjson11Protocol)
+	})
+	register("personalizeruntime", func() *Service {
+		return modeledService("personalizeruntime", "personalize", "api/personalizeruntime#1.43.0", restjson1Protocol)
+	})
+	register("pinpoint", func() *Service {
+		return modeledService("pinpoint", "mobiletargeting", "api/pinpoint#1.49.0", restjson1Protocol)
+	})
+	register("polly", func() *Service {
+		return modeledService("polly", "polly", "api/polly#1.70.0", restjson1Protocol)
+	})
+	register("pricing", func() *Service {
+		return modeledService("pricing", "pricing", "api/pricing#1.52.0", awsjson11Protocol)
+	})
+	register("quicksight", func() *Service {
+		return modeledService("quicksight", "quicksight", "api/quicksight#1.143.0", restjson1Protocol)
+	})
+	register("ram", func() *Service {
+		return modeledService("ram", "ram", "api/ram#1.47.1", restjson1Protocol)
+	})
+	register("rdsdata", func() *Service {
+		return modeledService("rdsdata", "rds-data", "api/rdsdata#1.42.0", restjson1Protocol)
+	})
+	register("redshiftserverless", func() *Service {
+		return modeledService("redshiftserverless", "redshift-serverless", "api/redshiftserverless#1.49.1", awsjson11Protocol)
+	})
+	register("resiliencehub", func() *Service {
+		return modeledService("resiliencehub", "resiliencehub", "api/resiliencehub#1.45.0", restjson1Protocol)
+	})
+	register("resourceexplorer2", func() *Service {
+		return modeledService("resourceexplorer2", "resource-explorer-2", "api/resourceexplorer2#1.34.1", restjson1Protocol)
+	})
+	register("resourcegroups", func() *Service {
+		return modeledService("resourcegroups", "resource-groups", "api/resourcegroups#1.43.1", restjson1Protocol)
+	})
+	register("resourcegroupstaggingapi", func() *Service {
+		return modeledService("resourcegroupstaggingapi", "tagging", "api/resourcegroupstaggingapi#1.43.1", rpcv2CBORProtocol)
+	})
+	register("rolesanywhere", func() *Service {
+		return modeledService("rolesanywhere", "rolesanywhere", "api/rolesanywhere#1.36.0", restjson1Protocol)
+	})
+	register("route53recoverycluster", func() *Service {
+		return modeledService("route53recoverycluster", "route53-recovery-cluster", "api/route53recoverycluster#1.39.0", awsjson10Protocol)
+	})
+	register("route53recoverycontrolconfig", func() *Service {
+		return modeledService("route53recoverycontrolconfig", "route53-recovery-control-config", "api/route53recoverycontrolconfig#1.42.0", restjson1Protocol)
+	})
+	register("route53recoveryreadiness", func() *Service {
+		return modeledService("route53recoveryreadiness", "route53-recovery-readiness", "api/route53recoveryreadiness#1.36.0", restjson1Protocol)
+	})
+	register("route53resolver", func() *Service {
+		return modeledService("route53resolver", "route53resolver", "api/route53resolver#1.56.1", awsjson11Protocol)
+	})
+	register("rum", func() *Service {
+		return modeledService("rum", "rum", "api/rum#1.41.0", restjson1Protocol)
+	})
+	register("s3files", func() *Service {
+		return modeledService("s3files", "s3files", "api/s3files#1.12.0", restjson1Protocol)
+	})
+	register("s3vectors", func() *Service {
+		return modeledService("s3vectors", "s3vectors", "api/s3vectors#1.20.0", restjson1Protocol)
+	})
+	register("sagemakerruntime", func() *Service {
+		return modeledService("sagemakerruntime", "sagemaker", "api/sagemakerruntime#1.51.0", restjson1Protocol)
+	})
+	register("securityhub", func() *Service {
+		return modeledService("securityhub", "securityhub", "api/securityhub#1.89.0", restjson1Protocol)
+	})
+	register("serverlessapplicationrepository", func() *Service {
+		return modeledService("serverlessapplicationrepository", "serverlessrepo", "api/serverlessapplicationrepository#1.40.0", restjson1Protocol)
+	})
+	register("servicecatalog", func() *Service {
+		return modeledService("servicecatalog", "servicecatalog", "api/servicecatalog#1.51.0", rpcv2CBORProtocol)
+	})
+	register("servicediscovery", func() *Service {
+		return modeledService("servicediscovery", "servicediscovery", "api/servicediscovery#1.51.1", rpcv2CBORProtocol)
+	})
+	register("servicequotas", func() *Service {
+		return modeledService("servicequotas", "servicequotas", "api/servicequotas#1.44.1", awsjson11Protocol)
+	})
+	register("shield", func() *Service {
+		return modeledService("shield", "shield", "api/shield#1.45.0", rpcv2CBORProtocol)
+	})
+	register("signin", func() *Service {
+		return modeledService("signin", "signin", "api/signin#1.15.0", restjson1Protocol)
+	})
+	register("sso", func() *Service {
+		return modeledService("sso", "awsssoportal", "api/sso#1.40.0", restjson1Protocol)
+	})
+	register("ssoadmin", func() *Service {
+		return modeledService("ssoadmin", "sso", "api/ssoadmin#1.54.0", awsjson11Protocol)
+	})
+	register("ssooidc", func() *Service {
+		return modeledService("ssooidc", "sso-oauth", "api/ssooidc#1.45.0", restjson1Protocol)
+	})
+	register("support", func() *Service {
+		return modeledService("support", "support", "api/support#1.44.0", awsjson11Protocol)
+	})
+	register("swf", func() *Service {
+		return modeledService("swf", "swf", "api/swf#1.45.1", awsjson10Protocol)
+	})
+	register("timestreaminfluxdb", func() *Service {
+		return modeledService("timestreaminfluxdb", "timestream-influxdb", "api/timestreaminfluxdb#1.34.0", awsjson10Protocol)
+	})
+	register("transfer", func() *Service {
+		return modeledService("transfer", "transfer", "api/transfer#1.87.0", awsjson11Protocol)
+	})
+	register("verifiedpermissions", func() *Service {
+		return modeledService("verifiedpermissions", "verifiedpermissions", "api/verifiedpermissions#1.45.0", awsjson10Protocol)
+	})
+	register("vpclattice", func() *Service {
+		return modeledService("vpclattice", "vpc-lattice", "api/vpclattice#1.35.0", restjson1Protocol)
+	})
+	register("waf", func() *Service {
+		return modeledService("waf", "waf", "api/waf#1.41.0", awsjson11Protocol)
+	})
+	register("wafv2", func() *Service {
+		return modeledService("wafv2", "wafv2", "api/wafv2#1.90.0", awsjson11Protocol)
+	})
+	register("workmail", func() *Service {
+		return modeledService("workmail", "workmail", "api/workmail#1.46.0", awsjson11Protocol)
+	})
+	register("workspaces", func() *Service {
+		return modeledService("workspaces", "workspaces", "api/workspaces#1.89.0", rpcv2CBORProtocol)
+	})
+	register("xray", func() *Service {
+		return modeledService("xray", "xray", "api/xray#1.47.1", restjson1Protocol)
+	})
 	register("route53", func() *Service {
 		return legacyService("route53", "route53", "api/route53#1.74.0", restxmlProtocol)
+	})
+	register("opsworks", func() *Service {
+		return legacyService("opsworks", "opsworks", "api/opsworks#1.31.0", awsjson11Protocol)
 	})
 }

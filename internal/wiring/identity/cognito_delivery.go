@@ -161,6 +161,24 @@ func (e cognitoKMSDataKeys) GenerateDataKey(
 	return &cognitoidpbackend.DataKey{KeyARN: out.KeyID, Plaintext: out.Plaintext, Ciphertext: out.CiphertextBlob}, nil
 }
 
+// cognitoKMSKeyState reports whether a customer managed key is enabled in the KMS emulator.
+type cognitoKMSKeyState struct{ kms kmsbackend.StorageBackend }
+
+var errCognitoKeyNotEnabled = errors.New("key is not enabled")
+
+func (e cognitoKMSKeyState) KeyUsable(ctx context.Context, keyARN string) error {
+	out, err := e.kms.DescribeKey(ctx, &kmsbackend.DescribeKeyInput{KeyID: keyARN})
+	if err != nil {
+		return fmt.Errorf("kms describe key: %w", err)
+	}
+
+	if out.KeyMetadata.KeyState != kmsbackend.KeyStateEnabled {
+		return fmt.Errorf("%w: %s", errCognitoKeyNotEnabled, out.KeyMetadata.KeyState)
+	}
+
+	return nil
+}
+
 // wireCognitoCodeEncryption lets CustomEmailSender/CustomSMSSender triggers receive KMS-encrypted codes.
 func wireCognitoCodeEncryption(cognitoReg, kmsReg service.Registerable) {
 	cognitoH, ok := cognitoReg.(*cognitoidpbackend.Handler)
@@ -171,4 +189,5 @@ func wireCognitoCodeEncryption(cognitoReg, kmsReg service.Registerable) {
 	}
 
 	cognitoH.Backend.SetDataKeyGenerator(cognitoKMSDataKeys{kms: kmsH.Backend})
+	cognitoH.Backend.SetKeyStateChecker(cognitoKMSKeyState{kms: kmsH.Backend})
 }

@@ -12,33 +12,32 @@ import (
 	"github.com/blackbirdworks/gopherstack/pkgs/jsonx"
 )
 
-//go:embed cfn_resource_services.json
-var cfnResourceServicesJSON []byte
+//go:embed cfn_resource_types.json
+var cfnResourceTypesJSON []byte
 
-//nolint:gochecknoglobals // lazily populated cache of the embedded service list
+//nolint:gochecknoglobals // lazily populated cache of the embedded type list
 var (
-	cfnResourceServices     map[string]struct{}
-	cfnResourceServicesOnce sync.Once
+	cfnResourceTypes     map[string]struct{}
+	cfnResourceTypesOnce sync.Once
 )
 
-func knownResourceServices() map[string]struct{} {
-	cfnResourceServicesOnce.Do(func() {
+func knownResourceTypes() map[string]struct{} {
+	cfnResourceTypesOnce.Do(func() {
 		var raw []string
-		if err := json.Unmarshal(cfnResourceServicesJSON, &raw, jsonx.V1()); err != nil {
-			panic("cloudformation: invalid embedded cfn_resource_services.json: " + err.Error())
+		if err := json.Unmarshal(cfnResourceTypesJSON, &raw, jsonx.V1()); err != nil {
+			panic("cloudformation: invalid embedded cfn_resource_types.json: " + err.Error())
 		}
 
-		cfnResourceServices = make(map[string]struct{}, len(raw))
-		for _, svc := range raw {
-			cfnResourceServices[svc] = struct{}{}
+		cfnResourceTypes = make(map[string]struct{}, len(raw))
+		for _, t := range raw {
+			cfnResourceTypes[t] = struct{}{}
 		}
 	})
 
-	return cfnResourceServices
+	return cfnResourceTypes
 }
 
 const (
-	typeSegments   = 3
 	moduleSuffix   = "::MODULE"
 	customPrefix   = "Custom::"
 	alexaPrefix    = "Alexa::"
@@ -63,18 +62,15 @@ func resourceTypeRecognized(typeName string, registered typeKnown) bool {
 		return true
 	}
 
-	if parts := strings.Split(typeName, "::"); len(parts) >= typeSegments && parts[0] == "AWS" {
-		if _, ok := knownResourceServices()[parts[1]]; ok {
-			return true
-		}
+	if _, ok := knownResourceTypes()[typeName]; ok {
+		return true
 	}
 
 	return registered != nil && registered(typeName)
 }
 
 // unrecognizedResourceTypesErr mirrors "Template format error: Unrecognized
-// resource types: [X]". An AWS:: type is recognised by its service namespace,
-// so an unmodelled resource of a known service is accepted, not rejected.
+// resource types: [X]". An AWS:: type must be in the generated list of registry and legacy-spec types.
 func unrecognizedResourceTypesErr(tmpl *Template, registered typeKnown) error {
 	set := map[string]struct{}{}
 

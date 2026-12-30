@@ -3,6 +3,7 @@ package lambda
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -139,4 +140,151 @@ func TestExtensionStartLoopTagsExtensionOutput(t *testing.T) {
 	}
 
 	assert.ElementsMatch(t, want, lines)
+}
+
+type shelllessRuntime struct {
+	container.Runtime
+
+	listErr error
+	started chan string
+	out     map[string]string
+	files   []container.FileEntry
+}
+
+func (s *shelllessRuntime) Exec(context.Context, string, []string) (container.ExecResult, error) {
+	return container.ExecResult{ExitCode: 127}, nil
+}
+
+func (s *shelllessRuntime) ListDir(context.Context, string, string) ([]container.FileEntry, error) {
+	return s.files, s.listErr
+}
+
+func (s *shelllessRuntime) ExecStream(_ context.Context, _ string, cmd []string, out io.Writer) (int, error) {
+	_, _ = io.WriteString(out, s.out[cmd[0]])
+	s.started <- cmd[0]
+
+	return 0, nil
+}
+
+func TestStartImageExtensionsWithoutShell(t *testing.T) {
+	t.Parallel()
+
+	exe := func(name string) container.FileEntry { return container.FileEntry{Name: name, Mode: 0o755} }
+
+	tests := []struct {
+		listErr   error
+		name      string
+		files     []container.FileEntry
+		wantRun   []string
+		wantLines []string
+		wantKnown bool
+	}{
+		{
+			name:      "executables only",
+			files:     []container.FileEntry{exe("alpha"), {Name: "readme", Mode: 0o644}},
+			wantRun:   []string{"/opt/extensions/alpha"},
+			wantLines: []string{"hello", "partial"},
+			wantKnown: true,
+		},
+		{name: "no extensions dir", listErr: container.ErrPathNotFound, wantKnown: true},
+		{name: "listing unsupported", listErr: container.ErrDirListUnsupported},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rt := &shelllessRuntime{
+				listErr: tt.listErr, files: tt.files, started: make(chan string, 4),
+				out: map[string]string{"/opt/extensions/alpha": "hello\npartial"},
+			}
+			b := &InMemoryBackend{docker: rt}
+			srv := newRuntimeServer(0)
+
+			t.Cleanup(func() { srv.stop(context.Background()) })
+
+			lines := make(chan []byte, 8)
+			srv.tel.mu.Lock("test")
+			srv.tel.subs = map[string]*subscriber{"x": {
+				in: lines, sub: subscription{api: apiTelemetry, types: map[string]bool{typeExtension: true}},
+			}}
+			srv.tel.mu.Unlock()
+
+			t.Cleanup(func() {
+				srv.tel.mu.Lock("test")
+				srv.tel.subs = nil
+				srv.tel.mu.Unlock()
+			})
+
+			srv.exts.holdInit()
+			b.startImageExtensions(t.Context(), srv, "cid")
+
+			var ran []string
+			for range tt.wantRun {
+				ran = append(ran, <-rt.started)
+			}
+
+			assert.Equal(t, tt.wantRun, ran)
+
+			srv.exts.mu.RLock("test")
+			known, holding := srv.exts.externalKnown, srv.exts.holding
+			srv.exts.mu.RUnlock()
+
+			assert.Equal(t, tt.wantKnown, known)
+			assert.False(t, holding)
+
+			for _, want := range tt.wantLines {
+				assert.Contains(t, string(<-lines), want)
+			}
+		})
+	}
+}
+
+type blockingRuntime struct {
+	container.Runtime
+
+	started chan struct{}
+	ended   chan error
+	files   []container.FileEntry
+}
+
+func (s *blockingRuntime) Exec(context.Context, string, []string) (container.ExecResult, error) {
+	return container.ExecResult{ExitCode: 127}, nil
+}
+
+func (s *blockingRuntime) ListDir(context.Context, string, string) ([]container.FileEntry, error) {
+	return s.files, nil
+}
+
+func (s *blockingRuntime) ExecStream(ctx context.Context, _ string, _ []string, _ io.Writer) (int, error) {
+	s.started <- struct{}{}
+	<-ctx.Done()
+	s.ended <- ctx.Err()
+
+	return 0, ctx.Err()
+}
+
+func TestDirectExtensionsEndWithTheRuntime(t *testing.T) {
+	t.Parallel()
+
+	rt := &blockingRuntime{
+		files:   []container.FileEntry{{Name: "alpha", Mode: 0o755}},
+		started: make(chan struct{}, 1), ended: make(chan error, 1),
+	}
+	b := &InMemoryBackend{docker: rt}
+	srv := newRuntimeServer(0)
+
+	srv.exts.holdInit()
+	b.startImageExtensions(t.Context(), srv, "cid")
+	<-rt.started
+
+	select {
+	case <-rt.ended:
+		t.Fatal("extension stream ended before the runtime stopped")
+	default:
+	}
+
+	srv.stop(context.Background())
+
+	require.ErrorIs(t, <-rt.ended, context.Canceled)
 }

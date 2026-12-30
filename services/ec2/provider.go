@@ -82,6 +82,7 @@ func (p *Provider) Init(ctx *service.AppContext) (service.Registerable, error) {
 	handler := NewHandler(backend)
 	handler.AccountID = accountID
 	handler.Region = region
+	handler.SetStrictImageIDs(settings.StrictImageIDs)
 
 	handler.WithJanitor(
 		settings.JanitorInterval,

@@ -757,6 +757,7 @@ func (b *InMemoryBackend) signOutUserLocked(userPoolID, username string) {
 	b.deleteRefreshTokensForUserLocked(userPoolID, username)
 
 	key := userPoolID + ":" + username
+	b.tokenSeq++
 	b.tokenRevokedBeforeSeq[key] = b.tokenSeq
 	b.tokenRevokedBefore[key] = time.Now().UTC()
 	b.dropHostedSessionsLocked(userPoolID, username)
@@ -773,12 +774,7 @@ func (b *InMemoryBackend) GlobalSignOut(accessToken string) error {
 		return err
 	}
 
-	b.deleteRefreshTokensForUserLocked(user.UserPoolID, user.Username)
-
-	key := user.UserPoolID + ":" + user.Username
-	b.tokenRevokedBeforeSeq[key] = b.tokenSeq
-	b.tokenRevokedBefore[key] = time.Now().UTC()
-	b.dropHostedSessionsLocked(user.UserPoolID, user.Username)
+	b.signOutUserLocked(user.UserPoolID, user.Username)
 
 	return nil
 }

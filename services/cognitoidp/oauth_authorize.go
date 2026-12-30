@@ -154,7 +154,7 @@ func (f *authorizeFailure) respond(c *echo.Context) error {
 // validateAuthorize applies the authorize-endpoint rules to q. hostPool, when non-empty, is the pool
 // owning the request's domain host and the client must belong to it.
 func (h *Handler) validateAuthorize(q url.Values, hostPool string) (*authorizeRequest, *authorizeFailure) {
-	client, ok := h.Backend.oauthClient(q.Get("client_id"))
+	client, ok := h.Backend.oauthClient(q.Get("client_id"), hostPool)
 	if !ok || (hostPool != "" && client.UserPoolID != hostPool) {
 		return nil, &authorizeFailure{code: errInvalidRequest, desc: "client_id not found"}
 	}
@@ -504,8 +504,10 @@ func (h *Handler) completeLogin(c *echo.Context, req *authorizeRequest, username
 func (h *Handler) handleHostedLogout(c *echo.Context) error {
 	q := c.Request().URL.Query()
 
-	client, ok := h.Backend.oauthClient(q.Get("client_id"))
-	if hp := h.hostPool(c); !ok || (hp != "" && client.UserPoolID != hp) {
+	hp := h.hostPool(c)
+
+	client, ok := h.Backend.oauthClient(q.Get("client_id"), hp)
+	if !ok || (hp != "" && client.UserPoolID != hp) {
 		return renderErrorPage(c, http.StatusBadRequest, errInvalidRequest, "client_id not found")
 	}
 

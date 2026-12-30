@@ -57,7 +57,8 @@ func newWorkloadWorld(t *testing.T) *workloadWorld {
 
 	ca, err := w.pca.CreateCertificateAuthority(t.Context(), "ROOT", acmpcabackend.CertificateAuthorityConfiguration{
 		Subject: acmpcabackend.CertificateAuthoritySubject{CommonName: "workload root"},
-	})
+	}, acmpcabackend.WithCreateCAUsageMode("SERVICE_AFFILIATED"),
+		acmpcabackend.WithCreateCAServiceAffiliation("IAM_WORKLOAD_IDENTITY"))
 	require.NoError(t, err)
 
 	w.caARN = ca.ARN

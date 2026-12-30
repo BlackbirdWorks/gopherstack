@@ -48,7 +48,12 @@ type authCodeEntry struct {
 	Scopes        []string
 }
 
-func (b *InMemoryBackend) oauthClient(clientID string) (*UserPoolClient, bool) {
+// oauthClient resolves an app client id; a URL client id resolves through the CIMD policies of poolID when set.
+func (b *InMemoryBackend) oauthClient(clientID, poolID string) (*UserPoolClient, bool) {
+	if strings.HasPrefix(clientID, "https://") {
+		return b.cimdClient(clientID, poolID)
+	}
+
 	b.mu.RLock("OAuthClient")
 	defer b.mu.RUnlock()
 

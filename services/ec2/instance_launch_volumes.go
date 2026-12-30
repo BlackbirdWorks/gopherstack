@@ -70,6 +70,7 @@ func (b *InMemoryBackend) AttachLaunchVolumes(
 
 		vol := &Volume{
 			ID:         newVolumeID(),
+			OwnerID:    inst.OwnerID,
 			AZ:         az,
 			VolumeType: volType,
 			Size:       size,

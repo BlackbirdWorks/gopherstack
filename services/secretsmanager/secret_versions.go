@@ -56,7 +56,7 @@ func (b *InMemoryBackend) GetSecretValue(
 		return nil, fmt.Errorf("%w: SecretId is required", ErrInvalidParameter)
 	}
 
-	region := getRegion(ctx, b.region)
+	region := b.scopeForID(ctx, input.SecretID)
 
 	b.mu.Lock("GetSecretValue")
 	defer b.mu.Unlock()
@@ -159,7 +159,7 @@ func (b *InMemoryBackend) PutSecretValue(
 		return nil, err
 	}
 
-	region := getRegion(ctx, b.region)
+	region := b.scopeForID(ctx, input.SecretID)
 
 	b.mu.Lock("PutSecretValue")
 	defer b.mu.Unlock()
@@ -333,7 +333,7 @@ func (b *InMemoryBackend) ListSecretVersionIDs(
 		return nil, err
 	}
 
-	region := getRegion(ctx, b.region)
+	region := b.scopeForID(ctx, input.SecretID)
 
 	b.mu.RLock("ListSecretVersionIDs")
 	defer b.mu.RUnlock()
@@ -430,7 +430,7 @@ func (b *InMemoryBackend) BatchGetSecretValue(
 		)
 	}
 
-	region := getRegion(ctx, b.region)
+	region := b.scopeFor(ctx)
 
 	b.mu.Lock("BatchGetSecretValue")
 	defer b.mu.Unlock()
@@ -623,7 +623,7 @@ func (b *InMemoryBackend) UpdateSecretVersionStage(
 	ctx context.Context,
 	input *UpdateSecretVersionStageInput,
 ) (*UpdateSecretVersionStageOutput, error) {
-	region := getRegion(ctx, b.region)
+	region := b.scopeForID(ctx, input.SecretID)
 
 	b.mu.Lock("UpdateSecretVersionStage")
 	defer b.mu.Unlock()

@@ -18,10 +18,10 @@ const modelsDir = "services/stepfunctions/sdkwire/models"
 // they are served from an embedded copy of the schema graph instead of
 // linking the package and running its init functions.
 func modeledServices() map[string]bool {
-	keys := []string{
+	keys := append([]string{
 		"apigatewayv2", "appconfig", "athena", "batch", "bedrockruntime", "comprehend", "emr", "firehose",
 		"kafka", "mq", "opensearch", "organizations", "pipes", "sagemaker", "sesv2", "textract", "translate",
-	}
+	}, extraServiceKeys()...)
 	m := make(map[string]bool, len(keys))
 
 	for _, k := range keys {
@@ -34,7 +34,9 @@ func modeledServices() map[string]bool {
 // modeledProtocols maps the SDK's protocol constructor to the sdkwire helper.
 func modeledProtocols() map[string]string {
 	return map[string]string{
+		"awsjson.New10": "awsjson10Protocol",
 		"awsjson.New11": "awsjson11Protocol",
+		"awsquery.New":  "awsqueryProtocol",
 		"restjson1.New": "restjson1Protocol",
 		"rpcv2.NewCBOR": "rpcv2CBORProtocol",
 	}
@@ -198,19 +200,45 @@ func modeledLines(svcs []svc) string {
 			fatalf("%s: no modeled protocol for %s.%s", s.key, s.protoAlias, s.protoCtor)
 		}
 
-		for _, o := range s.ops {
-			if len(o.skip) > 0 {
-				fatalf("%s: modeled services cannot skip unserialized members (%s %v)", s.key, o.name, o.skip)
-			}
-		}
-
-		if s.acceptJSON {
-			fatalf("%s: modeled services do not send an Accept header", s.key)
-		}
-
-		fmt.Fprintf(&b, "\tregister(%q, func() *Service {\n\t\treturn modeledService(%q, %q, %q, %s)\n\t})\n",
-			s.key, s.key, s.signing, "api/"+s.key+"#"+strings.TrimPrefix(s.version, "v"), proto)
+		fmt.Fprintf(&b, "\tregister(%q, func() *Service {\n\t\treturn modeledService(%q, %q, %q, %s%s)\n\t})\n",
+			s.key, s.key, s.signing, "api/"+s.key+"#"+strings.TrimPrefix(s.version, "v"), proto, modeledExtraArg(s))
 	}
+
+	return b.String()
+}
+
+// modeledExtraArg renders the modeledExtra argument for a service that has unserialized members or sends an
+// Accept header.
+func modeledExtraArg(s svc) string {
+	var skips []string
+
+	for _, o := range s.ops {
+		if len(o.skip) > 0 {
+			skips = append(skips, fmt.Sprintf("%q: %#v", o.name, o.skip))
+		}
+	}
+
+	if len(skips) == 0 && !s.acceptJSON {
+		return ""
+	}
+
+	var b strings.Builder
+
+	b.WriteString(", modeledExtra{")
+
+	if len(skips) > 0 {
+		b.WriteString("skip: map[string][]string{" + strings.Join(skips, ", ") + "}")
+	}
+
+	if s.acceptJSON {
+		if len(skips) > 0 {
+			b.WriteString(", ")
+		}
+
+		b.WriteString("acceptJSON: true")
+	}
+
+	b.WriteString("}")
 
 	return b.String()
 }

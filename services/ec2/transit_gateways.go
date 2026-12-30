@@ -435,6 +435,8 @@ func (b *InMemoryBackend) DescribeTransitGatewayAttachments(ids []string) []*Tra
 		})
 	}
 
+	out = append(out, b.sseAttachmentSummariesLocked(filter)...)
+
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].TransitGatewayAttachmentID < out[j].TransitGatewayAttachmentID
 	})

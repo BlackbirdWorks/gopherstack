@@ -1,6 +1,7 @@
 package ec2
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -330,10 +331,7 @@ func (s *VirtualEdgeAllowedAdvertisementSpec) validate() (netip.Prefix, error) {
 	var zero netip.Prefix
 
 	if s.Ipv4NetmaskLength != 0 || s.Ipv6NetmaskLength != 0 {
-		return zero, fmt.Errorf(
-			"%w: Amazon-allocated CIDR blocks are not available, specify IpamPoolId and a CIDR block",
-			ErrInvalidParameter,
-		)
+		return zero, s.validateNetmask()
 	}
 
 	if s.IpamPoolID == "" {
@@ -363,6 +361,139 @@ func (s *VirtualEdgeAllowedAdvertisementSpec) validate() (netip.Prefix, error) {
 	}
 
 	return parseAdvertisementPrefix("Ipv6CidrBlock", s.Ipv6CidrBlock, true, vengAdvMaxLenV6)
+}
+
+func (s *VirtualEdgeAllowedAdvertisementSpec) validateNetmask() error {
+	if s.IpamPoolID != "" || s.Ipv4CidrBlock != "" || s.Ipv6CidrBlock != "" {
+		return fmt.Errorf("%w: a netmask length can't be combined with IpamPoolId or a CIDR block", ErrInvalidParameter)
+	}
+
+	if s.Ipv4NetmaskLength != 0 && s.Ipv6NetmaskLength != 0 {
+		return fmt.Errorf("%w: specify exactly one of Ipv4NetmaskLength or Ipv6NetmaskLength", ErrInvalidParameter)
+	}
+
+	if s.Ipv4NetmaskLength != 0 && (s.Ipv4NetmaskLength < vengNetmaskMinV4 || s.Ipv4NetmaskLength > vengNetmaskMaxV4) {
+		return fmt.Errorf("%w: Ipv4NetmaskLength must be from %d to %d",
+			ErrInvalidParameter, vengNetmaskMinV4, vengNetmaskMaxV4)
+	}
+
+	if s.Ipv6NetmaskLength != 0 && (s.Ipv6NetmaskLength < vengNetmaskMinV6 || s.Ipv6NetmaskLength > vengNetmaskMaxV6) {
+		return fmt.Errorf("%w: Ipv6NetmaskLength must be from %d to %d",
+			ErrInvalidParameter, vengNetmaskMinV6, vengNetmaskMaxV6)
+	}
+
+	if len(s.Types) > 1 || (len(s.Types) == 1 && s.Types[0] != vengScopeInternet) {
+		return fmt.Errorf("%w: with a netmask length the only supported type is internet", ErrInvalidParameter)
+	}
+
+	return nil
+}
+
+const (
+	vengIPv4Bits     = 32
+	vengIPv6HighBits = 64
+	vengNetmaskMinV4 = 28
+	vengNetmaskMaxV4 = 30
+	vengNetmaskMinV6 = 52
+	vengNetmaskMaxV6 = 64
+	vengAllocPoolV4  = "198.18.0.0/15"
+	vengAllocPoolV6  = "2001:db8::/32"
+)
+
+// nthPrefix returns the nth /bits sub-block of base; ok is false past the end of base.
+func nthPrefix(base netip.Prefix, bits int, n uint64) (netip.Prefix, bool) {
+	if bits < base.Bits() || bits-base.Bits() >= 63 || n >= uint64(1)<<(bits-base.Bits()) {
+		return netip.Prefix{}, false
+	}
+
+	if base.Addr().Is4() {
+		a := base.Addr().As4()
+		offset := uint32(n << (vengIPv4Bits - bits)) //nolint:gosec // n is bounded by the check above
+		v := binary.BigEndian.Uint32(a[:]) + offset
+
+		binary.BigEndian.PutUint32(a[:], v)
+
+		return netip.PrefixFrom(netip.AddrFrom4(a), bits), true
+	}
+
+	a := base.Addr().As16()
+	hi := binary.BigEndian.Uint64(a[:8]) + n<<(vengIPv6HighBits-bits)
+
+	binary.BigEndian.PutUint64(a[:8], hi)
+
+	return netip.PrefixFrom(netip.AddrFrom16(a), bits), true
+}
+
+func (b *InMemoryBackend) allocateAdvertisementLocked(spec VirtualEdgeAllowedAdvertisementSpec) (netip.Prefix, error) {
+	base, bits := netip.MustParsePrefix(vengAllocPoolV4), int(spec.Ipv4NetmaskLength)
+	if spec.Ipv6NetmaskLength != 0 {
+		base, bits = netip.MustParsePrefix(vengAllocPoolV6), int(spec.Ipv6NetmaskLength)
+	}
+
+	advs := b.virtualEdgeAllowedAdvertisements.All()
+	occupied := make([]netip.Prefix, 0, len(advs))
+
+	for _, other := range advs {
+		occupied = append(occupied, prefixOf(other))
+	}
+
+	cand, ok := firstFreePrefix(base, bits, occupied)
+	if !ok {
+		return netip.Prefix{}, fmt.Errorf(
+			"%w: no Amazon-owned CIDR block of that size is available",
+			ErrInvalidParameter,
+		)
+	}
+
+	return cand, nil
+}
+
+// firstFreePrefix returns the first /bits block of base that overlaps none of occupied, skipping each
+// overlapping range in one step.
+func firstFreePrefix(base netip.Prefix, bits int, occupied []netip.Prefix) (netip.Prefix, bool) {
+	for n := uint64(0); ; {
+		cand, ok := nthPrefix(base, bits, n)
+		if !ok {
+			return netip.Prefix{}, false
+		}
+
+		next, blocked := n+1, false
+
+		for _, other := range occupied {
+			if !other.Overlaps(cand) {
+				continue
+			}
+
+			blocked = true
+
+			if other.Bits() < bits {
+				next = max(next, firstIndexPast(base, bits, other))
+			}
+		}
+
+		if !blocked {
+			return cand, true
+		}
+
+		n = next
+	}
+}
+
+// firstIndexPast returns the index of the first /bits block of base that starts after the end of other.
+func firstIndexPast(base netip.Prefix, bits int, other netip.Prefix) uint64 {
+	if base.Addr().Is4() {
+		a, o := base.Addr().As4(), other.Masked().Addr().As4()
+		span := uint32(1)<<(vengIPv4Bits-other.Bits()) - 1
+		last := binary.BigEndian.Uint32(o[:]) + span
+
+		return uint64((last-binary.BigEndian.Uint32(a[:]))>>(vengIPv4Bits-bits)) + 1
+	}
+
+	a, o := base.Addr().As16(), other.Masked().Addr().As16()
+	span := uint64(1)<<(vengIPv6HighBits-other.Bits()) - 1
+	last := binary.BigEndian.Uint64(o[:8]) + span
+
+	return (last-binary.BigEndian.Uint64(a[:8]))>>(vengIPv6HighBits-bits) + 1
 }
 
 func parseAdvertisementPrefix(name, raw string, v6 bool, maxLen int) (netip.Prefix, error) {
@@ -427,7 +558,14 @@ func (b *InMemoryBackend) CreateVirtualEdgeNetworkGatewayAllowedAdvertisement(
 		return nil, err
 	}
 
-	if err = b.ipamPoolCoversLocked(spec.IpamPoolID, prefix); err != nil {
+	amazonAllocated := spec.Ipv4NetmaskLength != 0 || spec.Ipv6NetmaskLength != 0
+	if amazonAllocated {
+		if prefix, err = b.allocateAdvertisementLocked(spec); err != nil {
+			return nil, err
+		}
+
+		spec.Types = []string{vengScopeInternet}
+	} else if err = b.ipamPoolCoversLocked(spec.IpamPoolID, prefix); err != nil {
 		return nil, err
 	}
 
@@ -1187,12 +1325,14 @@ func (b *InMemoryBackend) routeFilteredReasonLocked(
 		return ""
 	}
 
+	allocated := b.amazonAllocatedCoversLocked(rt.GatewayID, dest)
+
 	switch {
-	case dest.Bits() == 0 || coveredByAny(dest, vengBogonPrefixes()):
+	case dest.Bits() == 0 || (!allocated && coveredByAny(dest, vengBogonPrefixes())):
 		return "bogon-or-martian"
 	case coveredByAny(dest, vengPrivatePrefixes()):
 		return "private-prefix-requires-community"
-	case dest.Bits() > maxScopePrefixLen(dest.Addr().Is6(), target):
+	case !allocated && dest.Bits() > maxScopePrefixLen(dest.Addr().Is6(), target):
 		return "prefix-length-exceeded"
 	case !b.advertisementCoversLocked(rt.GatewayID, dest):
 		return "prefix-not-allowed"
@@ -1212,6 +1352,18 @@ func maxScopePrefixLen(v6 bool, target string) int {
 	default:
 		return vengScopeMaxLenV4Internet
 	}
+}
+
+// amazonAllocatedCoversLocked reports whether dest sits inside a block Amazon allocated to the gateway; those are
+// exempt from the bogon and prefix-length rules that apply to customer advertisements.
+func (b *InMemoryBackend) amazonAllocatedCoversLocked(gatewayID string, dest netip.Prefix) bool {
+	for _, adv := range b.virtualEdgeAllowedAdvertisements.All() {
+		if adv.GatewayID == gatewayID && adv.IpamPoolID == "" && coveredByAny(dest, []netip.Prefix{prefixOf(adv)}) {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (b *InMemoryBackend) advertisementCoversLocked(gatewayID string, dest netip.Prefix) bool {

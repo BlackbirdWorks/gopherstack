@@ -54,7 +54,7 @@ type TaggedSecretInfo struct {
 
 // TagResource adds or updates tags on a secret.
 func (b *InMemoryBackend) TagResource(ctx context.Context, input *TagResourceInput) error {
-	region := getRegion(ctx, b.region)
+	region := b.scopeForID(ctx, input.SecretID)
 
 	b.mu.Lock("TagResource")
 	defer b.mu.Unlock()
@@ -100,7 +100,7 @@ func (b *InMemoryBackend) TagResource(ctx context.Context, input *TagResourceInp
 
 // UntagResource removes tags from a secret.
 func (b *InMemoryBackend) UntagResource(ctx context.Context, input *UntagResourceInput) error {
-	region := getRegion(ctx, b.region)
+	region := b.scopeForID(ctx, input.SecretID)
 
 	b.mu.Lock("UntagResource")
 	defer b.mu.Unlock()
@@ -147,10 +147,10 @@ func (b *InMemoryBackend) TaggedSecrets(_ context.Context) []TaggedSecretInfo {
 // TagSecretByARN applies tags to the secret identified by its ARN. The region is taken
 // from the ARN so cross-service callers (Resource Groups Tagging API) reach the right region.
 func (b *InMemoryBackend) TagSecretByARN(_ context.Context, secretARN string, newTags map[string]string) error {
-	region := regionFromARN(secretARN, b.region)
-
 	b.mu.Lock("TagSecretByARN")
 	defer b.mu.Unlock()
+
+	region := b.arnScopeLocked(secretARN)
 
 	name := b.resolveName(region, secretARN)
 
@@ -170,10 +170,10 @@ func (b *InMemoryBackend) TagSecretByARN(_ context.Context, secretARN string, ne
 
 // UntagSecretByARN removes the specified tag keys from the secret identified by its ARN.
 func (b *InMemoryBackend) UntagSecretByARN(_ context.Context, secretARN string, tagKeys []string) error {
-	region := regionFromARN(secretARN, b.region)
-
 	b.mu.Lock("UntagSecretByARN")
 	defer b.mu.Unlock()
+
+	region := b.arnScopeLocked(secretARN)
 
 	name := b.resolveName(region, secretARN)
 

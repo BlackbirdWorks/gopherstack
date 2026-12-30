@@ -20,7 +20,7 @@ func (b *InMemoryBackend) ReplicateSecretToRegions(
 	ctx context.Context,
 	input *ReplicateSecretToRegionsInput,
 ) (*ReplicateSecretToRegionsOutput, error) {
-	region := getRegion(ctx, b.region)
+	region := b.scopeForID(ctx, input.SecretID)
 
 	b.mu.Lock("ReplicateSecretToRegions")
 	defer b.mu.Unlock()
@@ -91,7 +91,7 @@ func validateReplicaRegions(primaryRegion string, replicas []ReplicaRegion) erro
 			return fmt.Errorf("%w: %q is not a valid replica Region", ErrInvalidParameter, r.Region)
 		}
 
-		if r.Region == primaryRegion {
+		if r.Region == regionOfScope(primaryRegion) {
 			return fmt.Errorf(
 				"%w: the replica Region %s is the primary secret's Region",
 				ErrReplicaAlreadyExists, r.Region,
@@ -107,7 +107,7 @@ func (b *InMemoryBackend) RemoveRegionsFromReplication(
 	ctx context.Context,
 	input *RemoveRegionsFromReplicationInput,
 ) (*RemoveRegionsFromReplicationOutput, error) {
-	region := getRegion(ctx, b.region)
+	region := b.scopeForID(ctx, input.SecretID)
 
 	b.mu.Lock("RemoveRegionsFromReplication")
 	defer b.mu.Unlock()
@@ -143,7 +143,7 @@ func (b *InMemoryBackend) RemoveRegionsFromReplication(
 		// The replica is no longer configured: it must stop being
 		// independently readable, matching real AWS -- RemoveRegionsFromReplication
 		// removes the replica secret from the target Region.
-		b.secretDelete(r.Region, name)
+		b.secretDelete(siblingScope(region, r.Region), name)
 	}
 
 	setReplicationStatuses(configs, name, remaining)
@@ -159,7 +159,7 @@ func (b *InMemoryBackend) StopReplicationToReplica(
 	ctx context.Context,
 	input *StopReplicationToReplicaInput,
 ) (*StopReplicationToReplicaOutput, error) {
-	region := getRegion(ctx, b.region)
+	region := b.scopeForID(ctx, input.SecretID)
 
 	b.mu.Lock("StopReplicationToReplica")
 	defer b.mu.Unlock()
@@ -173,6 +173,12 @@ func (b *InMemoryBackend) StopReplicationToReplica(
 
 	if secret.DeletedDate != nil {
 		return nil, fmt.Errorf("%w: secret %s is deleted", ErrSecretDeleted, input.SecretID)
+	}
+
+	if secret.CrossAccountPrimary != nil {
+		b.detachCrossAccountReplicaLocked(secret)
+
+		return &StopReplicationToReplicaOutput{ARN: secret.ARN}, nil
 	}
 
 	if secret.PrimaryRegion != "" {
@@ -191,7 +197,7 @@ func (b *InMemoryBackend) StopReplicationToReplica(
 			remaining := make([]ReplicationStatusType, 0, len(statuses))
 
 			for _, st := range statuses {
-				if st.Region != region {
+				if st.Region != regionOfScope(region) {
 					remaining = append(remaining, st)
 				}
 			}
@@ -202,7 +208,7 @@ func (b *InMemoryBackend) StopReplicationToReplica(
 		// Called against the primary itself: drop all of its outgoing
 		// replication configuration (and the replica secrets it mirrored).
 		for _, st := range b.replicationConfigsStore(region)[name] {
-			b.secretDelete(st.Region, name)
+			b.secretDelete(siblingScope(region, st.Region), name)
 		}
 
 		delete(b.replicationConfigsStore(region), name)
@@ -233,6 +239,8 @@ func setReplicationStatuses(
 }
 
 func (b *InMemoryBackend) syncReplicationStatusLocked(region string, secret *Secret) {
+	b.syncCrossAccountReplicaLocked(secret)
+
 	configs := b.replicationConfigsStore(region)
 	statuses, exists := configs[secret.Name]
 	if !exists || len(statuses) == 0 {
@@ -269,7 +277,7 @@ func (b *InMemoryBackend) syncReplicationStatusLocked(region string, secret *Sec
 // replicaNameCollidesLocked reports whether replicaRegion holds a same-named secret
 // that is not this primary's replica. Must be called with b.mu held.
 func (b *InMemoryBackend) replicaNameCollidesLocked(primary *Secret, replicaRegion string) bool {
-	existing, found := b.secretGet(replicaRegion, primary.Name)
+	existing, found := b.secretGet(siblingScope(primary.region, replicaRegion), primary.Name)
 
 	return found && existing.ARN != replicaARN(primary.ARN, replicaRegion)
 }
@@ -282,13 +290,15 @@ func (b *InMemoryBackend) overwriteReplicaCollisionsLocked(primary *Secret, targ
 			continue
 		}
 
-		if old, found := b.secretGet(t.Region, primary.Name); found && old.Tags != nil {
+		target := siblingScope(primary.region, t.Region)
+
+		if old, found := b.secretGet(target, primary.Name); found && old.Tags != nil {
 			old.Tags.Close()
 		}
 
-		b.secretDelete(t.Region, primary.Name)
-		delete(b.resourcePoliciesStore(t.Region), primary.Name)
-		delete(b.replicationConfigsStore(t.Region), primary.Name)
+		b.secretDelete(target, primary.Name)
+		delete(b.resourcePoliciesStore(target), primary.Name)
+		delete(b.replicationConfigsStore(target), primary.Name)
 	}
 }
 
@@ -305,7 +315,7 @@ func (b *InMemoryBackend) upsertReplicaSecretLocked(primary *Secret, replicaRegi
 	}
 
 	b.secretPut(&Secret{
-		region:           replicaRegion,
+		region:           siblingScope(primary.region, replicaRegion),
 		ARN:              replicaARN(primary.ARN, replicaRegion),
 		Name:             primary.Name,
 		Description:      primary.Description,

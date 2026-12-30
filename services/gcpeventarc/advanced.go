@@ -111,7 +111,13 @@ func advEtag(m proto.Message) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:etagLen])
 }
 
+// advTable is read-only (nil for a missing collection) so it is safe under the read lock.
 func (b *InMemoryBackend) advTable(k advKind) map[string]proto.Message {
+	return b.adv[k.collection]
+}
+
+// advTableForWrite creates the table on miss; the caller must hold the write lock.
+func (b *InMemoryBackend) advTableForWrite(k advKind) map[string]proto.Message {
 	t := b.adv[k.collection]
 	if t == nil {
 		t = map[string]proto.Message{}
@@ -171,7 +177,7 @@ func (b *InMemoryBackend) advCreate(
 	setString(res, "etag", advEtag(res))
 
 	if !validateOnly {
-		b.advTable(k)[name] = res
+		b.advTableForWrite(k)[name] = res
 	}
 
 	return b.finish(project, location, name, "create", proto.Clone(res))

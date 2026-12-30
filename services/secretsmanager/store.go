@@ -58,6 +58,7 @@ func getRegion(ctx context.Context, defaultRegion string) string {
 // store.Table by -- see store_setup.go's doc comment for the full rationale.
 type InMemoryBackend struct {
 	lambdaInvoker LambdaInvoker
+	orgMembership OrganizationMembership
 	// kms is the optional KMS encryptor wired via SetKMSEncryptor (see kms.go).
 	// When nil, secret values are stored/returned as plaintext exactly as
 	// before KMS integration (backward compatible default).

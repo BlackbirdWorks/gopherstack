@@ -60,6 +60,8 @@ var (
 	// their own deserializeOpError (aws-sdk-go-v2/service/secretsmanager@
 	// v1.44.4 deserializers.go).
 	ErrReplicaNotWritable = errors.New("InvalidRequestException")
+	// ErrCrossAccountReplica is returned when a cross-account replica operation is not allowed.
+	ErrCrossAccountReplica = errors.New("InvalidRequestException")
 )
 
 const errCodeDecryptionFailure = "DecryptionFailure"

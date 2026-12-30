@@ -424,10 +424,7 @@ func TestKubernetesRuntime_Unsupported(t *testing.T) {
 	require.ErrorIs(t, rt.StartContainer(t.Context(), "x"), container.ErrK8sUnsupported)
 	require.ErrorIs(t, rt.ReleaseContainer("x"), container.ErrK8sUnsupported)
 
-	_, err := rt.Exec(t.Context(), "x", []string{"ls"})
-	require.ErrorIs(t, err, container.ErrExecUnsupported)
-
-	_, err = rt.AcquireWarm(t.Context(), container.Spec{})
+	_, err := rt.AcquireWarm(t.Context(), container.Spec{})
 	require.ErrorIs(t, err, container.ErrK8sUnsupported)
 
 	assert.True(t, rt.DeliversArchives())

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -59,8 +60,21 @@ type Handler struct {
 	imds      *imdsService
 	hooks     *handlerHooks
 	stop      context.CancelFunc
+	strictSrc *atomic.Bool
 	AccountID string `json:"accountID,omitempty"`
 	Region    string `json:"region,omitempty"`
+	strictAMI atomic.Bool
+}
+
+// SetStrictImageIDs makes RunInstances reject an ImageId that is not a registered AMI.
+func (h *Handler) SetStrictImageIDs(on bool) { h.strictAMI.Store(on) }
+
+func (h *Handler) strictImageIDs() bool {
+	if h.strictSrc != nil {
+		return h.strictSrc.Load()
+	}
+
+	return h.strictAMI.Load()
 }
 
 // NewHandler creates a new EC2 handler with the given backend.
@@ -156,6 +170,7 @@ func aggregateExtSupportedOperations() []string {
 		vpcEndpointsSupportedOperations,
 		natGatewaysSupportedOperations,
 		imagesSupportedOperations,
+		imageFindingsSupportedOperations,
 		transitGatewaysSupportedOperations,
 		capacityFamilySupportedOperations,
 		routeTablesSupportedOperations,
@@ -535,6 +550,7 @@ func (h *Handler) opRegistrars() []func(*Handler, map[string]ec2ActionFn) {
 		registerVpcEndpointsOps,
 		registerNatGatewaysOps,
 		registerImagesOps,
+		registerImageFindingsOps,
 		registerTransitGatewaysOps,
 		registerRouteTablesOps,
 		registerVpnConnectionsOps,
@@ -704,11 +720,31 @@ func (h *Handler) dispatch(action string, vals url.Values, reqID string) (any, e
 		return nil, err
 	}
 
+	if err := h.checkAccountScope(vals); err != nil {
+		return nil, err
+	}
+
+	if err := h.checkResourceScope(action, vals); err != nil {
+		return nil, err
+	}
+
+	if err := h.checkAssociationScope(vals); err != nil {
+		return nil, err
+	}
+
 	if vals.Get("DryRun") == ec2BooleanTrue {
 		return nil, ErrDryRunOperation
 	}
 
-	return fn(vals, reqID)
+	resp, err := fn(vals, reqID)
+	if err != nil {
+		return resp, err
+	}
+
+	h.recordOwnership(action, vals, resp)
+	h.scopeResponse(action, vals, resp)
+
+	return resp, nil
 }
 
 // ---- error handling ----
@@ -966,6 +1002,10 @@ func opErrCode(opErr error) (string, int) {
 
 	if errors.Is(opErr, ErrUnauthorizedOperation) {
 		return "UnauthorizedOperation", http.StatusForbidden
+	}
+
+	if scoped, ok := errors.AsType[*scopedNotFoundError](opErr); ok {
+		return scoped.code, http.StatusBadRequest
 	}
 
 	for _, entry := range errCodeLookup {

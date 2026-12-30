@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
+	"github.com/blackbirdworks/gopherstack/pkgs/roleauth"
 	"github.com/blackbirdworks/gopherstack/services/scheduler"
 )
 
@@ -1494,3 +1495,63 @@ func TestScheduler_Runner_SwallowsPreExistingInvalidExpression(t *testing.T) {
 
 // TestScheduler_Runner_LocCacheEviction lives in whitebox_test.go: it needs
 // direct access to the unexported Runner timezone cache.
+
+type denyAuthorizer struct {
+	denied map[string]bool
+}
+
+func (d denyAuthorizer) AuthorizeRole(_, _, action, _ string) error {
+	if d.denied[action] {
+		return roleauth.ErrAccessDenied
+	}
+
+	return nil
+}
+
+func TestRunner_DLQ_AuthorizedUnderScheduleRole(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		denied   map[string]bool
+		name     string
+		wantSent int
+	}{
+		{name: "role may send", wantSent: 1},
+		{name: "role denied", denied: map[string]bool{"sqs:SendMessage": true}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			backend := newRunnerTestBackend(t)
+
+			_, err := backend.CreateSchedule(
+				context.Background(), "dlq-auth", "", "rate(1 second)", "", "",
+				scheduler.Target{
+					ARN:              "arn:aws:lambda:us-east-1:000000000000:function:failing-fn",
+					RoleARN:          "arn:aws:iam::000000000000:role/r",
+					RetryPolicy:      &scheduler.RetryPolicy{MaximumRetryAttempts: 0},
+					DeadLetterConfig: &scheduler.DeadLetterConfig{Arn: "arn:aws:sqs:us-east-1:000000000000:my-dlq"},
+				},
+				"ENABLED", scheduler.FlexibleTimeWindow{Mode: "OFF"},
+			)
+			require.NoError(t, err)
+
+			dlq := &mockDLQSender{}
+			runner := scheduler.NewRunner(backend)
+			runner.SetLambdaInvoker(&mockFailingLambda{err: assert.AnError})
+			runner.SetSQSSender(dlq)
+			runner.SetRoleAuthorizer(denyAuthorizer{denied: map[string]bool{
+				"lambda:InvokeFunction": false, "sqs:SendMessage": tt.denied["sqs:SendMessage"],
+			}})
+
+			scheduler.CheckAndFireSchedules(t.Context(), runner, time.Now())
+
+			dlq.mu.Lock()
+			defer dlq.mu.Unlock()
+
+			assert.Len(t, dlq.arns, tt.wantSent)
+		})
+	}
+}

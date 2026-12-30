@@ -703,7 +703,7 @@ func (h *Handler) deliverCode(
 func (h *Handler) deliverForClient(
 	ctx context.Context, clientID string, req *MessageRequest, details map[string]string,
 ) error {
-	client, ok := h.Backend.oauthClient(clientID)
+	client, ok := h.Backend.oauthClient(clientID, "")
 	if !ok {
 		return nil
 	}

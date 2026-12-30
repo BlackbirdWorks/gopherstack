@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,14 +17,47 @@ import (
 // statsEnv adds resource stats and a SIGTERM-grace outcome to an environment.
 type statsEnv struct {
 	lambdaweb.Environment
-	stats  lambdaweb.EnvStats
-	killed bool
+	sampled     chan struct{}
+	stats       lambdaweb.EnvStats
+	shutdownCPU time.Duration
+	closing     atomic.Bool
+	closed      atomic.Bool
+	killed      bool
+	// exitCPU is only visible once the environment has exited.
+	exitCPU time.Duration
 }
 
-func (e *statsEnv) Stats(context.Context) (lambdaweb.EnvStats, bool) { return e.stats, true }
+func (e *statsEnv) Stats(context.Context) (lambdaweb.EnvStats, bool) {
+	st := e.stats
+
+	if e.closed.Load() {
+		st.CPUTime += e.exitCPU
+	}
+
+	if e.closing.Load() {
+		st.CPUTime += e.shutdownCPU
+
+		select {
+		case e.sampled <- struct{}{}:
+		default:
+		}
+	}
+
+	return st, true
+}
 
 func (e *statsEnv) CloseWithin(ctx context.Context, _ time.Duration) bool {
+	e.closing.Store(true)
+
+	if e.shutdownCPU > 0 || e.exitCPU > 0 {
+		select {
+		case <-e.sampled:
+		case <-time.After(time.Second): // unfixed code never samples during shutdown
+		}
+	}
+
 	e.Close(ctx)
+	e.closed.Store(true)
 
 	return !e.killed
 }
@@ -32,6 +66,10 @@ type statsLauncher struct {
 	inner  *fakeLauncher
 	stats  lambdaweb.EnvStats
 	killed bool
+	// shutdownCPU is CPU burned after SIGTERM.
+	shutdownCPU time.Duration
+	// exitCPU is CPU burned after the last sample a running environment can give.
+	exitCPU time.Duration
 }
 
 func (l *statsLauncher) Launch(ctx context.Context, spec lambdaweb.LaunchSpec) (lambdaweb.Environment, error) {
@@ -40,7 +78,10 @@ func (l *statsLauncher) Launch(ctx context.Context, spec lambdaweb.LaunchSpec) (
 		return nil, err
 	}
 
-	return &statsEnv{Environment: env, stats: l.stats, killed: l.killed}, nil
+	return &statsEnv{
+		Environment: env, stats: l.stats, killed: l.killed, shutdownCPU: l.shutdownCPU, exitCPU: l.exitCPU,
+		sampled: make(chan struct{}, 1),
+	}, nil
 }
 
 func newStatsEnv(t *testing.T, killed bool) (*dataEnv, *fakeLogs, *fakeMetrics) {
@@ -103,6 +144,47 @@ func TestEnvironmentStats(t *testing.T) {
 	summary := recordOf(t, evs, "platform.invokeSummary")["metrics"].(map[string]any)
 	assert.InDelta(t, 1500, summary["cpuTimeMs"], 0)
 	assert.InDelta(t, 150, summary["maxMemoryUsageMb"], 0)
+}
+
+func TestSpinDownReportCPU(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		cpu  time.Duration
+		exit time.Duration
+		want float64
+	}{
+		{name: "cpu during shutdown", cpu: 250 * time.Millisecond, want: 250},
+		{name: "idle shutdown", cpu: 0, want: 0},
+		{name: "cpu only visible after exit", exit: 50 * time.Millisecond, want: 50},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			d, logs, _ := newStatsEnv(t, false)
+			d.backend.SetLauncher(&statsLauncher{
+				inner:       d.launcher,
+				stats:       lambdaweb.EnvStats{CPUTime: 1500 * time.Millisecond, MemoryBytes: 100 << 20},
+				shutdownCPU: tc.cpu,
+				exitCPU:     tc.exit,
+			})
+			require.Equal(t, http.StatusOK, d.get(t).StatusCode)
+
+			d.clock.Advance(6 * time.Minute)
+			d.backend.SweepEnvironments()
+
+			require.Eventually(t, func() bool {
+				return slices.Contains(eventTypes(events(t, logs, "/aws/lambda/web/app")), "platform.spinDownReport")
+			}, 5*time.Second, 5*time.Millisecond)
+
+			rec := recordOf(t, events(t, logs, "/aws/lambda/web/app"), "platform.spinDownReport")
+			metrics := rec["metrics"].(map[string]any)
+			assert.InDelta(t, tc.want, metrics["totalCpuTimeMs"], 0)
+		})
+	}
 }
 
 func TestSpinDownReport(t *testing.T) {

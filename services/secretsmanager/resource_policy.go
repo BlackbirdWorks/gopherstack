@@ -26,7 +26,7 @@ func requireDefaultPolicyName(name *string) error {
 func (b *InMemoryBackend) GetResourcePolicy(
 	ctx context.Context, input *GetResourcePolicyInput,
 ) (*GetResourcePolicyOutput, error) {
-	region := getRegion(ctx, b.region)
+	region := b.scopeForID(ctx, input.SecretID)
 
 	b.mu.RLock(opGetResourcePolicy)
 	defer b.mu.RUnlock()
@@ -68,7 +68,7 @@ func (b *InMemoryBackend) PutResourcePolicy(
 		return nil, err
 	}
 
-	region := getRegion(ctx, b.region)
+	region := b.scopeForID(ctx, input.SecretID)
 
 	b.mu.Lock("PutResourcePolicy")
 	defer b.mu.Unlock()
@@ -109,7 +109,7 @@ func (b *InMemoryBackend) DeleteResourcePolicy(
 		return nil, err
 	}
 
-	region := getRegion(ctx, b.region)
+	region := b.scopeForID(ctx, input.SecretID)
 
 	b.mu.Lock("DeleteResourcePolicy")
 	defer b.mu.Unlock()
@@ -146,7 +146,7 @@ func (b *InMemoryBackend) ValidateResourcePolicy(
 
 	// If a secret ID is provided, verify the secret exists.
 	if input.SecretID != "" {
-		region := getRegion(ctx, b.region)
+		region := b.scopeForID(ctx, input.SecretID)
 
 		b.mu.RLock(opValidateResourcePolicy)
 		defer b.mu.RUnlock()
@@ -278,7 +278,7 @@ func (b *InMemoryBackend) ListResourcePolicies(
 		return nil, ErrInvalidNextToken
 	}
 
-	region := getRegion(ctx, b.region)
+	region := b.scopeForID(ctx, input.SecretID)
 
 	b.mu.RLock("ListResourcePolicies")
 	defer b.mu.RUnlock()

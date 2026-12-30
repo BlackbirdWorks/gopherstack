@@ -1,6 +1,7 @@
 package cognitoidp
 
 import (
+	"context"
 	"encoding/json/v2"
 	"fmt"
 	"slices"
@@ -83,7 +84,7 @@ func (s *pitrState) advance(b *InMemoryBackend) {
 			}
 
 			if r.Status == restoreStatusGenerating && !now.Before(r.PreviewReadyAt) {
-				s.generatePreview(r)
+				s.generatePreview(b, r)
 			}
 		case restoreStatusRestoring:
 			if !now.Before(r.RestoringUntil) {
@@ -95,9 +96,9 @@ func (s *pitrState) advance(b *InMemoryBackend) {
 	s.recount()
 }
 
-func (s *pitrState) generatePreview(r *Restoration) {
+func (s *pitrState) generatePreview(b *InMemoryBackend, r *Restoration) {
 	h := s.histories[r.UserPoolID]
-	if h == nil || h.cur == nil || r.Image == nil {
+	if h == nil || h.cur == nil || r.Image == nil || b.recoveryKeyErrLocked(r.UserPoolID) != nil {
 		r.Status = restoreStatusFailed
 		r.Image = nil
 
@@ -276,6 +277,10 @@ func (b *InMemoryBackend) InitiatePointInTimeRecovery(poolID string, at time.Tim
 		return nil, fmt.Errorf("%w: replication of user pool %q is not complete", ErrInvalidParameter, poolID)
 	}
 
+	if err := b.recoveryKeyErrLocked(poolID); err != nil {
+		return nil, err
+	}
+
 	if err := b.checkRecoveryPointLocked(p, h, at, now); err != nil {
 		return nil, err
 	}
@@ -302,6 +307,31 @@ func (b *InMemoryBackend) InitiatePointInTimeRecovery(poolID string, at time.Tim
 	s.recount()
 
 	return cloneRestoration(r), nil
+}
+
+// recoveryKeyErrLocked fails when the pool's customer managed KMS key is not enabled; a recovery needs it throughout.
+func (b *InMemoryBackend) recoveryKeyErrLocked(poolID string) error {
+	p, ok := b.pools.Get(poolID)
+	if !ok || b.keyState == nil {
+		return nil
+	}
+
+	kc := p.Settings.KeyConfiguration
+	if kt, _ := kc["KeyType"].(string); kt != "CUSTOMER_MANAGED_KEY" {
+		return nil
+	}
+
+	arn, _ := kc["KmsKeyArn"].(string)
+	if arn == "" {
+		return nil
+	}
+
+	if err := b.keyState.KeyUsable(context.Background(), arn); err != nil {
+		return fmt.Errorf("%w: KMS key %q is not enabled and accessible to Amazon Cognito: %w",
+			ErrInvalidParameter, arn, err)
+	}
+
+	return nil
 }
 
 func cloneRestoration(r *Restoration) *Restoration {
@@ -351,6 +381,10 @@ func (b *InMemoryBackend) StartPointInTimeRecovery(poolID, restoreID string) (*R
 	if r.Status != restoreStatusGenerated {
 		return nil, fmt.Errorf("%w: recovery %q is %s; only a PREVIEW_GENERATED recovery can be started",
 			ErrInvalidParameter, restoreID, r.Status)
+	}
+
+	if keyErr := b.recoveryKeyErrLocked(poolID); keyErr != nil {
+		return nil, keyErr
 	}
 
 	b.applyImageLocked(poolID, r.Image)
@@ -556,6 +590,7 @@ type recoveryGateRequest struct {
 	UserPoolID    string `json:"UserPoolId"`
 	ClientID      string `json:"ClientId"`
 	AccessToken   string `json:"AccessToken"`
+	Session       string `json:"Session"`
 	ChallengeName string `json:"ChallengeName"`
 }
 
@@ -622,6 +657,10 @@ func (b *InMemoryBackend) gatePoolLocked(req *recoveryGateRequest) string {
 	case req.AccessToken != "":
 		if u, err := b.findUserByAccessTokenLocked(req.AccessToken); err == nil {
 			return u.UserPoolID
+		}
+	case req.Session != "":
+		if e, ok := b.mfaSessions[req.Session]; ok {
+			return e.PoolID
 		}
 	}
 

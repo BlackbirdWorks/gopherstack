@@ -28,10 +28,11 @@ type DerivedTokenRequest struct {
 	ActorToken       string
 	ActorTokenType   string
 	RequestedType    string
+	SubjectProvider  string
+	ActorProvider    string
 	Audiences        []string
 	Resources        []string
 	Scopes           []string
-	ProviderNames    bool
 }
 
 // DerivedToken is the result of a token exchange.
@@ -64,8 +65,24 @@ func validateDerivedRequest(req *DerivedTokenRequest) error {
 		return fmt.Errorf("%w: ActorTokenType must be ACCESS_TOKEN, ID_TOKEN or SAML2", ErrInvalidParameter)
 	}
 
-	if req.SubjectTokenType == tokenTypeSAML2 || req.ActorTokenType == tokenTypeSAML2 || req.ProviderNames {
-		return fmt.Errorf("%w: only Amazon Cognito access and ID tokens can be exchanged", ErrInvalidParameter)
+	if err := validateExternalToken("Subject", req.SubjectTokenType, req.SubjectProvider); err != nil {
+		return err
+	}
+
+	if req.ActorToken != "" {
+		return validateExternalToken("Actor", req.ActorTokenType, req.ActorProvider)
+	}
+
+	return nil
+}
+
+func validateExternalToken(role, tokenType, provider string) error {
+	switch {
+	case tokenType == tokenTypeSAML2 && provider == "":
+		return fmt.Errorf("%w: %sTokenProviderName is required for a SAML2 token", ErrInvalidParameter, role)
+	case provider != "" && tokenType == tokenTypeAccess:
+		return fmt.Errorf("%w: only an ID_TOKEN or SAML2 token can come from a third-party provider",
+			ErrInvalidParameter)
 	}
 
 	return nil
@@ -80,16 +97,21 @@ func tokenUseFor(tokenType string) string {
 }
 
 // GetDerivedToken exchanges a Cognito access or ID token for a new token of the same pool.
-func (b *InMemoryBackend) GetDerivedToken(req *DerivedTokenRequest) (*DerivedToken, error) {
+func (b *InMemoryBackend) GetDerivedToken(ctx context.Context, req *DerivedTokenRequest) (*DerivedToken, error) {
 	if err := validateDerivedRequest(req); err != nil {
 		return nil, err
 	}
 
-	b.mu.RLock("GetDerivedToken")
+	ext, err := b.validateExternalTokens(ctx, req)
+	if err != nil {
+		return nil, err
+	}
 
-	params, issuer, scopes, err := b.derivedParamsLocked(req)
+	b.mu.Lock("GetDerivedToken")
 
-	b.mu.RUnlock()
+	params, issuer, scopes, err := b.derivedParamsLocked(req, ext)
+
+	b.mu.Unlock()
 
 	if err != nil {
 		return nil, err
@@ -126,7 +148,9 @@ func resolveScopeOrEmpty(scopes []string) string {
 }
 
 // derivedParamsLocked validates the exchange and builds the claims of the token to issue.
-func (b *InMemoryBackend) derivedParamsLocked(req *DerivedTokenRequest) (TokenParams, *tokenIssuer, []string, error) {
+func (b *InMemoryBackend) derivedParamsLocked(
+	req *DerivedTokenRequest, ext *externalTokens,
+) (TokenParams, *tokenIssuer, []string, error) {
 	client, err := b.checkClientSecretLocked(req.ClientID, req.ClientSecret, ErrNotAuthorized)
 	if err != nil {
 		return TokenParams{}, nil, nil, err
@@ -137,7 +161,7 @@ func (b *InMemoryBackend) derivedParamsLocked(req *DerivedTokenRequest) (TokenPa
 		return TokenParams{}, nil, nil, fmt.Errorf("%w: pool %q not found", ErrUserPoolNotFound, client.UserPoolID)
 	}
 
-	subject, subjectClaims, err := b.exchangeSubject(pool, req.SubjectToken, req.SubjectTokenType)
+	subject, subjectClaims, err := b.exchangeSubject(pool, req, ext)
 	if err != nil {
 		return TokenParams{}, nil, nil, err
 	}
@@ -149,9 +173,14 @@ func (b *InMemoryBackend) derivedParamsLocked(req *DerivedTokenRequest) (TokenPa
 
 	params := b.derivedBaseParams(pool, client, subject)
 	params.Audiences = audiences
+	params.AuthSeq = b.derivedAuthSeqLocked(ext, subjectClaims)
+
+	if ext.subject != nil {
+		params.AuthTime = time.Now().Unix()
+	}
 
 	if req.ActorToken != "" {
-		actor, aErr := b.exchangeActor(pool, req)
+		actor, aErr := b.exchangeActor(pool, req, ext)
 		if aErr != nil {
 			return TokenParams{}, nil, nil, aErr
 		}
@@ -159,10 +188,29 @@ func (b *InMemoryBackend) derivedParamsLocked(req *DerivedTokenRequest) (TokenPa
 		params.Actor = actor
 	}
 
-	scopes := intersectScopes(req.Scopes, tokenScopes(subjectClaims, req.SubjectTokenType), client.AllowedOAuthScopes)
+	subjectScopes := tokenScopes(subjectClaims, req.SubjectTokenType)
+	if ext.subject != nil {
+		subjectScopes = intersectScopes(ext.subject.scopes, ext.subject.scopes, client.AllowedOAuthScopes)
+	}
+
+	scopes := intersectScopes(req.Scopes, subjectScopes, client.AllowedOAuthScopes)
 	params.Scopes = scopes
 
 	return params, pool.issuer, scopes, nil
+}
+
+// derivedAuthSeqLocked keeps a Cognito subject token's mint sequence so its revocation carries over; an external
+// credential mints a fresh sequence.
+func (b *InMemoryBackend) derivedAuthSeqLocked(ext *externalTokens, subjectClaims jwt.MapClaims) int64 {
+	if ext.subject == nil {
+		seq, _ := subjectClaims[claimAuthSeq].(float64)
+
+		return int64(seq)
+	}
+
+	b.tokenSeq++
+
+	return b.tokenSeq
 }
 
 func (b *InMemoryBackend) derivedBaseParams(pool *UserPool, client *UserPoolClient, user *User) TokenParams {
@@ -180,8 +228,23 @@ func (b *InMemoryBackend) derivedBaseParams(pool *UserPool, client *UserPoolClie
 	}
 }
 
-func (b *InMemoryBackend) exchangeSubject(pool *UserPool, token, tokenType string) (*User, jwt.MapClaims, error) {
-	claims, err := pool.issuer.parseToken(token, tokenUseFor(tokenType))
+func (b *InMemoryBackend) exchangeSubject(
+	pool *UserPool, req *DerivedTokenRequest, ext *externalTokens,
+) (*User, jwt.MapClaims, error) {
+	if ext.subject != nil {
+		user := b.linkedUserLocked(pool.ID, ext.subject.provider, ext.subject.subject)
+		if user == nil {
+			return nil, nil, fmt.Errorf("%w: the subject token is invalid or expired", ErrNotAuthorized)
+		}
+
+		if !user.Enabled {
+			return nil, nil, fmt.Errorf("%w: user %q account is disabled", ErrNotAuthorized, user.Username)
+		}
+
+		return user, nil, nil
+	}
+
+	claims, err := pool.issuer.parseToken(req.SubjectToken, tokenUseFor(req.SubjectTokenType))
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: the subject token is invalid or expired", ErrNotAuthorized)
 	}
@@ -194,7 +257,13 @@ func (b *InMemoryBackend) exchangeSubject(pool *UserPool, token, tokenType strin
 	return user, claims, nil
 }
 
-func (b *InMemoryBackend) exchangeActor(pool *UserPool, req *DerivedTokenRequest) (map[string]any, error) {
+func (b *InMemoryBackend) exchangeActor(
+	pool *UserPool, req *DerivedTokenRequest, ext *externalTokens,
+) (map[string]any, error) {
+	if ext.actor != nil {
+		return map[string]any{claimSub: ext.actor.subject, claimIss: ext.actor.issuer}, nil
+	}
+
 	claims, err := pool.issuer.parseToken(req.ActorToken, tokenUseFor(req.ActorTokenType))
 	if err != nil {
 		return nil, fmt.Errorf("%w: the actor token is invalid or expired", ErrNotAuthorized)
@@ -275,12 +344,12 @@ type derivedTokenOutput struct {
 	ExpiresIn       int32    `json:"ExpiresIn"`
 }
 
-func (h *Handler) handleGetDerivedToken(_ context.Context, in *derivedTokenInput) (*derivedTokenOutput, error) {
-	out, err := h.Backend.GetDerivedToken(&DerivedTokenRequest{
+func (h *Handler) handleGetDerivedToken(ctx context.Context, in *derivedTokenInput) (*derivedTokenOutput, error) {
+	out, err := h.Backend.GetDerivedToken(ctx, &DerivedTokenRequest{
 		ClientID: in.ClientID, ClientSecret: in.ClientSecret, SubjectToken: in.SubjectToken,
 		SubjectTokenType: in.SubjectTokenType, ActorToken: in.ActorToken, ActorTokenType: in.ActorTokenType,
 		RequestedType: in.RequestedTokenType, Audiences: in.Audiences, Resources: in.Resources, Scopes: in.Scopes,
-		ProviderNames: in.SubjectTokenProviderName != "" || in.ActorTokenProviderName != "",
+		SubjectProvider: in.SubjectTokenProviderName, ActorProvider: in.ActorTokenProviderName,
 	})
 	if err != nil {
 		return nil, err

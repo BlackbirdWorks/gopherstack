@@ -47,6 +47,10 @@ func TestIntegration_STS_WorkloadIdentity(t *testing.T) {
 
 	ca, err := pcaClient.CreateCertificateAuthority(ctx, &acmpca.CreateCertificateAuthorityInput{
 		CertificateAuthorityType: acmpcatypes.CertificateAuthorityTypeRoot,
+		UsageMode:                acmpcatypes.CertificateAuthorityUsageModeServiceAffiliated,
+		ServiceAffiliation: &acmpcatypes.ServiceAffiliation{
+			ServiceAffiliationCode: aws.String("IAM_WORKLOAD_IDENTITY"),
+		},
 		CertificateAuthorityConfiguration: &acmpcatypes.CertificateAuthorityConfiguration{
 			KeyAlgorithm:     acmpcatypes.KeyAlgorithmEcPrime256v1,
 			SigningAlgorithm: acmpcatypes.SigningAlgorithmSha256withecdsa,

@@ -70,6 +70,8 @@ ops:
   ReplicateSecretToRegions: {wire: ok, errors: ok, state: ok, persist: ok}
   RemoveRegionsFromReplication: {wire: ok, errors: ok, state: ok, persist: ok}
   StopReplicationToReplica: {wire: ok, errors: ok, state: ok, persist: ok}
+  AssociateCrossAccountReplica: {wire: ok, errors: ok, state: ok, persist: ok}
+  DisassociateCrossAccountReplica: {wire: ok, errors: ok, state: ok, persist: ok}
   UpdateSecretVersionStage: {wire: ok, errors: fixed, state: fixed, persist: ok, note: "was silently stripping a staging label from wherever it happened to be attached, regardless of RemoveFromVersionId; real API requires RemoveFromVersionId to name the current holder or the call fails. Fixed + regression tests added; one existing test (TestRefinement1_UpdateSecretVersionStageAutoStrip) encoded the old wrong behavior and was corrected."}
   ValidateResourcePolicy: {wire: ok, errors: ok, state: ok, note: "RLock no longer lazily mutates the region map (see leaks)"}
 families:
@@ -81,8 +83,7 @@ families:
   persistence: {status: ok, note: "Snapshot/Restore round-trips all fields including json:\"-\" internal fields via secretSnapshot; Tags.Close() called on replace to avoid Prometheus registry leaks; rotation scheduler re-armed on restore when RotationEnabled"}
   concurrency-locking: {status: fixed, note: "see leaks — RLock-guarded reads were lazily mutating the coarse per-region maps; fixed with non-mutating *StoreRO accessors"}
 gaps: []
-items_still_open:
-  - "AssociateCrossAccountReplica and DisassociateCrossAccountReplica not implemented: the backend is single-account (one accountID, every ARN minted with it), so a replica secret in another account (created with CreateSecret CrossAccountPrimaryARN, reported by DescribeSecret CrossAccountPrimary/CrossAccountReplicas) cannot exist to associate with."
+items_still_open: []
 structural_gaps:
   - "PutSecretValueInput.RotationToken is a cross-account/assumed-role rotation identity token with no session or trust engine to validate it against."
 deferred:
@@ -393,3 +394,11 @@ PutSecretValue, UpdateSecret and UpdateSecretVersionStage reject an explicit emp
 ## 2026-12-28 core services pass
 
 - Resource policies: Put/Get/DeleteResourcePolicy carry PolicyName (pinned SDK v1.52.1) and only `default` can be attached. Put and Delete with another name are InvalidParameterException; Get with another name is ResourceNotFoundException (the SDK docs). Responses report PolicyName `default`. ListResourcePolicies therefore lists only the default policy: ResourcePolicySummary carries just PolicyName. Proof: TestResourcePolicyOperationsHonourPolicyName.
+
+## 2026-12-29 cross-account replicas
+
+- Secrets are stored per account scope (`scope.go`, the same `account@region` key SQS uses); the caller account comes from the request (`awsmeta`). The default account keeps the plain region key, so existing persisted state is unchanged.
+- CreateSecret `CrossAccountPrimaryARN` creates a replica in the caller's account (customer-managed KmsKeyId required; no AddReplicaRegions, Description, SecretBinary, SecretString or Type; primary in the same Region and another account). AssociateCrossAccountReplica (ReplicaRestriction SameOrg default, checked against Organizations through `SetOrganizationMembership`; NoRestriction bypasses) copies versions to the replica and reports InSync; DisassociateCrossAccountReplica marks the replica Detached; StopReplicationToReplica makes it standalone; DeleteSecret on a primary with a replica is InvalidParameterException. At most one replica per primary. Persisted additively on `secretSnapshot` (`crossAccountPrimary`, `crossAccountReplicas`).
+- Tests: `cross_account_replica_test.go`, `test/integration/secretsmanager_cross_account_replica_test.go`.
+- A secret named by a full ARN of another account is resolved in that account's scope (authorization is the IAM enforcement middleware's resource-policy decision, which now reads the policy from the ARN's account); names always resolve in the caller's account. Glue crawlers and CodeBuild builds carry their own account into secret lookups. RDS/DocumentDB managed master secrets are still created in the default account scope.
+- Tests: `legacy_snapshot_test.go` restores `testdata/snapshot_default_account_legacy.json` (written by the origin/main backend); `internal/app/secretsmanager_accounts_test.go` drives isolation, resource-policy grants and the SameOrg default through the composed server.
