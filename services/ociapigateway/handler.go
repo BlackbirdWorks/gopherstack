@@ -58,7 +58,7 @@ type Handler struct {
 	ops         map[string]opFunc
 	wg          sync.WaitGroup
 	Port        int
-	TLSPort     int
+	TLSPort     int // negative binds an ephemeral port, stored back here
 	EnforceAuth bool
 }
 
@@ -317,12 +317,16 @@ func (h *Handler) StartWorker(ctx context.Context) error {
 
 	var extra net.Listener
 
-	if h.TLSPort > 0 {
-		if extra, _, err = portalloc.ListenTCP(ctx, h.TLSPort); err != nil {
+	if h.TLSPort != 0 {
+		var tlsBound int
+
+		if extra, tlsBound, err = portalloc.ListenTCP(ctx, max(h.TLSPort, 0)); err != nil {
 			_ = listener.Close()
 
 			return fmt.Errorf("ociapigateway: bind TLS port %d: %w", h.TLSPort, err)
 		}
+
+		h.TLSPort = tlsBound
 	}
 
 	e := echo.New()
