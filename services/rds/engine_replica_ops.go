@@ -120,7 +120,7 @@ func (b *InMemoryBackend) ReplicaLag(id string) (time.Duration, bool) {
 	b.mu.RLock("ReplicaLag")
 	defer b.mu.RUnlock()
 
-	inst, ok := b.instances.Get(normalizeID(id))
+	inst, ok := b.instanceLocked(normalizeID(id))
 	if !ok {
 		return 0, false
 	}
@@ -201,7 +201,7 @@ func (b *InMemoryBackend) markPromoted(lb *liveDB) bool {
 // promoteReplicasOfLocked promotes every replica of a source that is being deleted, as AWS does.
 func (b *InMemoryBackend) promoteReplicasOfLocked(src *DBInstance) {
 	for _, rid := range src.ReadReplicaIdentifiers {
-		r, ok := b.instances.Get(normalizeID(rid))
+		r, ok := b.instanceUnscopedLocked(normalizeID(rid))
 		if !ok || !idEqual(r.ReplicaSourceDBInstanceIdentifier, src.DBInstanceIdentifier) {
 			continue
 		}

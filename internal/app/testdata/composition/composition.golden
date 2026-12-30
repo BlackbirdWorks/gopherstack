@@ -8595,11 +8595,12 @@ RAM.Backend.appConfig.localstackInit	ptr	nil *localstackInitState
 RAM.Backend.appConfig.iamClient	ptr	nil *Client
 RDS	root	*rds.Handler
 RDS.Backend	ptr	set *rds.InMemoryBackend
-RDS.Backend.dnsRegistrar	iface	nil
-RDS.Backend.secrets	iface	set *secretsmanager.InMemoryBackend
-RDS.Backend.keys	iface	set kms.keyChecker
-RDS.Backend.engine	ptr	nil *rds.dbEngine
-RDS.Backend.iamAuth	func	set
+RDS.Backend.backendCore	ptr	set *rds.backendCore
+RDS.Backend.backendCore.dnsRegistrar	iface	nil
+RDS.Backend.backendCore.secrets	iface	set *secretsmanager.InMemoryBackend
+RDS.Backend.backendCore.keys	iface	set kms.keyChecker
+RDS.Backend.backendCore.engine	ptr	nil *rds.dbEngine
+RDS.Backend.backendCore.iamAuth	func	set
 RDS.backends	map	nonempty
 RDS.handlers	map	nonempty
 RDS.secretsStore	iface	set *secretsmanager.InMemoryBackend

@@ -29,7 +29,7 @@ func (b *InMemoryBackend) CreateDBClusterEndpoint(
 	if _, exists := b.clusterEndpoints.Get(endpointID); exists {
 		return nil, fmt.Errorf("%w: cluster endpoint %s already exists", ErrClusterEndpointAlreadyExists, endpointID)
 	}
-	cluster, exists := b.clusters.Get(normalizeID(clusterID))
+	cluster, exists := b.clusterLocked(normalizeID(clusterID))
 	if !exists {
 		return nil, fmt.Errorf("%w: cluster %s not found", ErrClusterNotFound, clusterID)
 	}
@@ -101,7 +101,7 @@ func (b *InMemoryBackend) DescribeDBClusterEndpoints(clusterID, endpointID strin
 	b.mu.RLock("DescribeDBClusterEndpoints")
 	defer b.mu.RUnlock()
 	if clusterID != "" {
-		if _, exists := b.clusters.Get(normalizeID(clusterID)); !exists {
+		if _, exists := b.clusterLocked(normalizeID(clusterID)); !exists {
 			return nil, fmt.Errorf("%w: cluster %s not found", ErrClusterNotFound, clusterID)
 		}
 	}
@@ -233,7 +233,7 @@ func (b *InMemoryBackend) ModifyDBClusterEndpoint(
 	if !exists {
 		return nil, fmt.Errorf("%w: cluster endpoint %s not found", ErrClusterEndpointNotFound, endpointID)
 	}
-	if cluster, ok := b.clusters.Get(normalizeID(ep.DBClusterIdentifier)); ok {
+	if cluster, ok := b.clusterUnscopedLocked(normalizeID(ep.DBClusterIdentifier)); ok {
 		if err := checkEndpointMembers(cluster, opts); err != nil {
 			return nil, err
 		}

@@ -2,6 +2,7 @@ package rds
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/binary"
@@ -185,15 +186,17 @@ func (b *InMemoryBackend) proxyTarget(lb *liveDB, proxyPort int) (proxyTarget, b
 
 func (b *InMemoryBackend) fillIAMTarget(lb *liveDB, a *iamAuthTarget) {
 	if strings.HasPrefix(lb.key, unitInstancePrefix) {
-		if inst, found := b.instances.Get(normalizeID(lb.resourceID)); found {
+		if inst, found := b.instanceUnscopedLocked(normalizeID(lb.resourceID)); found {
 			a.enabled, a.resourceID = inst.IAMDatabaseAuthenticationEnabled, inst.DbiResourceID
+			a.account = cmp.Or(inst.OwnerAccountID, a.account)
 		}
 
 		return
 	}
 
-	if c, found := b.clusters.Get(normalizeID(lb.resourceID)); found {
+	if c, found := b.clusterUnscopedLocked(normalizeID(lb.resourceID)); found {
 		a.enabled, a.resourceID = c.IAMDatabaseAuthenticationEnabled, c.DBClusterResourceID
+		a.account = cmp.Or(c.OwnerAccountID, a.account)
 	}
 }
 
