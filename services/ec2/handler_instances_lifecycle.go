@@ -318,7 +318,7 @@ func (h *Handler) runInstancesWithMetadata(
 }
 
 func (h *Handler) handleRunInstances(vals url.Values, reqID string) (any, error) {
-	if err := h.overlayLaunchTemplate(vals); err != nil {
+	if err := h.applyLaunchTemplate(vals); err != nil {
 		return nil, err
 	}
 
@@ -1026,6 +1026,19 @@ func rootDeviceTypeFor(inst *Instance) string {
 	}
 
 	return "ebs"
+}
+
+// applyLaunchTemplate merges the launch template and re-runs the owner checks on what it contributed.
+func (h *Handler) applyLaunchTemplate(vals url.Values) error {
+	if err := h.overlayLaunchTemplate(vals); err != nil {
+		return err
+	}
+
+	if err := h.checkAccountScope(vals); err != nil {
+		return err
+	}
+
+	return h.checkResourceScope("RunInstances", vals)
 }
 
 // overlayLaunchTemplate fills RunInstances parameters the request leaves unset from the

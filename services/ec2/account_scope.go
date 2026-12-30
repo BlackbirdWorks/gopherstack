@@ -13,7 +13,9 @@ const (
 	paramResourceID = "ResourceId"
 )
 
-var scopedIDParam = regexp.MustCompile(`^(InstanceId|VolumeId|SourceVolumeId|ResourceId)(\.\d+)?$`)
+var scopedIDParam = regexp.MustCompile(
+	`^(?:[A-Za-z]+(?:\.\d+)?\.)*(InstanceId|VolumeId|SourceVolumeId|ResourceId)(\.\d+)?$`,
+)
 
 // ownerFor is the owner recorded on a new resource: empty for the backend account or an unknown caller.
 func (b *InMemoryBackend) ownerFor(caller string) string {
@@ -83,6 +85,7 @@ type accountScoper interface {
 	HasResourceOwners() bool
 	ClaimResources(caller string, ids []string)
 	ReleaseResources(ids []string)
+	OwnerKeysFor(ids []string) []string
 	ForeignResources(caller string, candidates []string) map[string]bool
 	ClaimLaunchedInstances(caller string, ids []string)
 	AssociationParent(id string) string
@@ -109,7 +112,7 @@ func (h *Handler) checkAccountScope(vals url.Values) error {
 
 	for k, v := range vals {
 		m := scopedIDParam.FindStringSubmatch(k)
-		if m == nil || len(v) == 0 {
+		if m == nil || len(v) == 0 || isPayloadKey(k) {
 			continue
 		}
 

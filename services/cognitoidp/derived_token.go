@@ -190,7 +190,7 @@ func (b *InMemoryBackend) derivedParamsLocked(
 
 	subjectScopes := tokenScopes(subjectClaims, req.SubjectTokenType)
 	if ext.subject != nil {
-		subjectScopes = client.AllowedOAuthScopes
+		subjectScopes = intersectScopes(ext.subject.scopes, ext.subject.scopes, client.AllowedOAuthScopes)
 	}
 
 	scopes := intersectScopes(req.Scopes, subjectScopes, client.AllowedOAuthScopes)

@@ -421,3 +421,48 @@ func TestResourceCreator_EC2NamedAndFieldOwnedResources(t *testing.T) {
 		})
 	}
 }
+
+func TestResourceCreator_EC2DeleteReleasesOwnership(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		props map[string]any
+		name  string
+		typ   string
+		alias string
+	}{
+		{name: "key pair", typ: "AWS::EC2::KeyPair", props: map[string]any{"KeyName": "stack-key"}, alias: "keyname/"},
+		{name: "placement group", typ: "AWS::EC2::PlacementGroup", props: map[string]any{"Strategy": "cluster"},
+			alias: "pgname/"},
+		{name: "launch template", typ: "AWS::EC2::LaunchTemplate", alias: "ltname/lt-stack",
+			props: map[string]any{
+				"LaunchTemplateName": "lt-stack",
+				"LaunchTemplateData": map[string]any{"ImageId": "ami-12345678", "InstanceType": "t3.micro"},
+			}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			backends := newNetworkAndKMSServiceBackends(t)
+			ec2b, ok := backends.EC2.Backend.(*ec2backend.InMemoryBackend)
+			require.True(t, ok)
+
+			rc := cloudformation.NewResourceCreator(backends)
+			ctx := awsmeta.Set(t.Context(), &awsmeta.Metadata{Account: "111111111111"})
+
+			id, err := rc.Create(ctx, "R", tt.typ, tt.props, nil, nil)
+			require.NoError(t, err)
+
+			ref := tt.alias + id
+			if tt.typ == "AWS::EC2::LaunchTemplate" {
+				ref = tt.alias
+			}
+
+			require.True(t, ec2b.ForeignResources("222222222222", []string{ref})[ref])
+			require.NoError(t, rc.Delete(ctx, tt.typ, id, tt.props, nil))
+			assert.False(t, ec2b.ForeignResources("222222222222", []string{ref})[ref])
+		})
+	}
+}

@@ -1923,7 +1923,8 @@ Where the SDK is silent the emulator chooses:
   hand-built XML signatures. An external credential mints a fresh `gs_auth_seq` and `auth_time`, and a disabled linked user is rejected.
 - Describe derives OIDC endpoints from the issuer's discovery document when `authorize_url`, `token_url`, `attributes_url` or `jwks_uri` is unset, and
   the SAML `SSORedirectBindingURI`/`SLORedirectBindingURI` from `MetadataFile` or a fetched `MetadataURL`; a failed fetch adds nothing.
-- CIMD: a policy needs a public app client; URL client ids resolve through policies sorted by pool and policy id, restricted to the request's domain pool.
+- Identity provider updates keep a stored Apple `private_key` the update omits (Describe hides it); the unsigned Apple `user` field never supplies the claim mapped to `username`; external subject tokens limit derived scopes to the scopes they hold.
+- CIMD: a policy (create or update) needs a public app client and its client cannot gain a secret; overlapping policies resolve by exact match, then longest literal prefix, then policy id; a document needs `redirect_uris` before it is cached; URL client ids resolve through policies sorted by pool and policy id, restricted to the request's domain pool.
 - Passkeys: registration asks for no attestation (`PreferNoAttestation`), so FIDO MDS trust anchors do not apply; the SDK says nothing about
   attestation (grep of api_op_StartWebAuthnRegistration.go, api_op_CompleteWebAuthnRegistration.go, types.go finds no hit). The custom-sender
   `userpool-id` encryption context is published (delivery_custom_sender.go, covered by delivery_custom_sender_test.go).

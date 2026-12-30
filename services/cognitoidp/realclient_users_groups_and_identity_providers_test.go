@@ -119,6 +119,8 @@ func TestIdentityProviders_RealClient(t *testing.T) {
 			"client_id":     "abc123",
 			"client_secret": "shh",
 			"oidc_issuer":   "https://issuer.example.com",
+			"authorize_url": "https://issuer.example.com/authorize", "token_url": "https://issuer.example.com/token",
+			"jwks_uri": "https://issuer.example.com/jwks", "attributes_url": "https://issuer.example.com/userInfo",
 		},
 		IdpIdentifiers: []string{"my-oidc-identifier"},
 	})
@@ -149,9 +151,13 @@ func TestIdentityProviders_RealClient(t *testing.T) {
 	_, err = client.UpdateIdentityProvider(t.Context(), &cognitoidpsdk.UpdateIdentityProviderInput{
 		UserPoolId: aws.String(poolID), ProviderName: aws.String("MyOIDC"),
 		ProviderDetails: map[string]string{
-			"client_id":     "abc123",
-			"client_secret": "shh",
-			"oidc_issuer":   "https://new-issuer.example.com",
+			"client_id":      "abc123",
+			"client_secret":  "shh",
+			"oidc_issuer":    "https://new-issuer.example.com",
+			"authorize_url":  "https://new-issuer.example.com/authorize",
+			"token_url":      "https://new-issuer.example.com/token",
+			"jwks_uri":       "https://new-issuer.example.com/jwks",
+			"attributes_url": "https://new-issuer.example.com/userInfo",
 		},
 	})
 	require.NoError(t, err)

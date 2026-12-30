@@ -137,14 +137,15 @@ type appleUserField struct {
 }
 
 // mergeAppleUser fills claims the id_token lacks from the one-time `user` form field Apple posts on first sign-in.
-func mergeAppleUser(claims map[string]any, raw string) {
+// The unsigned field never supplies identityClaim, the claim that selects the signed-in user.
+func mergeAppleUser(claims map[string]any, raw, identityClaim string) {
 	var u appleUserField
 	if raw == "" || json.Unmarshal([]byte(raw), &u, jsonx.V1()) != nil {
 		return
 	}
 
 	set := func(k, v string) {
-		if _, has := claims[k]; !has && v != "" {
+		if _, has := claims[k]; !has && v != "" && k != identityClaim {
 			claims[k] = v
 		}
 	}

@@ -230,3 +230,61 @@ func TestGetDerivedTokenOIDCUserState(t *testing.T) {
 		})
 	}
 }
+
+func TestGetDerivedTokenOIDCScopeLimits(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		tokenScp  string
+		requested []string
+		want      []string
+	}{
+		{
+			name:      "requested but not held",
+			tokenScp:  "openid",
+			requested: []string{"openid", "email"},
+			want:      []string{"openid"},
+		},
+		{name: "omitted keeps held scopes", tokenScp: "openid profile", want: []string{"openid", "profile"}},
+		{name: "held but not allowed", tokenScp: "openid orders/write", want: []string{"openid"}},
+		{name: "none held", requested: []string{"openid"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			idp := newFakeIDP(t)
+			env := newFedEnv(t, idp, []string{fedProvider}, true)
+			require.NoError(
+				t,
+				env.backend.AdminLinkProviderForUser(env.poolID, oauthUser, fedProvider, "sub", fedSubject),
+			)
+
+			claims := jwt.MapClaims{
+				"iss": idp.srv.URL, "aud": fedClientID, "sub": fedSubject, "exp": time.Now().Add(time.Hour).Unix(),
+			}
+			if tt.tokenScp != "" {
+				claims["scope"] = tt.tokenScp
+			}
+
+			tok := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
+			tok.Header["kid"] = fedKID
+
+			signed, err := tok.SignedString(idp.key)
+			require.NoError(t, err)
+
+			out, err := newTestCognitoIDPClient(t, env.handler).GetDerivedToken(t.Context(),
+				&cognitoidpsdk.GetDerivedTokenInput{
+					ClientId:                 aws.String(env.clientID),
+					SubjectToken:             aws.String(signed),
+					SubjectTokenType:         types.TokenTypeIdentifierTypeIdToken,
+					SubjectTokenProviderName: aws.String(fedProvider),
+					Scopes:                   tt.requested,
+				})
+			require.NoError(t, err)
+			assert.ElementsMatch(t, tt.want, out.Scopes)
+		})
+	}
+}

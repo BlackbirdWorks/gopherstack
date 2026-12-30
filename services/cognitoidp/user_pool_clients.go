@@ -156,6 +156,14 @@ func (b *InMemoryBackend) AddUserPoolClientSecret(userPoolID, clientID string) (
 		return nil, fmt.Errorf("%w: client %q does not belong to pool %q", ErrClientNotFound, clientID, userPoolID)
 	}
 
+	if b.cimdPolicyUsesClientLocked(userPoolID, clientID) {
+		return nil, fmt.Errorf(
+			"%w: client %q is used by a CIMD policy and must stay public",
+			ErrInvalidParameter,
+			clientID,
+		)
+	}
+
 	if len(client.ExtraClientSecrets) >= maxExtraClientSecrets {
 		return nil, fmt.Errorf(
 			"%w: client %q already has the maximum number of active secrets",

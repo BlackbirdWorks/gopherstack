@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 )
@@ -43,12 +44,12 @@ func (b *InMemoryBackend) SupportabilityScores(
 	zoneIDs, instanceTypes []string, amount int, unit, market string,
 ) (string, []SupportabilityRow) {
 	known := map[string]string{}
-	for _, az := range b.DescribeAvailabilityZones(b.Region) {
-		known[availabilityZoneID(az)] = az
-	}
 
-	b.mu.RLock("SupportabilityScores")
-	defer b.mu.RUnlock()
+	for _, region := range append([]string{b.Region}, b.DescribeRegions()...) {
+		for _, az := range b.DescribeAvailabilityZones(region) {
+			known[availabilityZoneID(az)] = az
+		}
+	}
 
 	zoneIDs, instanceTypes = uniqueInOrder(zoneIDs), uniqueInOrder(instanceTypes)
 	rows := make([]SupportabilityRow, 0, len(zoneIDs)*len(instanceTypes))
@@ -56,7 +57,7 @@ func (b *InMemoryBackend) SupportabilityScores(
 
 	for _, it := range instanceTypes {
 		for _, zid := range zoneIDs {
-			held, ok := b.heldCapacityLocked(known[zid], it, unit, market)
+			held, ok := b.regionHeldCapacity(known[zid], it, unit, market)
 			if !ok {
 				rows = append(rows, SupportabilityRow{ZoneID: zid, InstanceType: it, Score: supportUnsupported})
 
@@ -90,11 +91,34 @@ func uniqueInOrder(in []string) []string {
 	return out
 }
 
-// heldCapacityLocked returns the capacity held for a type in a zone, in the requested unit; ok is false when
-// the zone is outside the region or the type is not in the catalog.
-func (b *InMemoryBackend) heldCapacityLocked(az, instanceType, unit, market string) (int, bool) {
+// regionHeldCapacity reads the capacity from the backend of the zone's region; without a peer only the baseline counts.
+func (b *InMemoryBackend) regionHeldCapacity(az, instanceType, unit, market string) (int, bool) {
+	if az == "" {
+		return 0, false
+	}
+
+	owner, region := b, az[:len(az)-1]
+	if region != b.Region {
+		owner = b.peerRegionBackend(region)
+	}
+
+	if owner == nil {
+		return heldCapacity(nil, time.Time{}, az, instanceType, unit, market)
+	}
+
+	owner.mu.RLock("SupportabilityScores")
+	defer owner.mu.RUnlock()
+
+	return heldCapacity(owner.capacityReservations.All(), owner.now().UTC(), az, instanceType, unit, market)
+}
+
+// heldCapacity returns the capacity held for a type in a zone, in the requested unit; ok is false when
+// the type is not in the catalog. Reservations are advanced on copies so an expired one holds nothing.
+func heldCapacity(
+	reservations []*CapacityReservation, now time.Time, az, instanceType, unit, market string,
+) (int, bool) {
 	spec, inCatalog := instanceTypeCatalog[instanceType]
-	if !inCatalog || az == "" {
+	if !inCatalog {
 		return 0, false
 	}
 
@@ -104,9 +128,12 @@ func (b *InMemoryBackend) heldCapacityLocked(az, instanceType, unit, market stri
 	case supportMarketSpot:
 		held = supportSpotBaseline
 	default:
-		for _, cr := range b.capacityReservations.All() {
-			if cr.InstanceType == instanceType && cr.AvailabilityZone == az && cr.State == "active" {
-				held += cr.AvailableInstanceCount
+		for _, cr := range reservations {
+			cp := *cr
+			advanceCapacityReservation(&cp, now)
+
+			if cp.InstanceType == instanceType && cp.AvailabilityZone == az && cp.State == stateActive {
+				held += cp.AvailableInstanceCount
 			}
 		}
 	}
@@ -225,7 +252,7 @@ func (h *Handler) supportabilityTypes(vals url.Values) ([]string, error) {
 			}
 		}
 
-		q, err := parseInstanceRequirementsQuery(inner)
+		q, err := parseInstanceRequirementsQueryOpts(inner, false)
 		if err != nil {
 			return nil, err
 		}

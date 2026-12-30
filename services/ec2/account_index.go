@@ -91,6 +91,30 @@ func (b *InMemoryBackend) claimOwnerFieldLocked(id, caller string) bool {
 	return true
 }
 
+// OwnerKeysFor expands ids to every owner-index key they hold: a launch template's name alias and a key pair's id.
+func (b *InMemoryBackend) OwnerKeysFor(ids []string) []string {
+	out := slices.Clone(ids)
+
+	b.mu.RLock("OwnerKeysFor")
+	defer b.mu.RUnlock()
+
+	for _, id := range ids {
+		if lt, ok := b.launchTemplates.Get(id); ok && strings.HasPrefix(id, prefixLT) {
+			out = append(out, ltNamePrefix+lt.Name)
+		}
+
+		if name, ok := strings.CutPrefix(id, keyNamePrefix); ok {
+			for _, kp := range b.keyPairs.All() {
+				if kp.Name == name {
+					out = append(out, kp.KeyPairID)
+				}
+			}
+		}
+	}
+
+	return out
+}
+
 // ReleaseResources forgets the owners of deleted ids.
 func (b *InMemoryBackend) ReleaseResources(ids []string) {
 	if !b.hasOwners() {
@@ -119,7 +143,10 @@ func (b *InMemoryBackend) ForeignResources(caller string, candidates []string) m
 	var out map[string]bool
 
 	for _, id := range candidates {
-		if owner, ok := b.ownerOfLocked(id); ok && !b.visibleToLocked(caller, owner) {
+		if owner, ok := b.ownerOfLocked(
+			id,
+		); ok && !b.visibleToLocked(caller, owner) &&
+			!b.peeringAccepterLocked(caller, id) {
 			if out == nil {
 				out = map[string]bool{}
 			}
@@ -129,6 +156,18 @@ func (b *InMemoryBackend) ForeignResources(caller string, candidates []string) m
 	}
 
 	return out
+}
+
+func (b *InMemoryBackend) peeringAccepterLocked(caller, id string) bool {
+	if pc, ok := b.vpcPeeringConnections.Get(id); ok {
+		return pc.AccepterOwnerID == caller
+	}
+
+	if att, ok := b.tgwPeeringAttachments.Get(id); ok {
+		return att.AccepterOwnerID == caller
+	}
+
+	return false
 }
 
 func (b *InMemoryBackend) ownerOfLocked(id string) (string, bool) {
@@ -162,6 +201,9 @@ func isPayloadKey(k string) bool {
 		strings.Contains(k, "TagSpecification") || strings.HasSuffix(k, "Description")
 }
 
+// isPeerParam reports the peering parameters that name the other party's resource.
+func isPeerParam(k string) bool { return k == "PeerVpcId" || k == "PeerTransitGatewayId" }
+
 // requestRefs lists the scoped resource ids and names a request addresses.
 func requestRefs(action string, vals url.Values) []string {
 	isPG := strings.Contains(action, "PlacementGroup")
@@ -170,7 +212,7 @@ func requestRefs(action string, vals url.Values) []string {
 
 	for _, k := range slices.Sorted(maps.Keys(vals)) {
 		vs := vals[k]
-		if isPayloadKey(k) || len(vs) == 0 {
+		if isPayloadKey(k) || isPeerParam(k) || len(vs) == 0 {
 			continue
 		}
 

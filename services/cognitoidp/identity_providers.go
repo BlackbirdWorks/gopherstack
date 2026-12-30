@@ -121,7 +121,7 @@ func (b *InMemoryBackend) UpdateIdentityProviderFull(
 	}
 
 	if providerDetails != nil {
-		idp.ProviderDetails = maps.Clone(providerDetails)
+		idp.ProviderDetails = detailsKeepingStoredKey(idp, providerDetails)
 	}
 
 	if attributeMapping != nil {
@@ -270,7 +270,7 @@ func (b *InMemoryBackend) UpdateIdentityProvider(
 	}
 
 	if providerDetails != nil {
-		idp.ProviderDetails = maps.Clone(providerDetails)
+		idp.ProviderDetails = detailsKeepingStoredKey(idp, providerDetails)
 	}
 	idp.LastModifiedAt = time.Now()
 
@@ -367,4 +367,17 @@ func (b *InMemoryBackend) AdminLinkProviderForUser(
 	user.UpdatedAt = time.Now()
 
 	return nil
+}
+
+// detailsKeepingStoredKey copies update details, keeping an Apple private key the update omits: Describe hides it.
+func detailsKeepingStoredKey(idp *IdentityProvider, update map[string]string) map[string]string {
+	out := maps.Clone(update)
+
+	if key := idp.ProviderDetails[detailApplePrivateKey]; idp.ProviderType == providerTypeApple && key != "" {
+		if _, ok := out[detailApplePrivateKey]; !ok {
+			out[detailApplePrivateKey] = key
+		}
+	}
+
+	return out
 }

@@ -90,3 +90,45 @@ func TestAppleFederationReadsUserFormField(t *testing.T) {
 		})
 	}
 }
+
+func TestAppleFederationUnsignedFieldCannotSelectUser(t *testing.T) {
+	t.Parallel()
+
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	require.NoError(t, err)
+
+	idp := newFakeIDP(t)
+	idp.claims = map[string]any{}
+
+	env := newProviderEnv(t, "SignInWithApple", map[string]string{
+		"client_id":        fedClientID,
+		"team_id":          "TEAM123",
+		"key_id":           "KEY456",
+		"private_key":      string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})),
+		"authorize_scopes": "email name",
+		"oidc_issuer":      idp.srv.URL,
+		"authorize_url":    idp.srv.URL + "/authorize",
+		"token_url":        idp.srv.URL + "/token",
+		"jwks_uri":         idp.srv.URL + "/jwks",
+	}, map[string]string{"username": "name"})
+	env.idp = idp
+	idp.secretOK = func(string) bool { return true }
+
+	q := authorizeQuery(env.clientID, "")
+	q.Set("identity_provider", fedProvider)
+
+	authResp, _ := env.get(t, "/oauth2/authorize?"+q.Encode(), nil)
+	cb, err := url.Parse(env.viaIDP(t, authResp))
+	require.NoError(t, err)
+
+	form := cb.Query()
+	form.Set("user", `{"name":{"firstName":"Ada","lastName":"Lovelace"}}`)
+
+	resp, _ := env.postForm(t, "/oauth2/idpresponse", form, nil)
+	appQ := locationQuery(t, resp)
+	assert.Empty(t, appQ.Get("code"))
+	assert.NotEmpty(t, appQ.Get("error"))
+}

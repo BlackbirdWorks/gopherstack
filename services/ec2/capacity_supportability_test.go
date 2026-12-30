@@ -52,7 +52,7 @@ func TestGetCapacityManagerSupportabilityScores(t *testing.T) {
 			input: ec2sdk.GetCapacityManagerSupportabilityScoresInput{
 				CapacityAmount: aws.Int32(1), CapacityUnit: ec2types.CapacityUnitVcpus,
 				MarketType: ec2types.SupportabilityMarketTypeOnDemand, InstanceTypes: []string{"m5.large", "zz9.mega"},
-				CapacityAvailabilityZoneIds: []string{"use1-az1", "euw1-az1"},
+				CapacityAvailabilityZoneIds: []string{"use1-az1", "zzz9-az9"},
 			},
 			wantAgg: ec2types.SupportabilityScoreHigh,
 			wantScore: []ec2types.SupportabilityScore{

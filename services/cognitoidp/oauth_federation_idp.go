@@ -377,7 +377,15 @@ func (c *oidcConfig) fetchAttributes(ctx context.Context, accessToken string, cl
 	return nil
 }
 
-var idpTransport = httpclient.NewTransport() //nolint:gochecknoglobals // one pooled transport per service package
+var idpTransport = oneShotTransport() //nolint:gochecknoglobals // one transport per service package
+
+// oneShotTransport closes each IdP connection after its response: the fetches are rare and nothing closes the pool.
+func oneShotTransport() *http.Transport {
+	t := httpclient.NewTransport()
+	t.DisableKeepAlives = true
+
+	return t
+}
 
 // dropEmptyFieldSelection skips the attributes request when its field selection is empty: the People API
 // rejects an empty personFields, and Describe shows that URL for a Google provider with no mapped attributes.

@@ -270,6 +270,8 @@ func (rc *ResourceCreator) WithNestedStackCreator(nsc NestedStackCreator) {
 type ec2OwnerClaimer interface {
 	ClaimResources(caller string, ids []string)
 	ClaimVPCResources(caller, vpcID string)
+	ReleaseResources(ids []string)
+	OwnerKeysFor(ids []string) []string
 }
 
 // Create creates a resource and returns its physical ID. EC2 resources are owned by the requesting account.
@@ -1487,12 +1489,39 @@ func (rc *ResourceCreator) Delete(
 		return nil
 	}
 
+	keys := rc.ec2OwnerKeys(resourceType, physicalID)
+
 	err := rc.deleteResource(rc.withStackRegion(ctx), resourceType, physicalID, props, stackPhysicalIDs)
-	if isResourceGoneError(err) {
+	if err == nil || isResourceGoneError(err) {
+		rc.releaseEC2Owners(keys)
+
 		return nil
 	}
 
 	return err
+}
+
+func (rc *ResourceCreator) ec2OwnerKeys(resourceType, physicalID string) []string {
+	if rc.backends == nil || rc.backends.EC2 == nil || !strings.HasPrefix(resourceType, "AWS::EC2::") {
+		return nil
+	}
+
+	c, ok := rc.backends.EC2.Backend.(ec2OwnerClaimer)
+	if !ok {
+		return nil
+	}
+
+	return c.OwnerKeysFor(append([]string{physicalID}, ec2OwnershipAliases(resourceType, physicalID)...))
+}
+
+func (rc *ResourceCreator) releaseEC2Owners(keys []string) {
+	if len(keys) == 0 {
+		return
+	}
+
+	if c, ok := rc.backends.EC2.Backend.(ec2OwnerClaimer); ok {
+		c.ReleaseResources(keys)
+	}
 }
 
 // isResourceGoneError reports whether delErr is a NotFound-class error; every such error

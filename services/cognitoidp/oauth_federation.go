@@ -239,7 +239,7 @@ func (h *Handler) completeFederation(c *echo.Context, st *idpState, code, appleU
 	}
 
 	if cfg.providerType == providerTypeApple {
-		mergeAppleUser(claims, appleUser)
+		mergeAppleUser(claims, appleUser, idpSubjectClaim(idp))
 	}
 
 	username, err := h.Backend.federatedSignIn(st.PoolID, st.ClientID, idp, claims, cfg.issuer)

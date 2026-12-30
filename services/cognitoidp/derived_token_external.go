@@ -13,6 +13,7 @@ type externalIdentity struct {
 	provider string
 	subject  string
 	issuer   string
+	scopes   []string
 }
 
 type externalTokens struct {
@@ -99,7 +100,27 @@ func (b *InMemoryBackend) externalIdentityFor(
 		return nil, fmt.Errorf("%w: IdP claim %q is missing", ErrInvalidParameter, idpSubjectClaim(idp))
 	}
 
-	return &externalIdentity{provider: provider, subject: subject, issuer: issuer}, nil
+	return &externalIdentity{
+		provider: provider, subject: subject, issuer: issuer, scopes: externalScopes(claims),
+	}, nil
+}
+
+// externalScopes reads the scopes an external token holds from its scope or scp claim.
+func externalScopes(claims map[string]any) []string {
+	if s, ok := claims[claimScope].(string); ok {
+		return splitScopeString(s)
+	}
+
+	list, _ := claims["scp"].([]any)
+	out := make([]string, 0, len(list))
+
+	for _, v := range list {
+		if s, ok := v.(string); ok {
+			out = append(out, s)
+		}
+	}
+
+	return out
 }
 
 func idpSubjectClaim(idp *IdentityProvider) string {
