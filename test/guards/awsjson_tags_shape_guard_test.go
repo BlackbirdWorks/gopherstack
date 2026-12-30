@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -457,9 +458,20 @@ func scanHandlerTagFields(t *testing.T, dir string) []handlerTagField {
 func dirSDKPackages(t *testing.T, dir string) map[string]bool {
 	t.Helper()
 
+	return dirSDKPackagesSkipping(t, dir)
+}
+
+// dirSDKPackagesSkipping is dirSDKPackages without the named subdirectories.
+func dirSDKPackagesSkipping(t *testing.T, dir string, skip ...string) map[string]bool {
+	t.Helper()
+
 	pkgs := map[string]bool{}
 
 	require.NoError(t, filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err == nil && d.IsDir() && slices.Contains(skip, d.Name()) {
+			return filepath.SkipDir
+		}
+
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") {
 			return err
 		}

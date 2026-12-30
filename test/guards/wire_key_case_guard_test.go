@@ -207,7 +207,7 @@ func TestWireKeysMatchSDKCase(t *testing.T) {
 
 		dir := filepath.Join("services", e.Name())
 
-		pkgs := dirSDKPackages(t, dir)
+		pkgs := dirSDKPackagesSkipping(t, dir, "sdkwire")
 		if _, ok := sdk[e.Name()]; ok {
 			pkgs = map[string]bool{e.Name(): true}
 		}

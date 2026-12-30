@@ -5,7 +5,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -210,6 +212,10 @@ func (r *KubernetesRuntime) buildPod(spec Spec, name string, g grant) (*corev1.P
 
 	r.addArchives(pod, spec.Archives, g)
 
+	if err := r.addInjection(pod); err != nil {
+		return nil, err
+	}
+
 	return pod, nil
 }
 
@@ -276,4 +282,126 @@ func hasMount(mounts []corev1.VolumeMount, name string) bool {
 	}
 
 	return false
+}
+
+const (
+	podCAVolume    = "gopherstack-ca"
+	podCAContainer = "ca"
+	podCAPEMEnv    = "CA_PEM_"
+	podCAFile      = "ca.pem"
+	// podCAChunk keeps each environment value far below the kernel's per-string exec limit (128 KiB).
+	podCAChunk = 64 << 10
+	// podCAMaxChunks bounds the bundle a Pod spec carries.
+	podCAMaxChunks = 8
+)
+
+// ErrCABundleTooLarge is returned when the injected CA bundle cannot be carried in a Pod spec.
+var ErrCABundleTooLarge = errors.New("injected CA bundle is too large to deliver to a Pod")
+
+// caChunks splits pem into environment values and the shell script that writes them back, in order, to /ca.
+func caChunks(pem []byte) ([]corev1.EnvVar, string, error) {
+	n := (len(pem) + podCAChunk - 1) / podCAChunk
+	if n > podCAMaxChunks {
+		return nil, "", fmt.Errorf("%w: %d bytes, limit %d", ErrCABundleTooLarge, len(pem), podCAMaxChunks*podCAChunk)
+	}
+
+	env := make([]corev1.EnvVar, 0, n)
+
+	var script strings.Builder
+
+	script.WriteString("{ ")
+
+	for i := range n {
+		name := podCAPEMEnv + strconv.Itoa(i)
+		env = append(env, corev1.EnvVar{Name: name, Value: string(pem[i*podCAChunk : min((i+1)*podCAChunk, len(pem))])})
+		script.WriteString(`printf '%s' "$` + name + `"; `)
+	}
+
+	script.WriteString("} > /ca/" + podCAFile)
+
+	return env, script.String(), nil
+}
+
+// addInjection points the Pod at the injected DNS servers and delivers the injected CA bundle: an initContainer
+// writes the PEM into an emptyDir and the function mounts only that file read-only, so no host path or ConfigMap
+// is needed and other files under the CA directory stay visible.
+func (r *KubernetesRuntime) addInjection(pod *corev1.Pod) error {
+	inj := r.inject
+	if inj == nil {
+		return nil
+	}
+
+	if len(inj.DNS) > 0 {
+		injectDNS(pod, r.ns, r.domain, inj.DNS)
+	}
+
+	if inj.CAFile == "" {
+		return nil
+	}
+
+	pem, err := os.ReadFile(inj.CAFile)
+	if err != nil {
+		return fmt.Errorf("read injected CA %q: %w", inj.CAFile, err)
+	}
+
+	env, script, err := caChunks(pem)
+	if err != nil {
+		return err
+	}
+
+	pod.Spec.Volumes = append(pod.Spec.Volumes, corev1.Volume{
+		Name: podCAVolume, EmptyDir: &corev1.EmptyDirVolumeSource{},
+	})
+	pod.Spec.Containers[0].VolumeMounts = append(pod.Spec.Containers[0].VolumeMounts, corev1.VolumeMount{
+		Name: podCAVolume, MountPath: InjectedCAPath, SubPath: podCAFile, ReadOnly: true,
+	})
+
+	pod.Spec.InitContainers = append(pod.Spec.InitContainers, corev1.Container{
+		Name:            podCAContainer,
+		Image:           r.fetchImage,
+		Command:         []string{"/bin/sh", "-c", script},
+		Env:             env,
+		VolumeMounts:    []corev1.VolumeMount{{Name: podCAVolume, MountPath: "/ca"}},
+		SecurityContext: &corev1.SecurityContext{AllowPrivilegeEscalation: new(false)},
+	})
+
+	main := &pod.Spec.Containers[0]
+
+	for _, k := range []string{"AWS_CA_BUNDLE", "REQUESTS_CA_BUNDLE", "NODE_EXTRA_CA_CERTS", "CURL_CA_BUNDLE"} {
+		if !slices.ContainsFunc(main.Env, func(e corev1.EnvVar) bool { return e.Name == k }) {
+			main.Env = append(main.Env, corev1.EnvVar{Name: k, Value: InjectedCAPath})
+		}
+	}
+
+	return nil
+}
+
+// maxPodNameservers is the Kubernetes API limit on dnsConfig.nameservers.
+const maxPodNameservers = 3
+
+// injectDNS makes the injected resolvers the Pod's first ones. ClusterFirst would consult cluster DNS before
+// nameservers added through dnsConfig, so AWS names could resolve around the emulator; DNSPolicy None lets the
+// listed order decide. The list is capped at the API limit, injected servers first, and the cluster search domains
+// are kept so short in-cluster names still expand.
+func injectDNS(pod *corev1.Pod, ns, domain string, servers []string) {
+	cfg := pod.Spec.DNSConfig
+	if cfg == nil {
+		cfg = &corev1.PodDNSConfig{}
+	}
+
+	merged := slices.Clone(servers)
+
+	for _, s := range cfg.Nameservers {
+		if !slices.Contains(merged, s) {
+			merged = append(merged, s)
+		}
+	}
+
+	cfg.Nameservers = merged[:min(len(merged), maxPodNameservers)]
+	pod.Spec.DNSConfig = cfg
+	pod.Spec.DNSPolicy = corev1.DNSNone
+
+	if len(cfg.Searches) == 0 {
+		cfg.Searches = []string{ns + ".svc." + domain, "svc." + domain, domain}
+	}
 }

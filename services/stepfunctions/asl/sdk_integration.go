@@ -93,6 +93,10 @@ func sdkCallFor(resource string) (SDKCall, bool) {
 		return SDKCall{}, false
 	}
 
+	if svc == "bedrockruntime" && action == "createModelCustomizationJob" {
+		svc = "bedrock"
+	}
+
 	return SDKCall{Service: svc, Action: action, Pattern: pattern, Optimized: true}, true
 }
 

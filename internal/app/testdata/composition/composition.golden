@@ -5159,8 +5159,8 @@ Firehose.Backend.s3	iface	set *s3.InMemoryBackend
 Firehose.Backend.glue	iface	set *firehoseGlueSchema
 Firehose.Backend.glue.backend	ptr	set *glue.InMemoryBackend
 Firehose.Backend.lambda	iface	set *lambda.InMemoryBackend
-Firehose.Backend.kinesisBackend	iface	set *kinesisStreamReaderAdapter
-Firehose.Backend.kinesisBackend.backend	ptr	set *kinesis.InMemoryBackend
+Firehose.Backend.kinesisBackend	iface	set *firehoseKinesisReader
+Firehose.Backend.kinesisBackend.kinesisStreamReaderAdapter.backend	ptr	set *kinesis.InMemoryBackend
 Firehose.Backend.redshiftData	iface	set *firehoseRedshiftDataExecutorAdapter
 Firehose.Backend.redshiftData.backend	ptr	set *redshiftdata.InMemoryBackend
 Firehose.Backend.cwLogs	iface	set *cwLogsAdapter
@@ -6799,6 +6799,8 @@ LambdaWeb.Backend.creds.inner.byName	map	nonempty
 LambdaWeb.Backend.metrics	iface	set *Async
 LambdaWeb.Backend.keys	iface	set lambdaWebKeys
 LambdaWeb.Backend.keys.backend	ptr	set *kms.InMemoryBackend
+LambdaWeb.Backend.crypter	iface	set lambdaWebKeys
+LambdaWeb.Backend.crypter.backend	ptr	set *kms.InMemoryBackend
 LambdaWeb.Backend.roleTrust	iface	set *sts.InMemoryBackend
 LambdaWeb.Backend.roleAuth	iface	nil
 LambdaWeb.Backend.orgs	iface	set *organizations.InMemoryBackend

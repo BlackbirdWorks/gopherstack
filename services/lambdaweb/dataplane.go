@@ -1,11 +1,14 @@
 package lambdaweb
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"slices"
@@ -368,14 +371,7 @@ func (b *InMemoryBackend) proxy(
 		return
 	}
 
-	b.mu.RLock("proxyRevision")
-	rev, found := b.revisions.Get(revisionKey(ep.Region, ep.FunctionName, revID))
-
-	var cp *Revision
-	if found {
-		cp = rev.clone()
-	}
-	b.mu.RUnlock()
+	cp := b.revisionForLaunch(revisionKey(ep.Region, ep.FunctionName, revID))
 
 	if cp == nil || cp.State != stateActive {
 		platformError(w, http.StatusConflict, errRevisionNotActive, "")
@@ -409,7 +405,14 @@ func (b *InMemoryBackend) proxy(
 	env := lease.inst.env
 	host, port := env.Addr()
 
-	out, err := b.outbound(ctx, r, ep, reqID, net.JoinHostPort(host, strconv.Itoa(port)))
+	payload, err := bufferBody(ctx, w, r)
+	if err != nil {
+		bodyFailed(ctx, w, err)
+
+		return
+	}
+
+	out, err := b.outbound(ctx, r, payload, ep, reqID, net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
 		platformError(w, http.StatusBadGateway, errTimeoutListen, "")
 
@@ -425,6 +428,42 @@ func (b *InMemoryBackend) proxy(
 	defer resp.Body.Close()
 
 	copyResponse(w, resp, reqID, lease.inst.stream)
+}
+
+// revisionForLaunch returns a copy of the revision with its environment in the clear, or nil when it is gone. A
+// revision whose environment cannot be decrypted carries the error for the launch preflight; the next launch retries.
+func (b *InMemoryBackend) revisionForLaunch(key string) *Revision {
+	b.mu.RLock("proxyRevision")
+	rev, found := b.revisions.Get(key)
+
+	if found && (len(rev.EnvCiphertext) == 0 || rev.plainEnv != nil) {
+		cp := rev.clone()
+		if len(rev.EnvCiphertext) > 0 {
+			cp.ServiceConfig.EnvironmentVariables = maps.Clone(rev.plainEnv)
+		}
+
+		b.mu.RUnlock()
+
+		return cp
+	}
+
+	b.mu.RUnlock()
+
+	if !found {
+		return nil
+	}
+
+	b.mu.Lock("proxyRevisionHydrate")
+	defer b.mu.Unlock()
+
+	if rev, found = b.revisions.Get(key); !found {
+		return nil
+	}
+
+	cp, err := b.revealLocked(rev)
+	cp.envErr = err
+
+	return cp
 }
 
 func scopeOf(ep *Endpoint, serve string) []string {
@@ -483,6 +522,17 @@ func upstreamFailed(ctx context.Context, w http.ResponseWriter, err error) {
 	}
 }
 
+// SetUpstreamTransport routes requests to execution environments through rt instead of the default transport.
+func (b *InMemoryBackend) SetUpstreamTransport(rt http.RoundTripper) {
+	b.run.mu.Lock("SetUpstreamTransport")
+	defer b.run.mu.Unlock()
+
+	b.run.client = &http.Client{
+		Transport:     rt,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
 func (b *InMemoryBackend) httpClient() *http.Client {
 	b.run.mu.Lock("httpClient")
 	defer b.run.mu.Unlock()
@@ -496,17 +546,100 @@ func (b *InMemoryBackend) httpClient() *http.Client {
 	return b.run.client
 }
 
+// maxPresizedBody caps the allocation made from a client-declared Content-Length.
+const maxPresizedBody = 8 << 20
+
+// maxRequestBody bounds the memory a buffered request body may take; the Web Functions documentation states no
+// request payload limit, so this is an emulator safety bound.
+const maxRequestBody = 32 << 20
+
+var errBodyTooLarge = errors.New("request body exceeds the buffering limit")
+
+type bodyResult struct {
+	err  error
+	data []byte
+}
+
+// bufferBody reads the whole request body: Lambda delivers it in full before the application responds. The read
+// stops at the invocation deadline and never holds more than maxRequestBody bytes.
+func bufferBody(ctx context.Context, w http.ResponseWriter, r *http.Request) ([]byte, error) {
+	if r.Body == nil || r.Body == http.NoBody {
+		return nil, nil
+	}
+
+	if r.ContentLength > maxRequestBody {
+		return nil, errBodyTooLarge
+	}
+
+	if dl, ok := ctx.Deadline(); ok {
+		_ = http.NewResponseController(w).SetReadDeadline(dl)
+	}
+
+	done := make(chan bodyResult, 1)
+
+	go func() {
+		data, err := readBounded(r.Body, r.ContentLength)
+		done <- bodyResult{data: data, err: err}
+	}()
+
+	select {
+	case res := <-done:
+		return res.data, res.err
+	case <-ctx.Done():
+		return nil, fmt.Errorf("reading request body: %w", ctx.Err())
+	}
+}
+
+func readBounded(body io.Reader, declared int64) ([]byte, error) {
+	if declared > 0 && declared <= maxPresizedBody {
+		buf := make([]byte, declared)
+		if _, err := io.ReadFull(body, buf); err != nil {
+			return nil, err //nolint:wrapcheck // surfaced as a 400 by the caller
+		}
+
+		return buf, nil
+	}
+
+	data, err := io.ReadAll(io.LimitReader(body, maxRequestBody+1))
+	if err != nil {
+		return nil, err //nolint:wrapcheck // surfaced as a 400 by the caller
+	}
+
+	if len(data) > maxRequestBody {
+		return nil, errBodyTooLarge
+	}
+
+	return data, nil
+}
+
+func bodyFailed(ctx context.Context, w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, errBodyTooLarge):
+		w.Header().Set("Connection", "close")
+		platformError(w, http.StatusRequestEntityTooLarge, "", "The request body is too large.")
+	case ctx.Err() != nil:
+		upstreamFailed(ctx, w, err)
+	default:
+		platformError(w, http.StatusBadRequest, errMalformedRequest, "")
+	}
+}
+
 func (b *InMemoryBackend) outbound(
-	ctx context.Context, r *http.Request, ep *Endpoint, reqID, addr string,
+	ctx context.Context, r *http.Request, payload []byte, ep *Endpoint, reqID, addr string,
 ) (*http.Request, error) {
 	target := "http://" + addr + r.URL.RequestURI()
-	out, err := http.NewRequestWithContext(ctx, r.Method, target, r.Body) //nolint:gosec // addr is our own environment
+
+	var body io.Reader = http.NoBody
+	if len(payload) > 0 {
+		body = bytes.NewReader(payload)
+	}
+
+	out, err := http.NewRequestWithContext(ctx, r.Method, target, body) //nolint:gosec // addr is our own environment
 	if err != nil {
 		return nil, err //nolint:wrapcheck // surfaced as a 502 by the caller
 	}
 
 	out.Header = r.Header.Clone()
-	out.ContentLength = r.ContentLength
 
 	for _, v := range r.Header.Values("Connection") {
 		for name := range strings.SplitSeq(v, ",") {

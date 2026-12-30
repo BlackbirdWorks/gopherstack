@@ -37,11 +37,18 @@
           "properties": {
             "namespace": {"type": "string"},
             "fetchImage": {"type": "string", "minLength": 1},
+            "clusterDomain": {"type": "string", "minLength": 1},
             "codePort": {"type": "integer", "minimum": 1, "maximum": 65535},
             "ecs": {
               "type": "object",
               "properties": {
                 "enabled": {"type": "boolean"},
+                "exec": {"type": "boolean"}
+              }
+            },
+            "lambda": {
+              "type": "object",
+              "properties": {
                 "exec": {"type": "boolean"}
               }
             }

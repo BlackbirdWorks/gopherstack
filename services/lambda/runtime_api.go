@@ -197,6 +197,22 @@ func (s *runtimeServer) stop(ctx context.Context) {
 	}
 }
 
+// ownedContext returns a context that outlives the caller's request but ends when the runtime stops, so
+// background work started for a container cannot outlive it.
+func (s *runtimeServer) ownedContext(parent context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
+
+	go func() {
+		select {
+		case <-s.closing:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+
+	return ctx, cancel
+}
+
 // invoke enqueues a payload and blocks until the container responds or timeout is reached.
 // Returns the response payload, whether it was a function error, and any system error.
 func (s *runtimeServer) invoke(

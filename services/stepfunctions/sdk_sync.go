@@ -77,6 +77,15 @@ func syncSpecFor(svc, action string) (syncSpec, bool) {
 			failed:     []string{statusFailed, "FAULT", ecsTaskStatusStopped, statusTimedOut},
 			result:     func(p map[string]any, _ string) any { return map[string]any{"Build": first(p["Builds"])} },
 		}, true
+	case "bedrock.createModelCustomizationJob":
+		return syncSpec{
+			pollAction: "getModelCustomizationJob",
+			pollParams: func(s map[string]any) any { return map[string]any{"JobIdentifier": s["JobArn"]} },
+			state:      func(p map[string]any) string { return str(p["Status"]) },
+			running:    []string{"InProgress", "Stopping"},
+			failed:     []string{"Failed", "Stopped"},
+			result:     func(p map[string]any, _ string) any { return p },
+		}, true
 	case "ecs.runTask":
 		return ecsRunTaskSyncSpec(), true
 	case "glue.startJobRun":

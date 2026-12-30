@@ -813,6 +813,24 @@ func TestLineSplitter(t *testing.T) {
 			[]string{"extension:from ext", "function:from fn"},
 		},
 		{
+			"oversized extension line keeps its type",
+			[]string{extensionLogMarker + strings.Repeat("a", maxLogLineBytes+10), "tail\nfn\n"},
+			[]string{"extension:" + strings.Repeat("a", maxLogLineBytes+10), "extension:tail", "function:fn"},
+		},
+		{
+			"sync token ends a carried extension line",
+			[]string{
+				extensionLogMarker + strings.Repeat("a", maxLogLineBytes) + logSyncMarker + strings.Repeat("b", 32),
+				"\nfn\n",
+			},
+			[]string{"extension:" + strings.Repeat("a", maxLogLineBytes), "function:fn"},
+		},
+		{
+			"oversized function line stays a function",
+			[]string{strings.Repeat("a", maxLogLineBytes+10), "tail\n"},
+			[]string{"function:" + strings.Repeat("a", maxLogLineBytes+10), "function:tail"},
+		},
+		{
 			"sync token after unterminated output",
 			[]string{"partial" + logSyncMarker + strings.Repeat("a", 32) + "\n"},
 			[]string{"function:partial"},

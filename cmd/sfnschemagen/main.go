@@ -61,6 +61,153 @@ func warnf(format string, args ...any) {
 }
 
 func serviceKeys() []string {
+	return append(baseServiceKeys(), extraServiceKeys()...)
+}
+
+// extraServiceKeys are emulated services with an SDK client that no other package links; they are served from
+// embedded schema models.
+func extraServiceKeys() []string {
+	return append(extraServiceKeysA(), extraServiceKeysB()...)
+}
+
+func extraServiceKeysA() []string {
+	return []string{
+		"accessanalyzer",
+		"account",
+		"acmpca",
+		"amp",
+		"apigatewaymanagementapi",
+		"appconfigdata",
+		"appintegrations",
+		"applicationautoscaling",
+		"appmesh",
+		"apprunner",
+		"appstream",
+		"arczonalshift",
+		"backup",
+		"bcmdataexports",
+		"bedrockagent",
+		"bedrockagentcorecontrol",
+		"budgets",
+		"cleanrooms",
+		"cloudcontrol",
+		"cloudhsmv2",
+		"cloudtrail",
+		"codeartifact",
+		"codecommit",
+		"codeconnections",
+		"codegurureviewer",
+		"codestarconnections",
+		"cognitoidentity",
+		"configservice",
+		"connect",
+		"costandusagereportservice",
+		"costexplorer",
+		"databasemigrationservice",
+		"databrew",
+		"datasync",
+		"dax",
+		"detective",
+		"directconnect",
+		"directoryservice",
+		"dlm",
+		"docdb",
+		"dsql",
+		"dynamodbstreams",
+		"ecrpublic",
+		"elasticbeanstalk",
+		"elasticloadbalancing",
+		"elasticsearchservice",
+		"emrserverless",
+		"fis",
+		"forecast",
+		"fsx",
+		"globalaccelerator",
+		"grafana",
+		"guardduty",
+		"identitystore",
+		"inspector2",
+		"iotdataplane",
+		"iotwireless",
+		"kafkaconnect",
+		"kinesisanalytics",
+		"kinesisanalyticsv2",
+		"kinesisvideo",
+		"lakeformation",
+		"lambdaweb",
+	}
+}
+
+func extraServiceKeysB() []string {
+	return []string{
+		"lightsail",
+		"macie2",
+		"managedblockchain",
+		"marketplaceentitlementservice",
+		"marketplacemetering",
+		"mediaconvert",
+		"medialive",
+		"mediapackage",
+		"mediastore",
+		"mediatailor",
+		"memorydb",
+		"mgn",
+		"mwaa",
+		"neptune",
+		"networkfirewall",
+		"networkmanager",
+		"networkmonitor",
+		"oam",
+		"omics",
+		"opsworks",
+		"outposts",
+		"personalize",
+		"personalizeruntime",
+		"pinpoint",
+		"polly",
+		"pricing",
+		"quicksight",
+		"ram",
+		"rdsdata",
+		"redshiftserverless",
+		"resiliencehub",
+		"resourceexplorer2",
+		"resourcegroups",
+		"resourcegroupstaggingapi",
+		"rolesanywhere",
+		"route53recoverycluster",
+		"route53recoverycontrolconfig",
+		"route53recoveryreadiness",
+		"route53resolver",
+		"rum",
+		"s3files",
+		"s3vectors",
+		"sagemakerruntime",
+		"securityhub",
+		"serverlessapplicationrepository",
+		"servicecatalog",
+		"servicediscovery",
+		"servicequotas",
+		"shield",
+		"signin",
+		"sso",
+		"ssoadmin",
+		"ssooidc",
+		"support",
+		"swf",
+		"timestreaminfluxdb",
+		"transfer",
+		"verifiedpermissions",
+		"vpclattice",
+		"waf",
+		"wafv2",
+		"workmail",
+		"workspaces",
+		"xray",
+	}
+}
+
+func baseServiceKeys() []string {
 	return []string{
 		"acm", "amplify", "apigateway", "apigatewayv2", "appconfig", "appsync", "athena", "autoscaling", "batch",
 		"bedrock", "bedrockruntime", "cloudformation", "cloudwatch", "cloudwatchlogs", "codebuild", "codedeploy",
@@ -134,7 +281,8 @@ type legacySvc struct {
 // (pre-schema) SDK clients.
 func legacyServices() map[string]legacyProtocol {
 	return map[string]legacyProtocol{
-		"route53": {protoRestXML, prefixRestXML, "restxmlProtocol"},
+		"route53":  {protoRestXML, prefixRestXML, "restxmlProtocol"},
+		"opsworks": {protoJSON11, prefixJSON11, "awsjson11Protocol"},
 	}
 }
 
@@ -330,7 +478,7 @@ func unserializedMembers(in, opSrc, schemaSrc string) []string {
 		member := d[1]
 		if strings.Contains(opSrc, "schemas."+name+"_"+member+")") ||
 			strings.Contains(opSrc, "schemas."+name+"_"+member+",") ||
-			regexp.MustCompile(`\b`+member+` +io\.Reader\b`).MatchString(opSrc) {
+			regexp.MustCompile(`(?i)\b`+member+` +io\.Reader\b`).MatchString(opSrc) {
 			continue
 		}
 

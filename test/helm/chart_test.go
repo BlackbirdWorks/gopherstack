@@ -91,6 +91,10 @@ func TestChart_GoldenTemplate(t *testing.T) {
 				"container.kubernetes.ecs.enabled=true,container.kubernetes.ecs.exec=true",
 			},
 		},
+		{
+			"kubernetes_lambda_exec",
+			[]string{"--set", "container.runtime=kubernetes,container.kubernetes.lambda.exec=true"},
+		},
 	}
 
 	for _, tt := range tests {

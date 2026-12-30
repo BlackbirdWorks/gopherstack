@@ -9,15 +9,14 @@
 | --- | --- |
 | PARITY entries audited | 37 (37 ok) |
 | Feature families | 10 (10 ok) |
-| Known gaps | 2 |
+| Known gaps | 1 |
 | Structural gaps (can't be emulated) | 1 |
 | Deferred items | 0 |
 | Resource leaks | clean |
 
 ### Known gaps
 
-- Service integrations not implemented (bd gopherstack-wdw): bedrock optimized integrations other than invokeModel (createModelCustomizationJob.sync etc.) and aws-sdk integrations for services outside the 55-service table in sdk_services.go.
-- Service-initiated calls not yet authorized against a customer role under --enforce-iam: Firehose delivery role (S3/Redshift/HTTP destinations), CloudWatch Logs subscription-filter RoleArn (Kinesis/Firehose destinations), IoT rule action roleArn, SNS SubscriptionRoleArn Firehose subscriptions, Step Functions activity paths, Scheduler DLQ sqs:SendMessage under the schedule role, and EventBridge Lambda/SQS/SNS targets (target resource-policy evaluation, out of scope).
+- aws-sdk integrations not served (bd gopherstack-wdw): cloudfront, cloudfrontkeyvaluestore, glacier, iotanalytics, mediastoredata, bedrockagentcore, qldb, qldbsession, s3control, s3tables, timestreamquery and timestreamwrite; each fails SDK request or response parity, uses endpoint discovery or lacks a usable schema, so SFNCallSDK returns "AWS SDK integration is not available for service".
 
 ### Structural gaps
 
