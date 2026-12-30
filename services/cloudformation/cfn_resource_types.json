@@ -1328,6 +1328,7 @@
   "AWS::Logs::SubscriptionFilter",
   "AWS::Logs::Transformer",
   "AWS::LookoutEquipment::InferenceScheduler",
+  "AWS::LookoutVision::Project",
   "AWS::M2::Application",
   "AWS::M2::Deployment",
   "AWS::M2::Environment",

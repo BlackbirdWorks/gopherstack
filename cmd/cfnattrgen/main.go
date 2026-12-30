@@ -129,7 +129,7 @@ func run(specPath, srcDir, outPath, typesOut, knownIn, resourceTypesOut string) 
 	}
 
 	if resourceTypesOut != "" {
-		if err = writeResourceTypes(files, knownIn, resourceTypesOut); err != nil {
+		if err = writeResourceTypes(files, spec, knownIn, resourceTypesOut); err != nil {
 			return err
 		}
 	}
@@ -371,8 +371,8 @@ func buildProvisionableTypes(literals map[string]struct{}) []string {
 	return out
 }
 
-// writeResourceTypes writes the sorted union of the known-type list and every provisioner literal.
-func writeResourceTypes(files []*ast.File, knownIn, out string) error {
+// writeResourceTypes writes the sorted union of the known-type list, the committed spec and every provisioner literal.
+func writeResourceTypes(files []*ast.File, spec *resourceSpec, knownIn, out string) error {
 	known, err := readNameList(knownIn)
 	if err != nil {
 		return fmt.Errorf("read %s: %w", knownIn, err)
@@ -380,6 +380,10 @@ func writeResourceTypes(files []*ast.File, knownIn, out string) error {
 
 	set := make(map[string]struct{}, len(known))
 	for _, n := range known {
+		set[n] = struct{}{}
+	}
+
+	for n := range spec.ResourceTypes {
 		set[n] = struct{}{}
 	}
 
