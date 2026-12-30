@@ -107,6 +107,7 @@ func (b *InMemoryBackend) inheritWiring(home *InMemoryBackend) {
 	b.asyncDelivery = home.asyncDelivery
 	b.esmS3 = home.esmS3
 	b.sigV4Secret = home.sigV4Secret
+	b.credResolver = home.credResolver
 	b.activationDelay = home.activationDelay
 	b.pcActivationDelay = home.pcActivationDelay
 	b.regionBackend = home.regionBackend

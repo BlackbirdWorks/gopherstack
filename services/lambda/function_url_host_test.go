@@ -116,6 +116,10 @@ func newURLHostEnv(
 	events := make(chan []byte, 8)
 	runFakeRuntime(t, port, response, events)
 
+	bk.SetCredentialResolver(func(accessKeyID, _ string) (string, bool) {
+		return "test", accessKeyID == "AKIDEXAMPLE" || accessKeyID == "AKIAURLPOLICY"
+	})
+
 	cfg, err := bk.CreateFunctionURLConfig(t.Context(), urlTestFn, authType, cors, invokeMode)
 	require.NoError(t, err)
 

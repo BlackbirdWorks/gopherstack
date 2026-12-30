@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/container"
+	"github.com/blackbirdworks/gopherstack/pkgs/credcheck"
 	"github.com/blackbirdworks/gopherstack/pkgs/cwmetric"
 	"github.com/blackbirdworks/gopherstack/pkgs/lockmetrics"
 	"github.com/blackbirdworks/gopherstack/pkgs/logger"
@@ -186,6 +187,7 @@ type InMemoryBackend struct {
 	esmS3                    ESMS3Destination
 	accountID                string
 	region                   string
+	credResolver             credcheck.Resolver
 	sigV4Secret              string
 	settings                 Settings
 	asyncWG                  sync.WaitGroup
@@ -223,6 +225,14 @@ func (b *InMemoryBackend) SetSigV4Secret(secret string) {
 	b.mu.Lock("SetSigV4Secret")
 	defer b.mu.Unlock()
 	b.sigV4Secret = secret
+}
+
+// SetCredentialResolver sets the lookup that maps an access key id (and session token) to its secret,
+// so AWS_IAM Function URLs verify IAM user keys and STS sessions against their own secret.
+func (b *InMemoryBackend) SetCredentialResolver(r credcheck.Resolver) {
+	b.mu.Lock("SetCredentialResolver")
+	defer b.mu.Unlock()
+	b.credResolver = r
 }
 
 // NewInMemoryBackend creates a new Lambda in-memory backend with a background service context.

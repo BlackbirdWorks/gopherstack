@@ -525,6 +525,7 @@ func wireGovernanceIntegrations(byName map[string]service.Registerable, services
 	rgtapi.Wire(byName["ResourceGroupsTaggingAPI"], byName)
 
 	wiringidentity.WireIAMAndWorkloadIdentity(byName)
+	wiringidentity.WireLambdaFunctionURLCredentials(byName)
 	wiringcompute.WireEKSIdentity(byName)
 	wiringidentity.WireCognitoIdentity(byName)
 

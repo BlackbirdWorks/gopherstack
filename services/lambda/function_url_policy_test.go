@@ -22,11 +22,16 @@ import (
 )
 
 const (
-	urlPolicyAction     = "lambda:InvokeFunctionUrl"
-	sameAcctUserARN     = "arn:aws:iam::000000000000:user/alice"
-	otherAcctUserARN    = "arn:aws:iam::111111111111:user/bob"
-	urlPolicyAllowAlice = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow",` +
+	urlPolicyAction       = "lambda:InvokeFunctionUrl"
+	urlPolicyInvokeAction = "lambda:InvokeFunction"
+	sameAcctUserARN       = "arn:aws:iam::000000000000:user/alice"
+	otherAcctUserARN      = "arn:aws:iam::111111111111:user/bob"
+	urlPolicyAllowAlice   = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow",` +
+		`"Action":["lambda:InvokeFunctionUrl","lambda:InvokeFunction"],"Resource":"*"}]}`
+	urlPolicyAllowURLOnly = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow",` +
 		`"Action":"lambda:InvokeFunctionUrl","Resource":"*"}]}`
+	urlPolicyAllowInvokeOnly = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow",` +
+		`"Action":"lambda:InvokeFunction","Resource":"*"}]}`
 )
 
 type lambdaPolicyProvider struct{ bk *lambda.InMemoryBackend }
@@ -91,13 +96,27 @@ func TestFunctionURLPolicy_AWSIAM(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name      string
-		userARN   string
-		principal string
-		authType  string
-		identity  []string
-		want      int
+		name       string
+		userARN    string
+		principal  string
+		authType   string
+		identity   []string
+		skipInvoke bool
+		want       int
 	}{
+		{name: "identity_url_only", userARN: sameAcctUserARN, identity: []string{urlPolicyAllowURLOnly}, want: 403},
+		{
+			name: "identity_invoke_only", userARN: sameAcctUserARN,
+			identity: []string{urlPolicyAllowInvokeOnly}, want: 403,
+		},
+		{
+			name: "identity_invoke_resource_url", userARN: sameAcctUserARN,
+			identity: []string{urlPolicyAllowInvokeOnly}, principal: sameAcctUserARN, skipInvoke: true, want: 200,
+		},
+		{
+			name: "resource_url_only", userARN: sameAcctUserARN, principal: sameAcctUserARN,
+			skipInvoke: true, want: 403,
+		},
 		{name: "identity_allow", userARN: sameAcctUserARN, identity: []string{urlPolicyAllowAlice}, want: 200},
 		{name: "resource_allow", userARN: sameAcctUserARN, principal: sameAcctUserARN, want: 200},
 		{name: "resource_account_allow", userARN: sameAcctUserARN, principal: "000000000000", want: 200},
@@ -144,6 +163,15 @@ func TestFunctionURLPolicy_AWSIAM(t *testing.T) {
 					StatementID: "s1", Action: urlPolicyAction, Principal: tt.principal, FunctionURLAuthType: authType,
 				})
 				require.NoError(t, err)
+
+				if !tt.skipInvoke {
+					viaURL := true
+					_, err = bk.AddPermission(urlTestFn, "", &lambda.AddPermissionInput{
+						StatementID: "s2", Action: urlPolicyInvokeAction, Principal: tt.principal,
+						InvokedViaFunctionURL: &viaURL,
+					})
+					require.NoError(t, err)
+				}
 			}
 
 			req := env.request(t, http.MethodGet, env.host, "/", "")

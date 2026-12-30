@@ -5,6 +5,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	wiringidentity "github.com/blackbirdworks/gopherstack/internal/wiring/identity"
 	"github.com/blackbirdworks/gopherstack/pkgs/credcheck"
 	"github.com/blackbirdworks/gopherstack/pkgs/service"
 	apigwbackend "github.com/blackbirdworks/gopherstack/services/apigateway"
@@ -68,7 +69,7 @@ func wireS3Credentials(s3h *s3backend.S3Handler, cli *CLI, byName map[string]ser
 	iamH, _ := byName["IAM"].(*iambackend.Handler)
 	stsH, _ := byName["STS"].(*stsbackend.Handler)
 
-	store.SetResolver(newCredentialResolver(iamH, stsH))
+	store.SetResolver(wiringidentity.NewCredentialResolver(iamH, stsH))
 
 	s3h.SetCredentialStore(store)
 }
@@ -81,39 +82,4 @@ func registerCredentialEndpoints(e *echo.Echo, services []service.Registerable) 
 			credcheck.RegisterRoutes(e, s3h.CredentialStore())
 		}
 	}
-}
-
-func newCredentialResolver(iamH *iambackend.Handler, stsH *stsbackend.Handler) credcheck.Resolver {
-	return func(accessKeyID, sessionToken string) (string, bool) {
-		if secret, ok := iamAccessKeySecret(iamH, accessKeyID); ok {
-			return secret, true
-		}
-
-		if stsH != nil {
-			if sess := stsH.Backend.LookupSession(accessKeyID, sessionToken); sess != nil {
-				return sess.SecretAccessKey, true
-			}
-		}
-
-		return "", false
-	}
-}
-
-func iamAccessKeySecret(iamH *iambackend.Handler, accessKeyID string) (string, bool) {
-	if iamH == nil {
-		return "", false
-	}
-
-	lister, ok := iamH.Backend.(interface{ ListAllAccessKeys() []iambackend.AccessKey })
-	if !ok {
-		return "", false
-	}
-
-	for _, k := range lister.ListAllAccessKeys() {
-		if k.AccessKeyID == accessKeyID && k.Status != "Inactive" {
-			return k.SecretAccessKey, true
-		}
-	}
-
-	return "", false
 }

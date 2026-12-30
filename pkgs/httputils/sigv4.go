@@ -163,7 +163,7 @@ func (v *SigV4Validator) Verify(r *http.Request) *SigV4Error {
 		}
 	}
 
-	canonicalReq := buildCanonicalRequest(r, parsed.signedHeaders, payloadHash)
+	canonicalReq := buildCanonicalRequest(r, parsed.service, parsed.signedHeaders, payloadHash)
 	credentialScope := strings.Join(
 		[]string{parsed.date, parsed.region, parsed.service, sigV4TerminalScope}, "/")
 	stringToSign := buildStringToSign(amzDate, credentialScope, canonicalReq)
@@ -238,12 +238,12 @@ func parseAuthorizationHeader(auth string) (parsedAuthHeader, *SigV4Error) {
 
 // buildCanonicalRequest constructs the raw SigV4 canonical request string (the
 // string that buildStringToSign then hashes — it is not pre-hashed here).
-func buildCanonicalRequest(r *http.Request, signedHeaders []string, payloadHash string) string {
+func buildCanonicalRequest(r *http.Request, service string, signedHeaders []string, payloadHash string) string {
 	var b strings.Builder
 
 	b.WriteString(r.Method)
 	b.WriteByte('\n')
-	b.WriteString(canonicalURI(r.URL))
+	b.WriteString(canonicalURI(r.URL, service))
 	b.WriteByte('\n')
 	b.WriteString(canonicalQueryString(r.URL))
 	b.WriteByte('\n')
@@ -285,17 +285,59 @@ func canonicalHeaderValue(r *http.Request, h string) string {
 	return strings.Join(trimmed, ",")
 }
 
-// canonicalURI returns the URI-encoded path per the SigV4 spec. AWS double-
-// encodes for every service except S3; gopherstack signs against the path as
-// the client did, so we encode each segment once which matches the AWS SDKs'
-// default canonicalisation for the JSON/query protocols used here.
-func canonicalURI(u *url.URL) string {
+// canonicalURI mirrors the aws-sdk-go-v2 v4 signer: the escaped request path (empty is "/"), URI-encoded
+// once more per segment unless the service is single-encoded (aws/signer/v4/v4.go:182-185,
+// aws/signer/internal/v4/util.go:51-79). The SDK does not collapse dot segments or repeated slashes.
+func canonicalURI(u *url.URL, service string) string {
 	path := u.EscapedPath()
 	if path == "" {
 		return "/"
 	}
 
-	return path
+	if singleEncodedPathService(service) {
+		return path
+	}
+
+	return escapeCanonicalPath(path)
+}
+
+// singleEncodedPathService reports the credential-scope services whose SDK signers disable path
+// double-encoding: s3 and its express/outposts/object-lambda scopes (aws-sdk-go-v2 service/s3/api_client.go:699,
+// service/s3/endpoints.go and service/s3control/endpoints.go SetDisableDoubleEncoding).
+func singleEncodedPathService(service string) bool {
+	switch service {
+	case "s3", "s3express", "s3-outposts", "s3-object-lambda":
+		return true
+	}
+
+	return false
+}
+
+// escapeCanonicalPath is smithy-go httpbinding.EscapePath(path, false): every byte but unreserved and '/' is %XX.
+func escapeCanonicalPath(path string) string {
+	const hexDigits = "0123456789ABCDEF"
+
+	var b strings.Builder
+
+	for i := range len(path) {
+		c := path[i]
+		if c == '/' || isUnreservedByte(c) {
+			b.WriteByte(c)
+
+			continue
+		}
+
+		b.WriteByte('%')
+		b.WriteByte(hexDigits[c>>4])
+		b.WriteByte(hexDigits[c&0x0f])
+	}
+
+	return b.String()
+}
+
+func isUnreservedByte(c byte) bool {
+	return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' ||
+		c == '-' || c == '.' || c == '_' || c == '~'
 }
 
 // canonicalQueryString returns the sorted, encoded query string.

@@ -6788,6 +6788,7 @@ Lambda.Backend.asyncDelivery.sns	ptr	set *sns.InMemoryBackend
 Lambda.Backend.asyncDelivery.lambda	ptr	set *lambda.InMemoryBackend
 Lambda.Backend.esmS3	iface	set lambdaESMS3Destination
 Lambda.Backend.esmS3.s3	iface	set *s3.InMemoryBackend
+Lambda.Backend.credResolver	func	set
 Lambda.workerCtx.v	unsafe	nil
 LambdaWeb	root	*lambdaweb.Handler
 LambdaWeb.Backend	iface	set *lambdaweb.InMemoryBackend
