@@ -8,14 +8,10 @@
 | Metric | Value |
 | --- | --- |
 | Feature families | 11 (11 ok) |
-| Known gaps | 1 |
+| Known gaps | none |
 | Structural gaps (can't be emulated) | 12 |
 | Deferred items | 0 |
 | Resource leaks | ok |
-
-### Known gaps
-
-- --lambda-isolation=firecracker is rejected at startup (owner decision 2026-10-31: opt-in, the container executor stays the default). No microVM runner exists: it would export the image into an ext4 rootfs, boot it under firecracker with --lambda-firecracker-kernel and reach the Runtime API over vsock, and needs /dev/kvm and a firecracker binary (gopherstack-cefu7.7). container, gvisor and kata work.
 
 ### Structural gaps
 

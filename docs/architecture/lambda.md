@@ -25,7 +25,7 @@ Each function keeps up to `--lambda-pool-size` warm containers. Containers idle 
 |------|---------|---------|-------------|
 | `--lambda-docker-host` | `LAMBDA_DOCKER_HOST` | `172.17.0.1` | Host containers use to reach Gopherstack |
 | `--lambda-container-runtime` | `CONTAINER_RUNTIME` | `docker` | `docker`, `podman`, `auto` or `kubernetes` |
-| `--lambda-isolation` | `LAMBDA_ISOLATION` | `container` | `container`, `gvisor`, `kata` (`firecracker` is not supported) |
+| `--lambda-isolation` | `LAMBDA_ISOLATION` | `container` | `container`, `gvisor`, `kata` (`firecracker` is mocked: runs as `container` and logs "would run in a Firecracker micro-VM") |
 | `--lambda-pool-size` | `LAMBDA_POOL_SIZE` | `3` | Warm containers per function |
 | `--lambda-idle-timeout` | `LAMBDA_IDLE_TIMEOUT` | `10m` | Idle container lifetime |
 | `--lambda-max-runtimes` | `LAMBDA_MAX_RUNTIMES` | `50` | Maximum simultaneous runtimes |

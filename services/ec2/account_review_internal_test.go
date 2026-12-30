@@ -280,6 +280,8 @@ func (d discoveringCompute) CommitInstance(context.Context, string, string, stri
 	return "", nil
 }
 
+func (d discoveringCompute) RemoveImage(context.Context, string) error { return nil }
+
 func TestStrictImageModeDiscoversLocalDockerImages(t *testing.T) {
 	t.Parallel()
 

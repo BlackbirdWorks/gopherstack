@@ -462,6 +462,7 @@ func toXMLCluster(c *DBCluster) xmlDBCluster {
 			MinCapacity: c.ServerlessV2ScalingConfig.MinCapacity,
 			MaxCapacity: c.ServerlessV2ScalingConfig.MaxCapacity,
 		}
+		x.ServerlessV2PlatformVersion = serverlessPlatformVersion
 	}
 
 	return x
@@ -519,6 +520,7 @@ type xmlLogTypeList struct {
 type xmlDBCluster struct {
 	EnabledCloudwatchLogsExports     *xmlLogTypeList                   `xml:"EnabledCloudwatchLogsExports,omitempty"`
 	ServerlessV2ScalingConfiguration *xmlSV2Ref                        `xml:"ServerlessV2ScalingConfiguration,omitempty"`
+	ServerlessV2PlatformVersion      string                            `xml:"ServerlessV2PlatformVersion,omitempty"`
 	VpcSecurityGroups                xmlVpcSecurityGroupMembershipList `xml:"VpcSecurityGroups,omitempty"`
 	AssociatedRoles                  xmlDBRoleList                     `xml:"AssociatedRoles,omitempty"`
 	AvailabilityZones                xmlAvailabilityZoneList           `xml:"AvailabilityZones,omitempty"`

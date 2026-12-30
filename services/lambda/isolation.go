@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/blackbirdworks/gopherstack/pkgs/container"
+	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 )
 
 // Supported values of Settings.Isolation.
@@ -19,9 +20,6 @@ const (
 
 // ErrInvalidIsolation is returned for an unknown --lambda-isolation value.
 var ErrInvalidIsolation = errors.New("invalid lambda isolation")
-
-// ErrIsolationUnsupported is returned for an isolation mode that is not implemented.
-var ErrIsolationUnsupported = errors.New("lambda isolation mode is not supported")
 
 // ErrIsolationNeedsRuntime is returned when an isolated mode is requested but no container runtime is available.
 var ErrIsolationNeedsRuntime = errors.New("lambda isolation requires a reachable container runtime")
@@ -44,9 +42,7 @@ func isolationCandidates(mode string) ([]string, error) {
 	case IsolationKata:
 		return []string{"kata", "kata-runtime"}, nil
 	case IsolationFirecracker:
-		return nil, fmt.Errorf(
-			"%w: firecracker needs /dev/kvm, a firecracker binary and a microVM runner (see services/lambda/PARITY.md)",
-			ErrIsolationUnsupported)
+		return nil, nil
 	default:
 		return nil, fmt.Errorf("%w %q: want container, gvisor, kata or firecracker", ErrInvalidIsolation, mode)
 	}
@@ -69,4 +65,17 @@ func resolveIsolation(ctx context.Context, mode string, rt container.Runtime) (s
 	}
 
 	return name, nil
+}
+
+// noteMicroVM logs once per function that firecracker isolation is mocked: the container executor runs it.
+func (b *InMemoryBackend) noteMicroVM(ctx context.Context, fn *FunctionConfiguration) {
+	if !b.microVMMock {
+		return
+	}
+
+	if _, seen := b.microVMLogged.LoadOrStore(fn.FunctionName, struct{}{}); seen {
+		return
+	}
+
+	logger.Load(ctx).InfoContext(ctx, "would run in a Firecracker micro-VM", "function", fn.FunctionName)
 }

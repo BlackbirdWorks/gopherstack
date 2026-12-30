@@ -108,6 +108,7 @@ type InMemoryBackend struct {
 	observer           atomic.Pointer[invocationObserverHolder]
 	docker             container.Runtime
 	ociRuntime         string
+	microVMLogged      sync.Map
 	dnsRegistrar       DNSRegistrar
 	ctx                context.Context
 	fisFaults          map[string]*FISInvocationFault
@@ -193,6 +194,7 @@ type InMemoryBackend struct {
 	cscIDCounter             int
 	shutdownOnce             sync.Once
 	workersOnce              sync.Once
+	microVMMock              bool
 }
 
 // SetActivationDelay configures how long a newly created function stays in the

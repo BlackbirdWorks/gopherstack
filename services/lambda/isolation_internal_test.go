@@ -1,8 +1,10 @@
 package lambda
 
 import (
+	"bytes"
 	"context"
 	"io"
+	"log/slog"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +15,7 @@ import (
 	dockercontainer "github.com/blackbirdworks/gopherstack/internal/dockercompat/api/types/container"
 	"github.com/blackbirdworks/gopherstack/internal/dockercompat/api/types/image"
 	"github.com/blackbirdworks/gopherstack/pkgs/container"
+	"github.com/blackbirdworks/gopherstack/pkgs/logger"
 )
 
 type isolationAPI struct {
@@ -77,7 +80,8 @@ func TestResolveIsolation(t *testing.T) {
 		{name: "gvisor_missing", mode: "gvisor", rt: withRuntimes("runc"), err: container.ErrOCIRuntimeMissing},
 		{name: "kata_ok", mode: "kata", rt: withRuntimes("kata-runtime"), want: "kata-runtime"},
 		{name: "no_runtime", mode: "gvisor", rt: nil, err: ErrIsolationNeedsRuntime},
-		{name: "firecracker", mode: "firecracker", rt: withRuntimes("runc"), err: ErrIsolationUnsupported},
+		{name: "firecracker", mode: "firecracker", rt: withRuntimes("runc")},
+		{name: "firecracker_no_runtime", mode: "firecracker", rt: nil},
 		{name: "bogus", mode: "bogus", rt: nil, err: ErrInvalidIsolation},
 	}
 
@@ -131,6 +135,45 @@ func TestStartContainer_PassesOCIRuntime(t *testing.T) {
 
 			require.Len(t, api.hosts, 1)
 			assert.Equal(t, tt.oci, api.hosts[0].Runtime)
+		})
+	}
+}
+
+func TestStartContainer_FirecrackerMockLogsOncePerFunction(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		funcs []string
+		want  int
+		mock  bool
+	}{
+		{name: "mock_once", mock: true, funcs: []string{"f", "f"}, want: 1},
+		{name: "mock_two", mock: true, funcs: []string{"f", "g"}, want: 2},
+		{name: "off", mock: false, funcs: []string{"f"}, want: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var buf bytes.Buffer
+
+			ctx := logger.Save(t.Context(), slog.New(slog.NewTextHandler(&buf, nil)))
+			b := NewInMemoryBackend(
+				container.NewDockerRuntimeWithAPI(&isolationAPI{}, container.Config{}),
+				nil, DefaultSettings(), "000000000000", "us-east-1",
+			)
+			t.Cleanup(func() { b.Close(context.Background()) })
+			b.microVMMock = tt.mock
+
+			for _, name := range tt.funcs {
+				fn := &FunctionConfiguration{FunctionName: name, PackageType: PackageTypeImage, ImageURI: "img:latest"}
+				_, _, _, err := b.startContainer(ctx, fn, nil, nil)
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, tt.want, strings.Count(buf.String(), "would run in a Firecracker micro-VM"))
 		})
 	}
 }

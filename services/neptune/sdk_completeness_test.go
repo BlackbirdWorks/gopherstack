@@ -18,7 +18,5 @@ func TestSDKCompleteness(t *testing.T) {
 
 	backend := neptune.NewInMemoryBackend("000000000000", "us-east-1")
 	h := neptune.NewHandler(backend)
-	sdkcheck.CheckCompleteness(t, &neptunesdk.Client{}, h.GetSupportedOperations(), []string{
-		"DescribeServerlessV2PlatformVersions",
-	})
+	sdkcheck.CheckCompleteness(t, &neptunesdk.Client{}, h.GetSupportedOperations(), []string{})
 }

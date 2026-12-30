@@ -220,6 +220,7 @@ func (h *Handler) completeFederation(c *echo.Context, st *idpState, code, appleU
 	}
 
 	cfg.selectAttributeFields(idp)
+	cfg.selectGoogleFields(idp)
 
 	rawID, access, err := cfg.exchangeCode(ctx, code, st.IDPRedirect)
 	if err != nil {

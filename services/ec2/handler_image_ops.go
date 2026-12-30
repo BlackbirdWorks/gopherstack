@@ -3,6 +3,7 @@ package ec2
 import (
 	"encoding/xml"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -362,6 +363,10 @@ func (h *Handler) handleReplaceImageCriteriaInAllowedImagesSettings(vals url.Val
 // ---- Handlers: Store / Restore Image Tasks ----
 
 func (h *Handler) handleCreateStoreImageTask(vals url.Values, reqID string) (any, error) {
+	if err := h.requireImageOwner(vals, vals.Get("ImageId")); err != nil {
+		return nil, err
+	}
+
 	task, err := h.Backend.CreateStoreImageTask(vals.Get("ImageId"), vals.Get("Bucket"))
 	if err != nil {
 		return nil, err
@@ -376,7 +381,7 @@ func (h *Handler) handleDescribeStoreImageTasks(vals url.Values, reqID string) (
 	}
 
 	ids := parseMemberList(vals, "ImageId")
-	tasks := h.Backend.DescribeStoreImageTasks(ids)
+	tasks := h.visibleStoreImageTasks(callerOf(vals), h.Backend.DescribeStoreImageTasks(ids))
 	if len(ids) == 0 {
 		tasks = applyStoreImageTaskFilters(tasks, parseEC2Filters(vals))
 	}
@@ -389,11 +394,35 @@ func (h *Handler) handleDescribeStoreImageTasks(vals url.Values, reqID string) (
 	return finishDescribe(vals, resp, describeOpts{spec: specWithIDs("ImageId")})
 }
 
+// visibleStoreImageTasks keeps the tasks whose AMI the caller can see.
+func (h *Handler) visibleStoreImageTasks(caller string, tasks []*StoreImageTask) []*StoreImageTask {
+	sb := h.sharing()
+	if sb == nil || caller == "" {
+		return tasks
+	}
+
+	imgs := h.Backend.DescribeImages()
+	ptrs := make([]*AMIStub, len(imgs))
+
+	for i := range imgs {
+		ptrs[i] = &imgs[i]
+	}
+
+	visible := map[string]bool{}
+	for _, img := range sb.VisibleImages(caller, ptrs) {
+		visible[img.ImageID] = true
+	}
+
+	return slices.DeleteFunc(slices.Clone(tasks), func(t *StoreImageTask) bool { return !visible[t.AmiID] })
+}
+
 func (h *Handler) handleCreateRestoreImageTask(vals url.Values, reqID string) (any, error) {
 	img, err := h.Backend.CreateRestoreImageTask(vals.Get("Bucket"), vals.Get("ObjectKey"), vals.Get("Name"))
 	if err != nil {
 		return nil, err
 	}
+
+	h.claimImage(callerOf(vals), img)
 
 	// CreateRestoreImageTaskInput.TagSpecifications also accepts ResourceType
 	// "snapshot" (api_op_CreateRestoreImageTask.go:60-66), but this backend's

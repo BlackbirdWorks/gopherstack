@@ -9,14 +9,10 @@
 | --- | --- |
 | PARITY entries audited | 55 (55 ok) |
 | Feature families | 9 (9 ok) |
-| Known gaps | 1 |
+| Known gaps | none |
 | Structural gaps (can't be emulated) | 5 |
 | Deferred items | 1 |
 | Resource leaks | clean |
-
-### Known gaps
-
-- DescribeServerlessV2PlatformVersions (not routed) lists AWS's serverless platform versions with their description, status and DCU capacity limits; that catalogue is AWS-published only in the console and the SDK documents no version numbers or limits (just an example value), and DBCluster carries no ServerlessV2PlatformVersion here, so there is no real data to list.
 
 ### Structural gaps
 

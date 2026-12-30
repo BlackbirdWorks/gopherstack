@@ -874,12 +874,19 @@ type deregisterImageResponse struct {
 // handleDeregisterImage reports DeleteSnapshotResults when DeleteAssociatedSnapshots=true
 // (deserializers.go awsEc2query_deserializeOpDocumentDeregisterImageOutput).
 func (h *Handler) handleDeregisterImage(vals url.Values, reqID string) (any, error) {
+	var dockerRef string
+	if ib, ok := h.Backend.(imageBindingBackend); ok {
+		dockerRef, _ = ib.DockerImageFor(vals.Get("ImageId"))
+	}
+
 	results, err := h.Backend.DeregisterImageDeleteSnapshots(
 		vals.Get("ImageId"), vals.Get("DeleteAssociatedSnapshots") == ec2BooleanTrue,
 	)
 	if err != nil {
 		return nil, err
 	}
+
+	h.removeCommittedImage(h.svcCtx, dockerRef)
 
 	resp := &deregisterImageResponse{Xmlns: ec2XMLNS, RequestID: reqID, Return: true}
 	for _, r := range results {
