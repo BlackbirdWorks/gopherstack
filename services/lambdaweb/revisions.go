@@ -40,7 +40,8 @@ func (b *InMemoryBackend) newRevisionLocked(f *Function, in *RevisionInput, now 
 	}
 
 	if in.sealed != nil {
-		rev.EnvCiphertext, rev.EnvDataKey, rev.plainEnv = in.sealed, in.dataKey, sc.EnvironmentVariables
+		rev.EnvCiphertext, rev.EnvDataKey, rev.EnvKeyArn = in.sealed, in.dataKey, in.sealKey
+		rev.plainEnv = sc.EnvironmentVariables
 		rev.ServiceConfig.EnvironmentVariables = nil
 	}
 

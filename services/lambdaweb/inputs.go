@@ -7,6 +7,7 @@ type RevisionInput struct {
 	KmsKeyArn     string
 	Runtime       string
 	dataKey       string
+	sealKey       string
 	id            string
 	sealed        map[string]string
 	ServiceConfig ServiceConfig

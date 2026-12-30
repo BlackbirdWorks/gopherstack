@@ -198,3 +198,57 @@ func TestHandler_IAMRequestChecksAuthorizeCanonicalKey(t *testing.T) {
 		})
 	}
 }
+
+type regionKeys struct{}
+
+func (regionKeys) CheckKey(context.Context, string, string) error { return nil }
+
+func (regionKeys) ResolveKey(_ context.Context, region, ref string) (string, error) {
+	if ref == aliasRef {
+		return "arn:aws:kms:" + region + ":" + testAccountID + ":key/" + region, nil
+	}
+
+	return ref, nil
+}
+
+func TestHandler_IAMRequestChecksRevisionKeyUsesFunctionRegion(t *testing.T) {
+	t.Parallel()
+
+	euApp := "arn:aws:lambda:eu-west-1:" + testAccountID + ":web-function/app"
+	body := `{"kmsKeyArn":"` + aliasRef + `"}`
+
+	tests := []struct {
+		name string
+		path string
+		want string
+	}{
+		{name: "function arn region", path: apiRoot + url.PathEscape(euApp) + "/revisions", want: "eu-west-1"},
+		{name: "function name uses request region", path: apiRoot + "app/revisions", want: testRegion},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := lambdaweb.NewInMemoryBackend(testAccountID)
+			b.SetKeyChecker(regionKeys{})
+
+			h := lambdaweb.NewHandler(b)
+			h.AccountID, h.DefaultRegion = testAccountID, testRegion
+
+			req := httptest.NewRequest(http.MethodPost, "http://x"+tc.path, strings.NewReader(body))
+			req.URL.RawPath = tc.path
+
+			var got []string
+
+			for _, c := range h.IAMRequestChecks(req, testAccountID, testRegion) {
+				if strings.HasPrefix(c.Action, "kms:") {
+					got = append(got, c.ResourceARN)
+				}
+			}
+
+			key := "arn:aws:kms:" + tc.want + ":" + testAccountID + ":key/" + tc.want
+			assert.Equal(t, []string{key, key, key}, got)
+		})
+	}
+}

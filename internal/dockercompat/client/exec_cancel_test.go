@@ -79,7 +79,12 @@ func TestContainerExecStream_CancelClosesAttachment(t *testing.T) {
 		done <- err
 	}()
 
-	<-frame.got
+	select {
+	case <-frame.got:
+	case err := <-done:
+		require.FailNow(t, "exec ended before producing output", "%v", err)
+	}
+
 	cancel()
 
 	require.Error(t, <-done, "a cancelled exec stops reading instead of waiting for the process")

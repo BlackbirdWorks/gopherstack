@@ -54,7 +54,7 @@ func wireFirehoseKinesisSource(firehoseReg, kinesisReg service.Registerable) {
 		return
 	}
 
-	fhBk.SetKinesisBackend(&kinesisStreamReaderAdapter{backend: kinesisBk})
+	fhBk.SetKinesisBackend(&firehoseKinesisReader{kinesisStreamReaderAdapter{backend: kinesisBk}})
 }
 
 // wireFirehoseRedshift connects the Firehose backend to Redshift Data so that
@@ -560,6 +560,52 @@ func (a *kinesisStreamReaderAdapter) GetRecords(
 	records := make([][]byte, len(out.Records))
 	for i, r := range out.Records {
 		records[i] = r.Data
+	}
+
+	return records, out.NextShardIterator, nil
+}
+
+// firehoseKinesisReader adds checkpointed iterators and sequence numbers to the shared adapter for Firehose.
+type firehoseKinesisReader struct {
+	kinesisStreamReaderAdapter
+}
+
+func (a *firehoseKinesisReader) GetShardIterator(streamRef, shardID, afterSeq string) (string, error) {
+	ctx, streamName := messaging.KinesisRefContext(context.Background(), streamRef)
+
+	in := &kinesisbackend.GetShardIteratorInput{
+		StreamName:        streamName,
+		ShardID:           shardID,
+		ShardIteratorType: kinesisTrimHorizonIteratorType,
+	}
+	if afterSeq != "" {
+		in.ShardIteratorType = "AFTER_SEQUENCE_NUMBER"
+		in.StartingSequenceNumber = afterSeq
+	}
+
+	out, err := a.backend.GetShardIterator(ctx, in)
+	if err != nil {
+		return "", err
+	}
+
+	return out.ShardIterator, nil
+}
+
+func (a *firehoseKinesisReader) GetRecords(
+	shardIterator string,
+	limit int,
+) ([]firehosebackend.KinesisRecord, string, error) {
+	out, err := a.backend.GetRecords(context.Background(), &kinesisbackend.GetRecordsInput{
+		ShardIterator: shardIterator,
+		Limit:         limit,
+	})
+	if err != nil {
+		return nil, "", err
+	}
+
+	records := make([]firehosebackend.KinesisRecord, len(out.Records))
+	for i, r := range out.Records {
+		records[i] = firehosebackend.KinesisRecord{SequenceNumber: r.SequenceNumber, Data: r.Data}
 	}
 
 	return records, out.NextShardIterator, nil

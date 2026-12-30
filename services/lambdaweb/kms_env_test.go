@@ -390,3 +390,78 @@ func TestListRevisionsSurvivesKeyOutage(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"SECRET": "hunter2"}, got.Data[0].ServiceConfig.EnvironmentVariables)
 }
+
+const movingAlias = "alias/moving"
+
+type movingKeys struct{ target atomic.Value }
+
+func (*movingKeys) CheckKey(context.Context, string, string) error { return nil }
+
+func (m *movingKeys) ResolveKey(_ context.Context, _, ref string) (string, error) {
+	if ref == movingAlias {
+		return m.target.Load().(string), nil
+	}
+
+	return ref, nil
+}
+
+type aliasCrypter struct {
+	keys  *movingKeys
+	inner fakeCrypter
+}
+
+func (c *aliasCrypter) GenerateDataKey(
+	ctx context.Context, region, key string, ec map[string]string,
+) ([]byte, []byte, error) {
+	key, _ = c.keys.ResolveKey(ctx, region, key)
+
+	return c.inner.GenerateDataKey(ctx, region, key, ec)
+}
+
+func (c *aliasCrypter) Decrypt(
+	ctx context.Context, region, key string, ct []byte, ec map[string]string,
+) ([]byte, error) {
+	key, _ = c.keys.ResolveKey(ctx, region, key)
+
+	return c.inner.Decrypt(ctx, region, key, ct, ec)
+}
+
+func TestRevisionEnvironmentSurvivesAliasRetarget(t *testing.T) {
+	t.Parallel()
+
+	const (
+		oldKey = "arn:aws:kms:us-east-1:123456789012:key/old"
+		newKey = "arn:aws:kms:us-east-1:123456789012:key/new"
+	)
+
+	keys := &movingKeys{}
+	keys.target.Store(oldKey)
+
+	env := newTestEnv(t)
+	env.backend.SetKeyChecker(keys)
+	env.backend.SetKeyCrypter(&aliasCrypter{keys: keys})
+
+	rc := revisionConfig()
+	rc.KmsKeyArn = aws.String(movingAlias)
+	rc.ServiceConfig.EnvironmentVariables = map[string]string{"SECRET": "hunter2"}
+
+	created, err := env.client.CreateWebFunction(t.Context(), &lwsdk.CreateWebFunctionInput{
+		FunctionName: aws.String("app"), RevisionConfig: rc, EndpointConfig: endpointConfig(),
+	})
+	require.NoError(t, err)
+	env.settle()
+
+	id := aws.ToString(created.Revision.RevisionId)
+	keys.target.Store(newKey)
+
+	assert.Equal(t, oldKey, env.backend.RevisionKeyARN(testRegion, "", "app", id), "authorizes the sealing key")
+
+	fresh := newTestEnv(t)
+	fresh.backend.SetKeyChecker(keys)
+	fresh.backend.SetKeyCrypter(&aliasCrypter{keys: keys})
+	require.NoError(t, fresh.backend.Restore(t.Context(), env.backend.Snapshot(t.Context())))
+
+	got, err := fresh.backend.GetWebFunctionRevision(testRegion, "app", id)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"SECRET": "hunter2"}, got.ServiceConfig.EnvironmentVariables)
+}

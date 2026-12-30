@@ -23556,6 +23556,7 @@
       "Revision.Description string",
       "Revision.EnvCiphertext map[string]string",
       "Revision.EnvDataKey string",
+      "Revision.EnvKeyArn string",
       "Revision.Errors []RevisionError",
       "Revision.FunctionName string",
       "Revision.ID string",

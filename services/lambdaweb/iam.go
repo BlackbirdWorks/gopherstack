@@ -178,7 +178,8 @@ func (h *Handler) IAMRequestChecks(r *http.Request, account, _ string) []iamsvc.
 		}
 
 		if rev != nil {
-			extra = revisionChecks(rev, h.canonicalKey(r.Context(), region))
+			keyRegion := h.revisionKeyRegion(t, region, account)
+			extra = revisionChecks(rev, h.canonicalKey(r.Context(), keyRegion))
 		}
 	case opGetWebFunctionRevision:
 		fnRegion, fnAccount, fn, ok := resolveFunction(t.function, region, h.owner(account))
@@ -207,6 +208,19 @@ func (h *Handler) IAMRequestChecks(r *http.Request, account, _ string) []iamsvc.
 	}
 
 	return checks
+}
+
+// revisionKeyRegion is the Region the revision's KMS key resolves in: the function's own for a new revision.
+func (h *Handler) revisionKeyRegion(t target, region, account string) string {
+	if t.op != opCreateWebFunctionRevision {
+		return region
+	}
+
+	if fnRegion, _, _, ok := resolveFunction(t.function, region, h.owner(account)); ok {
+		return fnRegion
+	}
+
+	return region
 }
 
 // denyAs answers a failed dependent check in the REST-JSON shape the Lambda Web SDK deserializes.
@@ -282,7 +296,7 @@ func (b *InMemoryBackend) RevisionKeyARN(region, _, fn, ref string) string {
 
 	if rev, ok := b.revisions.Get(revisionKey(region, fn, childID(ref, resRevision))); ok &&
 		len(rev.EnvCiphertext) > 0 {
-		return rev.KmsKeyArn
+		return rev.sealKeyARN()
 	}
 
 	return ""

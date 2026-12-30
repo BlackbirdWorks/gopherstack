@@ -84,7 +84,9 @@ func (b *InMemoryBackend) pollKinesisShard(
 	ctx context.Context,
 	region, firehoseStream, kinesisStream, roleARN, shardID string,
 ) {
-	iter, err := b.kinesisBackend.GetShardIterator(kinesisStream, shardID)
+	var lastSeq string
+
+	iter, err := b.kinesisBackend.GetShardIterator(kinesisStream, shardID, lastSeq)
 	if err != nil {
 		logger.Load(ctx).WarnContext(ctx, "firehose kinesis poller: GetShardIterator failed",
 			"region", region, "stream", firehoseStream, "shard", shardID, "error", err)
@@ -114,10 +116,14 @@ func (b *InMemoryBackend) pollKinesisShard(
 				return
 			}
 
+			iter = b.renewIterator(kinesisStream, shardID, lastSeq, iter)
+
 			continue
 		}
 
 		b.injectBatch(ctx, region, firehoseStream, records)
+
+		lastSeq = lastSequence(records, lastSeq)
 
 		if nextIter == "" {
 			return
@@ -131,6 +137,23 @@ func (b *InMemoryBackend) pollKinesisShard(
 	}
 }
 
+// renewIterator reopens the shard just after the last delivered record, keeping cur when that fails.
+func (b *InMemoryBackend) renewIterator(kinesisStream, shardID, lastSeq, cur string) string {
+	if renewed, err := b.kinesisBackend.GetShardIterator(kinesisStream, shardID, lastSeq); err == nil {
+		return renewed
+	}
+
+	return cur
+}
+
+func lastSequence(records []KinesisRecord, prev string) string {
+	if n := len(records); n > 0 {
+		return records[n-1].SequenceNumber
+	}
+
+	return prev
+}
+
 // readDenied reports whether the source role may not read now (denied) and, after waiting, whether ctx ended (stop).
 func (b *InMemoryBackend) readDenied(ctx context.Context, roleARN, kinesisStream string) (bool, bool) {
 	if b.authorizeKinesisRead(roleARN, kinesisStream) == "" {
@@ -140,9 +163,9 @@ func (b *InMemoryBackend) readDenied(ctx context.Context, roleARN, kinesisStream
 	return true, waitOrDone(ctx, kinesisSourceRetryInterval)
 }
 
-func (b *InMemoryBackend) injectBatch(ctx context.Context, region, firehoseStream string, records [][]byte) {
+func (b *InMemoryBackend) injectBatch(ctx context.Context, region, firehoseStream string, records []KinesisRecord) {
 	for _, rec := range records {
-		if err := b.injectKinesisRecord(region, firehoseStream, rec); err != nil {
+		if err := b.injectKinesisRecord(region, firehoseStream, rec.Data); err != nil {
 			logger.Load(ctx).WarnContext(ctx, "firehose kinesis poller: inject failed",
 				"region", region, "stream", firehoseStream, "error", err)
 		}

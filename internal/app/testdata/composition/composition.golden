@@ -5156,8 +5156,8 @@ Firehose.Backend.s3	iface	set *s3.InMemoryBackend
 Firehose.Backend.glue	iface	set *firehoseGlueSchema
 Firehose.Backend.glue.backend	ptr	set *glue.InMemoryBackend
 Firehose.Backend.lambda	iface	set *lambda.InMemoryBackend
-Firehose.Backend.kinesisBackend	iface	set *kinesisStreamReaderAdapter
-Firehose.Backend.kinesisBackend.backend	ptr	set *kinesis.InMemoryBackend
+Firehose.Backend.kinesisBackend	iface	set *firehoseKinesisReader
+Firehose.Backend.kinesisBackend.kinesisStreamReaderAdapter.backend	ptr	set *kinesis.InMemoryBackend
 Firehose.Backend.redshiftData	iface	set *firehoseRedshiftDataExecutorAdapter
 Firehose.Backend.redshiftData.backend	ptr	set *redshiftdata.InMemoryBackend
 Firehose.Backend.cwLogs	iface	set *cwLogsAdapter

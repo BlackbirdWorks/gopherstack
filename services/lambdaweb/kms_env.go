@@ -47,7 +47,7 @@ func gcm(key []byte) (cipher.AEAD, error) {
 // sealEnvironment envelope-encrypts in's environment variables under its KMS key; a revision keeps only the
 // wrapped data key and the sealed values.
 func (b *InMemoryBackend) sealEnvironment(ctx context.Context, region, fn, accountID string, in *RevisionInput) error {
-	in.sealed, in.dataKey, in.id = nil, "", ""
+	in.sealed, in.dataKey, in.sealKey, in.id = nil, "", "", ""
 
 	b.mu.RLock("sealEnvironment")
 	c := b.crypter
@@ -63,9 +63,10 @@ func (b *InMemoryBackend) sealEnvironment(ctx context.Context, region, fn, accou
 	}
 
 	in.id = newRevisionID()
+	key := b.CanonicalKeyARN(ctx, region, in.KmsKeyArn)
 
 	plain, wrapped, err := c.GenerateDataKey(
-		ctx, region, in.KmsKeyArn, revisionContext(revisionARN(region, accountID, fn, in.id)))
+		ctx, region, key, revisionContext(revisionARN(region, accountID, fn, in.id)))
 	if err != nil {
 		return validationError("The KMS key %s cannot be used: %v", in.KmsKeyArn, err)
 	}
@@ -86,7 +87,7 @@ func (b *InMemoryBackend) sealEnvironment(ctx context.Context, region, fn, accou
 		sealed[k] = base64.StdEncoding.EncodeToString(aead.Seal(nonce, nonce, []byte(v), []byte(k)))
 	}
 
-	in.sealed, in.dataKey = sealed, base64.StdEncoding.EncodeToString(wrapped)
+	in.sealed, in.dataKey, in.sealKey = sealed, base64.StdEncoding.EncodeToString(wrapped), key
 
 	return nil
 }
@@ -109,6 +110,15 @@ func openEnvironment(aead cipher.AEAD, sealed map[string]string) (map[string]str
 	}
 
 	return plain, nil
+}
+
+// sealKeyARN is the key that sealed the environment: the resolved ARN, or the requested reference on older snapshots.
+func (r *Revision) sealKeyARN() string {
+	if r.EnvKeyArn != "" {
+		return r.EnvKeyArn
+	}
+
+	return r.KmsKeyArn
 }
 
 // hydrateEnvLocked decrypts a revision's environment into memory. A failure is returned and recorded on the
@@ -141,7 +151,7 @@ func (b *InMemoryBackend) decryptEnvLocked(rev *Revision) error {
 	}
 
 	plainKey, err := b.crypter.Decrypt(
-		context.Background(), rev.Region, rev.KmsKeyArn, wrapped, revisionContext(rev.ARN))
+		context.Background(), rev.Region, rev.sealKeyARN(), wrapped, revisionContext(rev.ARN))
 	if err != nil {
 		return fmt.Errorf("%w: %w", errKMSDecryption, err)
 	}

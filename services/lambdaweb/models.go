@@ -109,6 +109,7 @@ type Revision struct {
 	KmsKeyArn     string
 	Runtime       string
 	EnvDataKey    string
+	EnvKeyArn     string
 	State         string
 	StateReason   string
 	Errors        []RevisionError
